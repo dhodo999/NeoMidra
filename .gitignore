@@ -116,3 +116,6 @@ sff/lua/trionine_depotkeys.json
 
 # Store metadata cache: refreshed at runtime, refetched from GitHub when absent
 store_metadata/
+
+# Rust build output
+target/

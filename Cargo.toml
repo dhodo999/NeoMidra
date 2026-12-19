@@ -1,0 +1,76 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "6.10.1"
+edition = "2024"
+rust-version = "1.100"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/drappula/NeoMidra"
+
+[workspace.lints.rust]
+unsafe_code = "warn"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+
+# Predecessor parity over hand-rolling: these replace the Python libraries the
+# Python tree already depends on (msgpack, PyNaCl SecretBox, base64).
+[workspace.dependencies]
+base64 = "0.23.1"
+crypto_secretbox = "0.1.1"
+rmpv = "1.3.1"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", features = ["preserve_order"] }
+# YAML config wrapper (maintained serde_yaml fork) and OS keychain store.
+serde_yaml_ng = "0.10"
+keyring = "4.2"
+# Steam CM session (anonymous logon, manifest request codes, CDN auth
+# tokens) through the complete SteamKit2 Rust port. Mostly Windows builds.
+steamkit-rs = "1.0.2"
+tokio = { version = "1", features = ["rt-multi-thread", "time", "sync"] }
+# Property-based tests (dev-only).
+proptest = "1.12"
+sys-locale = "0.3"
+zip = { version = "9", default-features = false, features = ["deflate", "aes-crypto"] }
+
+# P1 manifest crypto/decoding: RustCrypto AES-256 (ECB+CBC filename scheme),
+# prost + protox (pure-Rust .proto compile, no protoc binary needed), crc32fast.
+aes = "0.9.4"
+cbc = { version = "0.2.1", features = ["alloc"] }
+crc32fast = "1.5.6"
+prost = "0.14.6"
+prost-build = "0.14.6"
+protox = "0.10.0"
+
+# P1.3 HTML manifest import: regex + entity decoding (pure Rust).
+regex = "1"
+html-escape = "0.2"
+
+# P1.4 Lua install: filename sanitizing for the ACF installdir field.
+sanitize-filename = "0.6"
+
+# P1.3/P1.4 network: blocking reqwest over rustls (no native-tls / system
+# OpenSSL). Concurrency comes from bounded worker threads, matching the
+# predecessor's ThreadPoolExecutor shape; every call goes through the
+# `http::HttpClient` trait so tests use an offline fake.
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls", "gzip", "brotli", "deflate"] }
+url = "2"
+
+# P2.1 chunk decoding: pure-Rust LZMA (VZ1), zstd (VSZTD) and SHA-1 chunk
+# validation.
+lzma-rust2 = "0.26"
+zstd = "0.14"
+sha1 = "0.11"
+sha2 = "0.11"
+uuid = { version = "1", features = ["v4"] }
+# Desktop shortcut icon crop/resize (pure-Rust decode/encode).
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+# P3 platform integration: cross-platform process listing (port of
+# sff/core/processes.py psutil use) and Windows registry / admin / shell APIs.
+sysinfo = { version = "0.40", default-features = false, features = ["system", "disk"] }

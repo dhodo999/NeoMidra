@@ -1,0 +1,51 @@
+[package]
+name = "sff-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+aes.workspace = true
+base64.workspace = true
+cbc.workspace = true
+crc32fast.workspace = true
+html-escape.workspace = true
+image.workspace = true
+lzma-rust2.workspace = true
+crypto_secretbox.workspace = true
+prost.workspace = true
+regex.workspace = true
+reqwest.workspace = true
+rmpv.workspace = true
+sanitize-filename.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml_ng.workspace = true
+keyring.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+sys-locale.workspace = true
+sysinfo.workspace = true
+url.workspace = true
+uuid.workspace = true
+zip.workspace = true
+zstd.workspace = true
+steamkit-rs.workspace = true
+tokio.workspace = true
+
+[build-dependencies]
+prost-build.workspace = true
+protox.workspace = true
+
+[dev-dependencies]
+image.workspace = true
+proptest.workspace = true
+zip.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
