@@ -115,6 +115,7 @@ pub mod slscheevo;
 pub mod slssteam;
 pub mod steam_client;
 pub mod steam_cm;
+pub mod steam_downgrade;
 pub mod steam_path;
 pub mod steam_store;
 pub mod steam_tools;

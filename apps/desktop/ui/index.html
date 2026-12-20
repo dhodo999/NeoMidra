@@ -36,7 +36,7 @@
     <aside class="sidebar">
       <div>
         <div class="brand-bar">
-          <div class="brand-mark"><svg class="icon" aria-hidden="true"><use href="#i-home"/></svg></div>
+          <div class="brand-mark"><img src="icon.png" alt="SteaMidra icon"></div>
           <span class="brand-name">SteaMidra</span>
           <span id="version" class="brand-version">v6.10.1</span>
         </div>
@@ -96,6 +96,13 @@
             <div class="stat-card"><span class="stat-label">Shell</span><span id="home-stat-version" class="stat-value">v6.10.1</span><span class="stat-detail">Rust desktop</span></div>
             <div class="stat-card"><span class="stat-label">Steam</span><span id="home-stat-steam" class="stat-value">Detecting</span><span id="home-stat-steam-detail" class="stat-detail">Library root</span></div>
           </div>
+          <div id="lumacore-warning-banner" class="setup-banner lumacore-warning" hidden>
+            <div class="setup-banner-text">
+              <strong>Steam build not supported by LumaCore</strong>
+              <p id="lumacore-warning-text"></p>
+            </div>
+            <button id="lumacore-warning-downgrade" type="button" class="primary">Open Steam Downgrade</button>
+          </div>
           <div class="home-layout">
             <div class="home-column">
               <div class="panel-card">
@@ -137,6 +144,25 @@
                   </label>
                   <button id="home-lc-deactivate" type="button">Deactivate</button>
                 </div>
+              </div>
+              <div id="steam-downgrade-card" class="panel-card" hidden>
+                <div class="card-head">
+                  <div><h3>Steam Client Downgrade</h3><p>Pin Steam to an older client when the current build is unsupported.</p></div>
+                  <span id="steam-downgrade-state" class="pill-count">Loading...</span>
+                </div>
+                <div id="steam-downgrade-summary" class="muted-inline">Checking current Steam build...</div>
+                <div class="sd-controls">
+                  <label class="sd-label">Archived Steam version
+                    <select id="steam-downgrade-version"><option value="">Loading versions...</option></select>
+                  </label>
+                  <button id="steam-downgrade-refresh" type="button">Refresh list</button>
+                </div>
+                <div class="actions">
+                  <button id="steam-downgrade-apply" type="button" class="primary" disabled>Downgrade Steam</button>
+                  <button id="steam-downgrade-restore" type="button">Restore updates</button>
+                </div>
+                <p class="advanced-help">Closes Steam, downloads the selected archived client through Steam's updater, and writes <code>steam.cfg</code> to block automatic updates. Use Restore updates to remove the block and update back to the latest client.</p>
+                <pre id="steam-downgrade-log" class="log-box sd-log">Ready.</pre>
               </div>
               <div class="panel-card">
                 <div class="card-head"><div><h3>Quick Start</h3><p>Common tasks, one click away</p></div></div>

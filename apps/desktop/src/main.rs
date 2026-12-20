@@ -45,9 +45,10 @@ use sff_gui::{
     OlderVersionRequest, OlderVersionResult, OlderVersionService, OnlineFixResult, ProviderPreview,
     QueueItemView, QueueRunResult, QueueService, QueueView, RcloneCheck, RcloneRemotes, RemoveMode,
     RemoveResult, RestoreResult, SettingField, SettingsService, ShellService, SteamAccount,
-    SteamAutoRequest, SteamAutoResult, SteamStubResult, StorePage, StoreRequest, StoreService,
-    StoreStatus, TcpInstanceTransport, ToolsService, UriStatus, UtilityService, VdfDepotKey,
-    forward_instance_message, open_in_browser, parse_launch_args, serve_instance_messages_with_uri,
+    SteamAutoRequest, SteamAutoResult, SteamDowngradeService, SteamDowngradeStatus,
+    SteamStubResult, StorePage, StoreRequest, StoreService, StoreStatus, TcpInstanceTransport,
+    ToolsService, UriStatus, UtilityService, VdfDepotKey, forward_instance_message,
+    open_in_browser, parse_launch_args, serve_instance_messages_with_uri,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -230,6 +231,16 @@ fn tools_service_snapshot(state: &State<'_, AppState>) -> Result<ToolsService, S
 fn lumacore_service_snapshot(state: &State<'_, AppState>) -> Result<LumaCoreService, String> {
     let service = service_snapshot(state)?;
     Ok(LumaCoreService::new(
+        service.steam_path,
+        state.data_dir.clone(),
+    ))
+}
+
+fn steam_downgrade_service_snapshot(
+    state: &State<'_, AppState>,
+) -> Result<SteamDowngradeService, String> {
+    let service = service_snapshot(state)?;
+    Ok(SteamDowngradeService::new(
         service.steam_path,
         state.data_dir.clone(),
     ))
@@ -1365,6 +1376,61 @@ fn lumacore_online_fix_status(state: State<'_, AppState>, app_id: String) -> Res
 }
 
 #[tauri::command]
+fn lumacore_status_banner(state: State<'_, AppState>) -> Result<Option<String>, String> {
+    Ok(lumacore_service_snapshot(&state)?.status_banner())
+}
+
+#[tauri::command]
+async fn steam_downgrade_status(
+    state: State<'_, AppState>,
+    force: Option<bool>,
+) -> Result<SteamDowngradeStatus, String> {
+    let service = steam_downgrade_service_snapshot(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let http = ReqwestClient::new()
+            .map_err(|err| format!("could not initialize HTTP client: {err}"))?;
+        service.status(&http, force.unwrap_or(false))
+    })
+    .await
+    .map_err(|err| format!("steam downgrade status failed: {err}"))?
+}
+
+#[tauri::command]
+async fn steam_downgrade_apply(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    date: String,
+) -> Result<ActionOutcome, String> {
+    let service = steam_downgrade_service_snapshot(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let log_app = app.clone();
+        let log = move |line: &str| {
+            let _ = log_app.emit("steam-downgrade-log", line.to_string());
+        };
+        Ok(service.downgrade(&date, &log))
+    })
+    .await
+    .map_err(|err| format!("steam downgrade failed: {err}"))?
+}
+
+#[tauri::command]
+async fn steam_downgrade_restore(
+    state: State<'_, AppState>,
+    app: AppHandle,
+) -> Result<ActionOutcome, String> {
+    let service = steam_downgrade_service_snapshot(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let log_app = app.clone();
+        let log = move |line: &str| {
+            let _ = log_app.emit("steam-downgrade-log", line.to_string());
+        };
+        Ok(service.restore_updates(&log))
+    })
+    .await
+    .map_err(|err| format!("steam downgrade restore failed: {err}"))?
+}
+
+#[tauri::command]
 async fn store_cover(state: State<'_, AppState>, app_id: i64) -> Result<String, String> {
     let store = state.store.clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -2016,6 +2082,10 @@ fn main() {
             lumacore_deactivate,
             lumacore_toggle_online_fix,
             lumacore_online_fix_status,
+            lumacore_status_banner,
+            steam_downgrade_status,
+            steam_downgrade_apply,
+            steam_downgrade_restore,
             store_status,
             store_browse,
             store_cover,

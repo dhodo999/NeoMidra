@@ -27,6 +27,7 @@ mod older_version;
 mod queue;
 mod settings;
 mod shell;
+mod steam_downgrade;
 mod store;
 mod tools;
 mod utility;
@@ -57,6 +58,7 @@ pub use shell::{
     TcpInstanceTransport, UriRegistry, UriStatus, dispatch_instance_message_with_uri,
     forward_instance_message, parse_launch_args, serve_instance_messages_with_uri,
 };
+pub use steam_downgrade::{SteamDowngradeHooks, SteamDowngradeService, SteamDowngradeStatus};
 pub use store::{StoreGame, StorePage, StoreRequest, StoreService, StoreStatus};
 pub use tools::{DlcStatus, DlcUnlockerRequest, LinuxStatus, LinuxStatusOptions, ToolsService};
 pub use utility::{

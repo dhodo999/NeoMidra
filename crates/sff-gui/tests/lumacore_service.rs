@@ -283,3 +283,25 @@ fn lumacore_service_toggles_online_fix_for_valid_app() {
     assert_eq!(invalid.message, "App ID must be numeric");
     assert_eq!(*closed.borrow(), 2);
 }
+
+#[test]
+fn status_banner_reads_stub_status_json() {
+    let temp = TempDir::new("banner");
+    let steam = temp.path().join("steam");
+    fs::create_dir_all(steam.join("lumacore")).unwrap();
+    fs::write(
+        steam.join("lumacore/status.json"),
+        r#"{"build_id":"1792618285","toml_found":{"steamclient":false,"steamui":false},"hooks_installed":0,"hooks_missed":0,"steamclient_sha":"253e0a11a441","steamui_sha":"cd9226db4e6c","diagnostic_reason":"pattern-missing-no-cache"}"#,
+    )
+    .unwrap();
+    let service = LumaCoreService::new(&steam, temp.path().join("data"));
+    let banner = service.status_banner().unwrap();
+    assert!(banner.contains("Steam build 1792618285"));
+    assert!(banner.contains("No cached LumaCore support data"));
+    fs::write(
+        steam.join("lumacore/status.json"),
+        r#"{"build_id":"1792618285","toml_found":{"steamclient":true,"steamui":true},"hooks_installed":2,"hooks_missed":0,"steamclient_sha":"253e0a11a441","steamui_sha":"cd9226db4e6c"}"#,
+    )
+    .unwrap();
+    assert!(service.status_banner().is_none());
+}

@@ -89,6 +89,17 @@ const homeLcOnlineState = document.getElementById("home-lc-online-state");
 const homeLcMultiplayer = document.getElementById("home-lc-multiplayer");
 const homeLcVariant = document.getElementById("home-lc-variant");
 const homeLcDeactivate = document.getElementById("home-lc-deactivate");
+const lumacoreWarningBanner = document.getElementById("lumacore-warning-banner");
+const lumacoreWarningText = document.getElementById("lumacore-warning-text");
+const lumacoreWarningDowngrade = document.getElementById("lumacore-warning-downgrade");
+const steamDowngradeCard = document.getElementById("steam-downgrade-card");
+const steamDowngradeState = document.getElementById("steam-downgrade-state");
+const steamDowngradeSummary = document.getElementById("steam-downgrade-summary");
+const steamDowngradeSelect = document.getElementById("steam-downgrade-version");
+const steamDowngradeRefresh = document.getElementById("steam-downgrade-refresh");
+const steamDowngradeApply = document.getElementById("steam-downgrade-apply");
+const steamDowngradeRestore = document.getElementById("steam-downgrade-restore");
+const steamDowngradeLog = document.getElementById("steam-downgrade-log");
 const logFilters = document.getElementById("log-filters");
 const logCount = document.getElementById("log-count");
 const logCopy = document.getElementById("log-copy");
@@ -352,6 +363,8 @@ let lumacoreBusy = false;
 let lumacoreStatus = null;
 let appPlatform = "windows";
 let setupReady = true;
+let steamDowngradeBusy = false;
+let steamDowngradeVersions = [];
 let homeSelectedGame = null;
 let batchFiles = [];
 let utilityBusy = false;
@@ -748,6 +761,8 @@ async function refreshInfo() {
     homeStatSteam.textContent = hasSteam ? "Connected" : "Missing";
     homeStatSteamDetail.textContent = info.steam_path || "(not detected)";
     appPlatform = info.platform || appPlatform;
+    if (steamDowngradeCard) steamDowngradeCard.hidden = appPlatform !== "windows";
+    if (appPlatform !== "windows" && lumacoreWarningBanner) lumacoreWarningBanner.hidden = true;
     applySetupGate();
   } catch (err) {
     console.debug("app_info failed", err);
@@ -1183,14 +1198,190 @@ async function loadLumacoreStatus(force = false) {
     lumacoreStatus = await invoke("lumacore_status", { force });
     renderLumacoreStatus(lumacoreStatus);
     applySetupGate();
+    await loadLumacoreStatusBanner();
   } catch (err) {
     homeLcStatus.textContent = "Status failed";
+    if (lumacoreWarningBanner) lumacoreWarningBanner.hidden = true;
     console.debug("lumacore status failed", err);
   }
 }
 
 function appendLumacoreLog(line) {
   recordGlobalLog(String(line ?? ""), "lumacore");
+}
+
+function appendSteamDowngradeLog(line) {
+  const text = String(line ?? "");
+  recordGlobalLog(text, "steam");
+  if (!steamDowngradeLog) return;
+  if (!steamDowngradeLog.dataset.started) {
+    steamDowngradeLog.textContent = "";
+    steamDowngradeLog.dataset.started = "1";
+  }
+  const next = steamDowngradeLog.textContent ? `${steamDowngradeLog.textContent}\n${text}` : text;
+  steamDowngradeLog.textContent = next;
+}
+
+function formatSteamVersionDate(raw) {
+  const text = String(raw || "");
+  if (!/^\d{14}$/.test(text)) return text;
+  return `${text.slice(0, 4)}-${text.slice(4, 6)}-${text.slice(6, 8)} ${text.slice(8, 10)}:${text.slice(10, 12)}`;
+}
+
+async function loadLumacoreStatusBanner() {
+  if (!lumacoreWarningBanner) return;
+  if (!invoke || appPlatform !== "windows") {
+    lumacoreWarningBanner.hidden = true;
+    return;
+  }
+  try {
+    const message = await invoke("lumacore_status_banner");
+    if (message) {
+      lumacoreWarningText.textContent = message;
+      lumacoreWarningBanner.hidden = false;
+    } else {
+      lumacoreWarningBanner.hidden = true;
+    }
+  } catch (err) {
+    console.debug("lumacore status banner failed", err);
+    lumacoreWarningBanner.hidden = true;
+  }
+}
+
+function updateSteamDowngradeBusy() {
+  if (steamDowngradeApply) {
+    steamDowngradeApply.disabled = steamDowngradeBusy || !steamDowngradeSelect?.value;
+  }
+  if (steamDowngradeRefresh) steamDowngradeRefresh.disabled = steamDowngradeBusy;
+  if (steamDowngradeRestore) steamDowngradeRestore.disabled = steamDowngradeBusy;
+}
+
+function renderSteamDowngradeStatus(status) {
+  const data = status || {};
+  steamDowngradeVersions = Array.isArray(data.versions) ? data.versions : [];
+  const currentBuild = data.current_build || "";
+  if (steamDowngradeState) {
+    steamDowngradeState.textContent = data.update_blocked
+      ? "Updates blocked"
+      : currentBuild
+        ? `Build ${currentBuild}`
+        : "Ready";
+  }
+  if (steamDowngradeSummary) {
+    steamDowngradeSummary.textContent = `${
+      currentBuild ? `Current Steam build: ${currentBuild}` : "Current Steam build not detected"
+    } · ${data.update_blocked ? "automatic updates blocked" : "automatic updates allowed"}`;
+  }
+  if (steamDowngradeSelect) {
+    const previous = steamDowngradeSelect.value;
+    steamDowngradeSelect.replaceChildren();
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = "Select a Steam version";
+    steamDowngradeSelect.appendChild(placeholder);
+    for (const version of steamDowngradeVersions) {
+      const option = document.createElement("option");
+      option.value = version.date;
+      option.textContent = `${formatSteamVersionDate(version.date)} - build ${version.manifest}${
+        version.notes ? ` - ${version.notes}` : ""
+      }`;
+      steamDowngradeSelect.appendChild(option);
+    }
+    const currentIndex = steamDowngradeVersions.findIndex(
+      (version) => version.manifest === currentBuild || version.date === currentBuild
+    );
+    let pick = "";
+    if (previous && steamDowngradeVersions.some((version) => version.date === previous)) {
+      pick = previous;
+    } else if (currentIndex >= 0) {
+      const older = steamDowngradeVersions[currentIndex + 1] || steamDowngradeVersions[currentIndex];
+      pick = older.date;
+    } else if (steamDowngradeVersions.length > 0) {
+      pick = steamDowngradeVersions[0].date;
+    }
+    steamDowngradeSelect.value = pick;
+  }
+  updateSteamDowngradeBusy();
+}
+
+async function loadSteamDowngradeStatus(force = false) {
+  if (!invoke || appPlatform !== "windows" || !steamDowngradeCard) return;
+  try {
+    const status = await invoke("steam_downgrade_status", { force });
+    renderSteamDowngradeStatus(status);
+    if (force) {
+      appendSteamDowngradeLog(
+        `Loaded ${status.versions.length} Steam versions (${status.cached ? "cache" : "online"}).`
+      );
+    }
+  } catch (err) {
+    if (steamDowngradeState) steamDowngradeState.textContent = "Unavailable";
+    if (steamDowngradeSummary) {
+      steamDowngradeSummary.textContent = `Could not load Steam versions: ${err}`;
+    }
+    if (force) appendSteamDowngradeLog(`[error] ${err}`);
+  }
+}
+
+async function handleSteamDowngradeApply() {
+  if (!invoke || steamDowngradeBusy) return;
+  const date = steamDowngradeSelect?.value || "";
+  if (!date) {
+    showToast("Select a Steam version first");
+    return;
+  }
+  const version = steamDowngradeVersions.find((item) => item.date === date);
+  const label = version
+    ? `${formatSteamVersionDate(date)} (build ${version.manifest})`
+    : date;
+  if (
+    !window.confirm(
+      `Downgrade Steam to ${label}? Steam will close, update to that build, and reopen. Existing games and saves are not affected.`
+    )
+  ) {
+    return;
+  }
+  steamDowngradeBusy = true;
+  updateSteamDowngradeBusy();
+  appendSteamDowngradeLog(`[steam] Starting downgrade to ${label}...`);
+  try {
+    const result = await invoke("steam_downgrade_apply", { date });
+    appendSteamDowngradeLog(`[steam] ${result.message}`);
+    showToast(result.message);
+  } catch (err) {
+    appendSteamDowngradeLog(`[error] ${err}`);
+    showToast(`Steam downgrade failed: ${err}`);
+  } finally {
+    steamDowngradeBusy = false;
+    updateSteamDowngradeBusy();
+    await loadSteamDowngradeStatus(false);
+  }
+}
+
+async function handleSteamDowngradeRestore() {
+  if (!invoke || steamDowngradeBusy) return;
+  if (
+    !window.confirm(
+      "Remove the Steam update block and let Steam update back to the latest client? Steam will close and reopen."
+    )
+  ) {
+    return;
+  }
+  steamDowngradeBusy = true;
+  updateSteamDowngradeBusy();
+  appendSteamDowngradeLog("[steam] Restoring automatic Steam updates...");
+  try {
+    const result = await invoke("steam_downgrade_restore");
+    appendSteamDowngradeLog(`[steam] ${result.message}`);
+    showToast(result.message);
+  } catch (err) {
+    appendSteamDowngradeLog(`[error] ${err}`);
+    showToast(`Restore updates failed: ${err}`);
+  } finally {
+    steamDowngradeBusy = false;
+    updateSteamDowngradeBusy();
+    await loadSteamDowngradeStatus(false);
+  }
 }
 
 async function handleLcSetup() {
@@ -1275,6 +1466,9 @@ async function initLumacoreEvents() {
   await window.__TAURI__.event.listen("lumacore-log", (event) => {
     appendLumacoreLog(event.payload);
   });
+  await window.__TAURI__.event.listen("steam-downgrade-log", (event) => {
+    appendSteamDowngradeLog(event.payload);
+  });
 }
 
 function openGameInFix(game) {
@@ -1307,6 +1501,7 @@ async function refreshHome() {
   updateHomeOnlineLabel();
   refreshHomeOnlineState();
   loadLumacoreStatus();
+  loadSteamDowngradeStatus(false);
   renderHomeLiveLog();
   if (!invoke) return;
   try {
@@ -4267,6 +4462,16 @@ async function init() {
   homeLcOnline.addEventListener("click", handleLcOnlineFix);
   homeLcMultiplayer.addEventListener("click", handleLcMultiplayer);
   homeLcDeactivate.addEventListener("click", handleLcDeactivate);
+  lumacoreWarningDowngrade.addEventListener("click", () => {
+    if (steamDowngradeCard) {
+      steamDowngradeCard.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+    if (steamDowngradeSelect) steamDowngradeSelect.focus();
+  });
+  steamDowngradeRefresh.addEventListener("click", () => loadSteamDowngradeStatus(true));
+  steamDowngradeApply.addEventListener("click", handleSteamDowngradeApply);
+  steamDowngradeRestore.addEventListener("click", handleSteamDowngradeRestore);
+  steamDowngradeSelect.addEventListener("change", updateSteamDowngradeBusy);
   document.querySelectorAll(".setup-open").forEach((button) => {
     button.addEventListener("click", () => switchView("home"));
   });
@@ -4338,6 +4543,7 @@ async function init() {
   await initI18n();
   await refreshInfo();
   await loadLumacoreStatus();
+  if (appPlatform === "windows") await loadSteamDowngradeStatus(false);
   await loadLibrary();
   await refreshRecentFiles();
   await takePendingLaunchRequest();

@@ -25,6 +25,7 @@ use sff_core::http::HttpClient;
 use sff_core::launch_options::{
     ONLINE_FIX_FLAG, get_launch_options, online_fix_enabled, set_launch_options_with,
 };
+use sff_core::lumacore::{BannerState, evaluate_status};
 use sff_core::lumacore_setup::{
     InstallCloseSteamFn, KEY_INSTALLED_VERSION, check_for_lumacore_update,
     deactivate_lumacore_with, fetch_latest_release_tag, install_lumacore_with,
@@ -209,6 +210,18 @@ impl LumaCoreService {
     /// True when `-onlinefix` is set for the app.
     pub fn online_fix_enabled(&self, app_id: &str) -> bool {
         online_fix_enabled(&self.steam_path, app_id.trim())
+    }
+
+    /// Returns the LumaCore status banner message when the running Steam build
+    /// has no cached support data.
+    pub fn status_banner(&self) -> Option<String> {
+        let status_path = self.steam_path.join("lumacore").join("status.json");
+        let text = std::fs::read_to_string(status_path).ok()?;
+        let payload = serde_json::from_str::<serde_json::Value>(&text).ok()?;
+        match evaluate_status(&payload)? {
+            BannerState::Unavailable(message) => Some(message),
+            BannerState::Cleared => None,
+        }
     }
 }
 
