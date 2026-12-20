@@ -299,9 +299,15 @@ fn get_disk_usage(
 #[tauri::command]
 async fn scan_library(state: State<'_, AppState>) -> Result<Vec<LibraryGame>, String> {
     let service = service_snapshot(&state)?;
-    tauri::async_runtime::spawn_blocking(move || service.scan())
-        .await
-        .map_err(|err| format!("library scan failed: {err}"))
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut games = service.scan();
+        if let Ok(http) = ReqwestClient::new() {
+            service.apply_official_names(&mut games, &http);
+        }
+        games
+    })
+    .await
+    .map_err(|err| format!("library scan failed: {err}"))
 }
 
 #[tauri::command]

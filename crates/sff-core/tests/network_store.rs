@@ -41,8 +41,9 @@ use sff_core::pixeldrain::{
     save_cached_proxies, validate_archive,
 };
 use sff_core::steam_store::{
-    app_details_url, get_app_details, get_app_name_from_store, get_dlc_list, get_dlc_names,
-    get_game_name_with, store_page_url,
+    app_details_url, fetch_store_items_batch, get_app_details, get_app_name_from_store,
+    get_dlc_list, get_dlc_names, get_game_name_with, load_official_items_cache,
+    save_official_items_cache, search_store, store_items_url, store_page_url, store_search_url,
 };
 
 fn write_file(path: &Path, bytes: &[u8]) {
@@ -449,4 +450,52 @@ fn lua_choices_helpers() {
     assert_eq!(list_fallback.len(), 1);
     assert_eq!(list_fallback[0]["appid"], 30);
     assert!(fallback_apps_from_json(&json!({"x": {"nested": true}})).is_empty());
+}
+
+#[test]
+fn steam_store_resolves_batch_items_and_searches_official_names() {
+    let items_url = store_items_url(&[4150720]);
+    let search_url = store_search_url("Drunken Goddess Reflux");
+    let http = FakeHttp::new()
+        .route(
+            &items_url,
+            200,
+            json!({"response": {"store_items": [{
+                "appid": 4150720,
+                "name": "Drunken Goddess Reflux",
+                "assets": {
+                    "asset_url_format": "steam/apps/4150720/${FILENAME}?t=1",
+                    "header": "hash/header.jpg"
+                }
+            }]}})
+            .to_string(),
+        )
+        .route(
+            &search_url,
+            200,
+            json!({"items": [{
+                "id": 4150720,
+                "name": "Drunken Goddess Reflux",
+                "tiny_image": "https://img/tiny.jpg"
+            }]})
+            .to_string(),
+        );
+    let items = fetch_store_items_batch(&http, &[4150720]);
+    let item = items.get(&4150720).unwrap();
+    assert_eq!(item.name, "Drunken Goddess Reflux");
+    assert_eq!(
+        item.header_image,
+        "https://shared.steamstatic.com/store_item_assets/steam/apps/4150720/hash/header.jpg?t=1"
+    );
+    let results = search_store(&http, "Drunken Goddess Reflux");
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].name, "Drunken Goddess Reflux");
+    assert_eq!(results[0].header_image, "https://img/tiny.jpg");
+
+    let tmp = TempDir::new("official-cache");
+    let mut cache = BTreeMap::new();
+    cache.insert(4150720, item.clone());
+    save_official_items_cache(tmp.path(), &cache).unwrap();
+    let loaded = load_official_items_cache(tmp.path());
+    assert_eq!(loaded.get(&4150720).unwrap().name, "Drunken Goddess Reflux");
 }

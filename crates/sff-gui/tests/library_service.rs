@@ -265,3 +265,56 @@ fn cover_data_url_falls_back_to_resolved_header_asset() {
     let cache_dir = sff_core::image_cache::cache_dir_for_base(tmp.path().join("data").as_path());
     assert!(cache_dir.join("3576350.jpg").exists());
 }
+
+struct OfficialHttp;
+
+impl HttpClient for OfficialHttp {
+    fn send(&self, request: &HttpRequest) -> Result<HttpResponse, HttpError> {
+        if request
+            .url
+            .starts_with("https://api.steampowered.com/IStoreBrowseService/GetItems/v1/")
+        {
+            return Ok(HttpResponse {
+                status: 200,
+                body: br#"{"response":{"store_items":[
+                    {"appid":730,"name":"Official 730","assets":{"asset_url_format":"steam/apps/730/${FILENAME}","header":"730.jpg"}},
+                    {"appid":42,"name":"Official 42","assets":{"asset_url_format":"steam/apps/42/${FILENAME}","header":"42.jpg"}},
+                    {"appid":3576350,"name":"Drunken Goddess Reflux","assets":{"asset_url_format":"steam/apps/3576350/${FILENAME}","header":"3576350.jpg"}}
+                ]}}"#.to_vec(),
+                headers: Vec::new(),
+            });
+        }
+        Err(HttpError::Request(format!(
+            "unexpected url: {}",
+            request.url
+        )))
+    }
+}
+
+#[test]
+fn library_service_applies_and_caches_official_store_names() {
+    let tmp = TempDir::new("official-names");
+    fixture(tmp.path());
+    let service = LibraryService::new(tmp.path().join("steam"), tmp.path().join("data"));
+    let mut games = service.scan();
+    let changed = service.apply_official_names(&mut games, &OfficialHttp);
+    assert_eq!(changed, 3);
+    let name = |id: u64| {
+        games
+            .iter()
+            .find(|game| game.app_id == id)
+            .map(|game| game.name.as_str())
+            .unwrap()
+    };
+    assert_eq!(name(730), "Official 730");
+    assert_eq!(name(42), "Official 42");
+    assert_eq!(name(3576350), "Drunken Goddess Reflux");
+    assert!(tmp.path().join("data/official_store_items.json").exists());
+
+    let rescanned = service.scan();
+    assert!(
+        rescanned
+            .iter()
+            .any(|game| game.app_id == 3576350 && game.name == "Drunken Goddess Reflux")
+    );
+}

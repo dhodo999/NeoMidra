@@ -28,7 +28,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::json;
 use sff_core::http::{HttpClient, HttpError, HttpRequest, HttpResponse};
-use sff_core::steam_store::app_details_url;
+use sff_core::steam_store::{app_details_url, store_items_url, store_search_url};
 use sff_core::store_browser::BASE_URL;
 use sff_core::store_metadata::{DLC_JSON_URLS, GAMES_JSON_URL, NAME_JSON_URLS};
 use sff_gui::{StoreRequest, StoreService};
@@ -504,4 +504,98 @@ fn store_service_refreshes_metadata_into_cache() {
         logs.iter()
             .any(|line| line.contains("Store metadata refreshed"))
     );
+}
+
+#[test]
+fn store_service_uses_official_names_for_browse_and_search() {
+    let tmp = TempDir::new("official-names");
+    let data = tmp.path().join("data");
+    write(
+        &data.join("store_metadata").join("games.json"),
+        json!({
+            "4150720": {
+                "name": "PUKEY GODDESS SHOT TRICK",
+                "type": "game",
+                "drm": false,
+                "tags": ["Action"],
+                "nsfw": false,
+                "header_image": "https://img/old.jpg",
+                "last_modified": 1700000000
+            }
+        })
+        .to_string()
+        .as_bytes(),
+    );
+    let items_url = store_items_url(&[4150720]);
+    let search_url = store_search_url("Drunken Goddess Reflux");
+    let http = FakeHttp::new()
+        .route(
+            &items_url,
+            200,
+            json!({"response": {"store_items": [{
+                "appid": 4150720,
+                "name": "Drunken Goddess Reflux",
+                "assets": {
+                    "asset_url_format": "steam/apps/4150720/${FILENAME}?t=1",
+                    "header": "hash/header.jpg"
+                }
+            }]}})
+            .to_string(),
+        )
+        .route(
+            &search_url,
+            200,
+            json!({"items": [{
+                "id": 4150720,
+                "name": "Drunken Goddess Reflux",
+                "tiny_image": "https://img/official.jpg"
+            }]})
+            .to_string(),
+        );
+    let service = StoreService::new(&data, tmp.path().join("root"));
+    let search = service
+        .browse(
+            &StoreRequest {
+                query: "Drunken Goddess Reflux".to_string(),
+                per_page: 10,
+                ..StoreRequest::default()
+            },
+            &http,
+            1000,
+            &|_| {},
+        )
+        .unwrap();
+    assert_eq!(search.total, 1);
+    assert_eq!(search.games[0].app_id, 4150720);
+    assert_eq!(search.games[0].name, "Drunken Goddess Reflux");
+    assert_eq!(search.games[0].source, "steam_store");
+
+    let browse = service
+        .browse(
+            &StoreRequest {
+                per_page: 10,
+                ..StoreRequest::default()
+            },
+            &http,
+            1000,
+            &|_| {},
+        )
+        .unwrap();
+    assert_eq!(browse.games[0].name, "Drunken Goddess Reflux");
+    assert!(browse.games[0].image_url.contains("4150720"));
+    assert!(data.join("official_store_items.json").exists());
+
+    let offline = service
+        .browse(
+            &StoreRequest {
+                query: "PUKEY".to_string(),
+                per_page: 10,
+                ..StoreRequest::default()
+            },
+            &FakeHttp::new(),
+            1000,
+            &|_| {},
+        )
+        .unwrap();
+    assert_eq!(offline.games[0].name, "Drunken Goddess Reflux");
 }

@@ -74,6 +74,9 @@ use sff_core::http::HttpClient;
 use sff_core::image_cache::{ImageCache, MAX_CACHE_SIZE, cache_dir_for_base};
 use sff_core::library::steam_libs;
 use sff_core::remove_game::{RemoveGameScope, remove_game};
+use sff_core::steam_store::{
+    fetch_store_items_batch, load_official_items_cache, save_official_items_cache,
+};
 use sff_core::store_metadata::StoreMetadata;
 
 /// One game row returned to the desktop UI.
@@ -151,6 +154,7 @@ impl LibraryService {
         let managed_sources = self.collect_managed_sources();
         let mut metadata = StoreMetadata::new();
         metadata.load_cached(&self.data_dir.join("store_metadata"), None);
+        let official = load_official_items_cache(&self.data_dir);
         let mut games: Vec<LibraryGame> = Vec::new();
         let mut seen: BTreeSet<u64> = BTreeSet::new();
 
@@ -189,7 +193,13 @@ impl LibraryService {
                     continue;
                 }
                 let managed = managed_sources.get(&app_id.to_string());
-                let resolved_name = if game_name.is_empty() {
+                let official_name = official
+                    .get(&(app_id as i64))
+                    .map(|info| info.name.trim().to_string())
+                    .filter(|name| !name.is_empty());
+                let resolved_name = if let Some(name) = official_name {
+                    name
+                } else if game_name.is_empty() {
                     let from_metadata = metadata.app_name(&app_id.to_string());
                     if from_metadata.is_empty() {
                         lua_comment_name(&self.steam_path, &self.data_dir, app_id)
@@ -224,8 +234,14 @@ impl LibraryService {
             if seen.contains(&id) || is_steam_tool_entry(id, "") {
                 continue;
             }
+            let official_name = official
+                .get(&(id as i64))
+                .map(|info| info.name.trim().to_string())
+                .filter(|name| !name.is_empty());
             let from_metadata = metadata.app_name(app_id);
-            let name = if from_metadata.is_empty() {
+            let name = if let Some(name) = official_name {
+                name
+            } else if from_metadata.is_empty() {
                 lua_comment_name(&self.steam_path, &self.data_dir, id)
                     .unwrap_or_else(|| format!("App {id}"))
             } else {
@@ -243,6 +259,38 @@ impl LibraryService {
 
         games.sort_by_key(|game| game.name.to_ascii_lowercase());
         games
+    }
+
+    /// Resolves official Steam Store names for every game in `games`, updates
+    /// the shared official-items cache and re-sorts by the resolved names.
+    /// Returns how many display names changed.
+    pub fn apply_official_names(&self, games: &mut [LibraryGame], http: &dyn HttpClient) -> usize {
+        let ids: Vec<i64> = games
+            .iter()
+            .map(|game| game.app_id as i64)
+            .filter(|id| *id > 0)
+            .collect();
+        let fetched = fetch_store_items_batch(http, &ids);
+        let mut cache = load_official_items_cache(&self.data_dir);
+        if !fetched.is_empty() {
+            for (id, info) in fetched {
+                cache.insert(id, info);
+            }
+            let _ = save_official_items_cache(&self.data_dir, &cache);
+        }
+        let mut changed = 0;
+        for game in games.iter_mut() {
+            let Some(info) = cache.get(&(game.app_id as i64)) else {
+                continue;
+            };
+            let name = info.name.trim();
+            if !name.is_empty() && game.name != name {
+                game.name = name.to_string();
+                changed += 1;
+            }
+        }
+        games.sort_by_key(|game| game.name.to_ascii_lowercase());
+        changed
     }
 
     /// Returns a JPEG data URL for `app_id`, reading the disk cache first and

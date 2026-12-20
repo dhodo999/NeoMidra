@@ -23,10 +23,12 @@
 //! stay with the caller.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::sync::OnceLock;
 
 use regex::Regex;
-use serde_json::Value;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
 use crate::http::{HttpClient, HttpRequest};
 
@@ -198,4 +200,212 @@ pub fn get_game_name_with(
         .and_then(Value::as_str)
         .filter(|name| !name.is_empty())?;
     Some(name.to_string())
+}
+
+/// Official Steam Store item metadata resolved in bulk.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoreItemInfo {
+    /// Steam app id.
+    #[serde(default)]
+    pub app_id: i64,
+    /// Official Steam Store name.
+    #[serde(default)]
+    pub name: String,
+    /// Official header image URL.
+    #[serde(default)]
+    pub header_image: String,
+}
+
+fn percent_encode(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        let keep = byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~');
+        if keep {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+/// URL for the batched Steam Store `GetItems` endpoint.
+pub fn store_items_url(app_ids: &[i64]) -> String {
+    let payload = json!({
+        "ids": app_ids.iter().map(|id| json!({"appid": id})).collect::<Vec<_>>(),
+        "context": {"language": "english", "country_code": "US"},
+        "data_request": {"include_assets": true}
+    });
+    format!(
+        "https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json={}",
+        percent_encode(&payload.to_string())
+    )
+}
+
+fn store_item_header(item: &Value, app_id: i64) -> String {
+    let assets = item.get("assets");
+    let format = assets
+        .and_then(|value| value.get("asset_url_format"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let header = assets
+        .and_then(|value| value.get("header"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    if !format.is_empty() && !header.is_empty() {
+        let path = format.replace("${FILENAME}", header);
+        return format!(
+            "https://shared.steamstatic.com/store_item_assets/{}",
+            path.trim_start_matches('/')
+        );
+    }
+    if !header.is_empty() {
+        return header.to_string();
+    }
+    format!("https://shared.steamstatic.com/store_item_assets/steam/apps/{app_id}/header.jpg")
+}
+
+/// Fetches official names and header images for a batch of app ids from the
+/// Steam Store `GetItems` endpoint. Network/parse failures yield a partial or
+/// empty map so callers can fall back to cached data.
+pub fn fetch_store_items_batch(
+    http: &dyn HttpClient,
+    app_ids: &[i64],
+) -> BTreeMap<i64, StoreItemInfo> {
+    let mut out = BTreeMap::new();
+    let ids: Vec<i64> = app_ids.iter().copied().filter(|id| *id > 0).collect();
+    for chunk in ids.chunks(50) {
+        let request = HttpRequest::get(store_items_url(chunk))
+            .header("User-Agent", USER_AGENT)
+            .timeout_ms(15_000);
+        let Ok(response) = http.send(&request) else {
+            continue;
+        };
+        if !response.is_success() {
+            continue;
+        }
+        let Some(data) = response.json() else {
+            continue;
+        };
+        let Some(items) = data
+            .get("response")
+            .and_then(|r| r.get("store_items"))
+            .and_then(Value::as_array)
+        else {
+            continue;
+        };
+        for item in items {
+            let Some(app_id) = item.get("appid").and_then(Value::as_i64) else {
+                continue;
+            };
+            let name = item
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            if app_id <= 0 || name.is_empty() {
+                continue;
+            }
+            out.insert(
+                app_id,
+                StoreItemInfo {
+                    app_id,
+                    name,
+                    header_image: store_item_header(item, app_id),
+                },
+            );
+        }
+    }
+    out
+}
+
+/// URL for the public Steam Store search endpoint.
+pub fn store_search_url(term: &str) -> String {
+    format!(
+        "https://store.steampowered.com/api/storesearch/?term={}&l=english&cc=US",
+        percent_encode(term.trim())
+    )
+}
+
+/// Searches the official Steam Store for `term` and returns matching items
+/// with official names and capsule images.
+pub fn search_store(http: &dyn HttpClient, term: &str) -> Vec<StoreItemInfo> {
+    let term = term.trim();
+    if term.is_empty() {
+        return Vec::new();
+    }
+    let request = HttpRequest::get(store_search_url(term))
+        .header("User-Agent", USER_AGENT)
+        .timeout_ms(15_000);
+    let Ok(response) = http.send(&request) else {
+        return Vec::new();
+    };
+    if !response.is_success() {
+        return Vec::new();
+    }
+    let Some(data) = response.json() else {
+        return Vec::new();
+    };
+    let Some(items) = data.get("items").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for item in items {
+        let Some(app_id) = item.get("id").and_then(Value::as_i64) else {
+            continue;
+        };
+        let name = item
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if app_id <= 0 || name.is_empty() {
+            continue;
+        }
+        let image = item
+            .get("tiny_image")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        out.push(StoreItemInfo {
+            app_id,
+            name,
+            header_image: if image.is_empty() {
+                format!(
+                    "https://shared.steamstatic.com/store_item_assets/steam/apps/{app_id}/header.jpg"
+                )
+            } else {
+                image
+            },
+        });
+    }
+    out
+}
+
+/// Cache path for official store item metadata.
+pub fn official_items_cache_path(data_dir: &Path) -> std::path::PathBuf {
+    data_dir.join("official_store_items.json")
+}
+
+/// Loads the official name/header cache, returning an empty map when missing
+/// or malformed.
+pub fn load_official_items_cache(data_dir: &Path) -> BTreeMap<i64, StoreItemInfo> {
+    let path = official_items_cache_path(data_dir);
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return BTreeMap::new();
+    };
+    serde_json::from_str::<BTreeMap<i64, StoreItemInfo>>(&text).unwrap_or_default()
+}
+
+/// Persists the official name/header cache.
+pub fn save_official_items_cache(
+    data_dir: &Path,
+    items: &BTreeMap<i64, StoreItemInfo>,
+) -> std::io::Result<()> {
+    std::fs::create_dir_all(data_dir)?;
+    let path = official_items_cache_path(data_dir);
+    let text = serde_json::to_string(items).map_err(std::io::Error::other)?;
+    std::fs::write(path, text)
 }

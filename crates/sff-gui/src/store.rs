@@ -29,7 +29,10 @@ use std::sync::{Arc, Mutex};
 use serde_json::Value;
 
 use sff_core::http::HttpClient;
-use sff_core::steam_store::get_app_details;
+use sff_core::steam_store::{
+    StoreItemInfo, fetch_store_items_batch, get_app_details, load_official_items_cache,
+    save_official_items_cache, search_store,
+};
 use sff_core::store_browser::{GameInfo, StoreApiClient, validate_api_key};
 use sff_core::store_metadata::{BrowseOptions, StoreMetadata};
 
@@ -131,16 +134,59 @@ pub struct StoreService {
     pub root: PathBuf,
     metadata: Arc<Mutex<StoreMetadata>>,
     covers: Arc<Mutex<BTreeMap<i64, String>>>,
+    official: Arc<Mutex<BTreeMap<i64, StoreItemInfo>>>,
 }
 
 impl StoreService {
     /// Creates a service bound to a data directory and application root.
     pub fn new(data_dir: impl Into<PathBuf>, root: impl Into<PathBuf>) -> StoreService {
+        let data_dir = data_dir.into();
+        let official = load_official_items_cache(&data_dir);
         StoreService {
-            data_dir: data_dir.into(),
+            data_dir,
             root: root.into(),
             metadata: Arc::new(Mutex::new(StoreMetadata::new())),
             covers: Arc::new(Mutex::new(BTreeMap::new())),
+            official: Arc::new(Mutex::new(official)),
+        }
+    }
+
+    fn enrich_games(&self, games: &mut [StoreGame], http: &dyn HttpClient) {
+        if games.is_empty() {
+            return;
+        }
+        let ids: Vec<i64> = games
+            .iter()
+            .map(|game| game.app_id)
+            .filter(|id| *id > 0)
+            .collect();
+        let fetched = fetch_store_items_batch(http, &ids);
+        {
+            let mut cache = self
+                .official
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if !fetched.is_empty() {
+                for (id, info) in &fetched {
+                    cache.insert(*id, info.clone());
+                }
+                let _ = save_official_items_cache(&self.data_dir, &cache);
+            }
+        }
+        let cache = self
+            .official
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        for game in games.iter_mut() {
+            let Some(info) = cache.get(&game.app_id) else {
+                continue;
+            };
+            if !info.name.is_empty() {
+                game.name = info.name.clone();
+            }
+            if !info.header_image.is_empty() {
+                game.image_url = info.header_image.clone();
+            }
         }
     }
 
@@ -357,7 +403,9 @@ impl StoreService {
                     _ => local.sort_by_key(|game| game.app_id),
                 }
                 let total = local.len();
-                let games = local.drain(..).skip(offset).take(per_page).collect();
+                let mut games: Vec<StoreGame> =
+                    local.drain(..).skip(offset).take(per_page).collect();
+                self.enrich_games(&mut games, http);
                 return Ok(StorePage {
                     games,
                     total,
@@ -389,11 +437,12 @@ impl StoreService {
                 (has_fallback, value)
             };
             if has_fallback {
-                let games = games_from_json(&browse_json, "games_json");
+                let mut games = games_from_json(&browse_json, "games_json");
                 let total = browse_json
                     .get("total")
                     .and_then(Value::as_u64)
                     .unwrap_or(games.len() as u64) as usize;
+                self.enrich_games(&mut games, http);
                 return Ok(StorePage {
                     games,
                     total,
@@ -447,13 +496,44 @@ impl StoreService {
                         .any(|value| value.eq_ignore_ascii_case(tag))
             })
             .collect();
-        if !local.is_empty() {
-            let total = local.len();
-            let games = local
-                .drain(..)
-                .skip(offset)
-                .take(per_page)
-                .collect::<Vec<_>>();
+        let mut merged: Vec<StoreGame> = Vec::new();
+        let mut seen: BTreeMap<i64, usize> = BTreeMap::new();
+        for game in local.drain(..) {
+            if seen.contains_key(&game.app_id) {
+                continue;
+            }
+            seen.insert(game.app_id, merged.len());
+            merged.push(game);
+        }
+        if tag.is_empty() {
+            for item in search_store(http, query) {
+                if let Some(index) = seen.get(&item.app_id).copied() {
+                    if !item.name.is_empty() {
+                        merged[index].name = item.name;
+                    }
+                    if !item.header_image.is_empty() {
+                        merged[index].image_url = item.header_image;
+                    }
+                } else {
+                    seen.insert(item.app_id, merged.len());
+                    merged.push(StoreGame {
+                        app_id: item.app_id,
+                        name: item.name,
+                        last_updated: String::new(),
+                        image_url: item.header_image,
+                        drm: false,
+                        tags: Vec::new(),
+                        nsfw: false,
+                        source: "steam_store".to_string(),
+                    });
+                }
+            }
+        }
+        if !merged.is_empty() {
+            let total = merged.len();
+            let mut games: Vec<StoreGame> =
+                merged.into_iter().skip(offset).take(per_page).collect();
+            self.enrich_games(&mut games, http);
             return Ok(StorePage {
                 games,
                 total,

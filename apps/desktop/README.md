@@ -25,8 +25,9 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
 - Scans Steam libraries for installed games and managed Lua entries.
 - Shows cached/downloaded Steam header covers as data URLs, falling back to the
   resolved Steam Store `header_image` asset URL for hashed/new CDN paths.
-- Resolves managed entries without an ACF from cached store metadata or Lua comments
-  instead of showing only `App <id>`.
+- Resolves games with official Steam Store names via batched `GetItems` lookups and
+  caches them in `official_store_items.json`, so renamed games match Steam; managed
+  entries fall back to cached store metadata or Lua comments instead of `App <id>`.
 - Shows the Steam drive's free/total disk space in the header.
 - Opens the game folder and removes SteaMidra metadata or deletes a game.
 
@@ -38,7 +39,9 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
   names) into the data cache, and falls back to Hubcap library search when the local
   catalog has no match; typed app ids resolve through the public Steam Store API.
 - Cards show header cover, tags/DRM/NSFW and source badge, with "Use in Add Game" to
-  prefill the Add Game form. Streams `store-log` events.
+  prefill the Add Game form. Streams `store-log` events. Browse/search resolves official
+  Steam Store names/images in batches and merges official `storesearch` results, so
+  renamed games are searchable by their current Steam name.
 
 ### Add Game
 
