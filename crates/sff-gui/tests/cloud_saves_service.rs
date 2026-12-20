@@ -539,3 +539,164 @@ fn cloud_service_drive_status_authorizes_and_syncs_backup_restore() {
             .any(|line| line.contains("not available"))
     );
 }
+
+#[test]
+fn cloud_service_lists_and_tests_rclone_remotes() {
+    let tmp = TempDir::new("rclone-remotes");
+    let steam = tmp.path().join("steam");
+    let data = tmp.path().join("data");
+    let service = CloudSavesService::new(&steam, &data, tmp.path());
+    let exe = tmp.path().join("rclone");
+    write(&exe, "fake");
+    let calls: RefCell<Vec<Vec<String>>> = RefCell::new(Vec::new());
+    let run = |args: &[String]| -> (i32, String) {
+        calls.borrow_mut().push(args.to_vec());
+        match args.get(1).map(String::as_str) {
+            Some("listremotes") => (0, "gdrive:\nremote:\n".to_string()),
+            Some("lsd") => (0, String::new()),
+            _ => (1, "unexpected".to_string()),
+        }
+    };
+    let remotes = service.rclone_list_remotes_with(&exe, &run);
+    assert!(remotes.ok);
+    assert_eq!(remotes.remotes, vec!["gdrive:", "remote:"]);
+    let checked = service.rclone_test_remote_with(&exe, "gdrive:Backups", &run);
+    assert!(checked.ok, "{}", checked.error);
+    let recorded = calls.borrow();
+    assert_eq!(recorded[0][1], "listremotes");
+    assert_eq!(recorded[1][1], "lsd");
+    assert_eq!(recorded[1][2], "gdrive:");
+
+    let failed = service.rclone_test_remote_with(&exe, "remote:x", &|_args: &[String]| {
+        (1, "remote unreachable".to_string())
+    });
+    assert!(!failed.ok);
+    assert!(failed.error.contains("unreachable"));
+    let missing = service.rclone_test_remote_with(&tmp.path().join("missing"), "x:", &run);
+    assert!(!missing.ok);
+    assert!(missing.error.contains("rclone executable not found"));
+    let empty = service.rclone_test_remote_with(&exe, "  ", &run);
+    assert!(!empty.ok);
+    assert!(empty.error.contains("No remote"));
+}
+
+#[test]
+fn cloud_service_rclone_backs_up_scans_and_restores() {
+    let tmp = TempDir::new("rclone-flow");
+    let steam = tmp.path().join("steam");
+    let data = tmp.path().join("data");
+    let service = CloudSavesService::new(&steam, &data, tmp.path());
+    let exe = tmp.path().join("rclone");
+    write(&exe, "fake");
+    let save = tmp.path().join("save");
+    write(&save.join("slot1.sav"), "one");
+    let entry = json!({
+        "label": "730 - CS2",
+        "app_id": 730,
+        "game_name": "Counter-Strike 2",
+        "location": "Games",
+        "sources": [{
+            "source_path": save.display().to_string(),
+            "storage_path": "01_save",
+            "location": "Steam Userdata",
+            "file_count": 1
+        }]
+    });
+    let logs: RefCell<Vec<String>> = RefCell::new(Vec::new());
+    let log = |line: &str| logs.borrow_mut().push(line.to_string());
+    let backup_calls: RefCell<Vec<Vec<String>>> = RefCell::new(Vec::new());
+    let backup_run = |args: &[String]| -> (i32, String) {
+        backup_calls.borrow_mut().push(args.to_vec());
+        (0, String::new())
+    };
+    let backed = service
+        .backup_locations_rclone_with(
+            std::slice::from_ref(&entry),
+            &exe,
+            "remote:backups/",
+            "2025-01-01T00:00:00Z",
+            &backup_run,
+            &log,
+        )
+        .unwrap();
+    assert!(backed.ok);
+    assert_eq!(backed.succeeded, 1);
+    let recorded = backup_calls.borrow();
+    assert!(recorded.iter().any(|args| args[1] == "copy"));
+    assert!(recorded.iter().any(|args| args[1] == "copyto"));
+    assert!(recorded.iter().any(|args| args[1] == "dedupe"));
+
+    let scan_run = |args: &[String]| -> (i32, String) {
+        if args.get(1).map(String::as_str) == Some("copy") {
+            let local_tmp = PathBuf::from(&args[3]);
+            let game_dir = local_tmp.join("730 - CS2");
+            fs::create_dir_all(&game_dir).unwrap();
+            fs::write(
+                game_dir.join("steamidra_meta.json"),
+                json!({
+                    "schema_version": 2,
+                    "app_id": 730,
+                    "game_name": "Counter-Strike 2",
+                    "backed_up_at": "2025-01-01T00:00:00Z",
+                    "sources": [{
+                        "source_path": save.display().to_string(),
+                        "storage_path": "01_save",
+                        "location": "Steam Userdata",
+                        "file_count": 1
+                    }]
+                })
+                .to_string(),
+            )
+            .unwrap();
+        }
+        (0, String::new())
+    };
+    let locations = service
+        .scan_backup_root_rclone_with(&exe, "remote:backups/", &scan_run, &log)
+        .unwrap();
+    let game = &locations["All Backups"]["games"][0];
+    assert_eq!(game["game_name"], "Counter-Strike 2");
+    assert_eq!(
+        game["rclone_path"],
+        "remote:backups/SteaMidraAllSaves/730 - CS2"
+    );
+
+    let restore_target = tmp.path().join("restored-save");
+    fs::create_dir_all(&restore_target).unwrap();
+    let restore_entry = json!({
+        "schema_version": 2,
+        "app_id": 730,
+        "game_name": "Counter-Strike 2",
+        "rclone_path": "remote:backups/SteaMidraAllSaves/730 - CS2",
+        "sources": [{
+            "source_path": restore_target.display().to_string(),
+            "storage_path": "01_save",
+            "location": "Steam Userdata",
+            "file_count": 1
+        }]
+    });
+    let restore_run = |args: &[String]| -> (i32, String) {
+        if args.get(1).map(String::as_str) == Some("copy") {
+            let local_tmp = PathBuf::from(&args[3]);
+            let payload = local_tmp.join("01_save");
+            fs::create_dir_all(&payload).unwrap();
+            fs::write(payload.join("slot1.sav"), "one").unwrap();
+        }
+        (0, String::new())
+    };
+    let restored = service
+        .restore_entry_rclone_with(&restore_entry, &exe, &restore_run, &log)
+        .unwrap();
+    assert_eq!(restored["ok"], true, "{restored}");
+    assert_eq!(
+        fs::read_to_string(restore_target.join("slot1.sav")).unwrap(),
+        "one"
+    );
+    let missing = service.restore_entry_rclone_with(
+        &json!({"schema_version": 2, "sources": []}),
+        &exe,
+        &restore_run,
+        &log,
+    );
+    assert!(missing.unwrap_err().contains("No rclone_path"));
+}

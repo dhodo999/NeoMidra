@@ -29,9 +29,10 @@ use serde_json::{Value, json};
 use sff_core::acf::Acf;
 use sff_core::cloud_save_paths::{ManifestIndex, get_save_paths, parse_game_block};
 use sff_core::cloud_saves::{
-    backup_save_location_gdrive, backup_save_location_local, entry_sources, format_size,
-    group_save_entries, list_steam_games, normalize_path, restore_drive_entry, restore_save_entry,
-    scan_backup_root_local, target_can_be_created,
+    backup_save_location_gdrive, backup_save_location_local, backup_save_location_rclone,
+    entry_sources, format_size, group_save_entries, list_steam_games, normalize_path,
+    rclone_restore_download_command, rclone_scan_command, restore_drive_entry, restore_save_entry,
+    scan_backup_root_local, scan_backup_root_rclone_dir, target_can_be_created,
 };
 use sff_core::google_drive::{
     AuthorizeDriveContext, DriveClient, DriveToken, HttpDriveClient, authorize_drive,
@@ -40,6 +41,8 @@ use sff_core::google_drive::{
 };
 use sff_core::http::{HttpClient, ReqwestClient};
 use sff_core::library::steam_libs;
+use sff_core::online_fix::which as which_tool;
+use sff_core::process_runner::{ProcessRequest, run_process};
 use sff_core::store_metadata::format_iso_utc;
 
 use crate::SettingsService;
@@ -100,6 +103,29 @@ pub struct CloudBackupResult {
     /// Summary message.
     pub message: String,
 }
+
+/// rclone remote listing result.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RcloneRemotes {
+    /// True when `rclone listremotes` succeeded.
+    pub ok: bool,
+    /// Remote names (for example `gdrive:`).
+    pub remotes: Vec<String>,
+    /// Error text when listing failed.
+    pub error: String,
+}
+
+/// rclone remote connectivity check result.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RcloneCheck {
+    /// True when the remote root could be listed.
+    pub ok: bool,
+    /// Error text when the check failed.
+    pub error: String,
+}
+
+/// Injected process runner for rclone commands.
+pub type RcloneRunner<'a> = dyn Fn(&[String]) -> (i32, String) + 'a;
 
 /// Injectable scan environment for [`CloudSavesService::scan_locations_with`].
 pub struct SaveScanOptions<'a> {
@@ -204,6 +230,390 @@ impl CloudSavesService {
         let encoded = serde_json::to_string(&map).map_err(|err| err.to_string())?;
         SettingsService::new(&self.data_dir).set_value("cloud_custom_save_paths", &encoded)?;
         Ok(map)
+    }
+
+    /// Resolves the bundled or PATH rclone executable.
+    pub fn rclone_executable(&self) -> Option<PathBuf> {
+        let candidates: [PathBuf; 2] = if cfg!(windows) {
+            [
+                self.root
+                    .join("third_party")
+                    .join("rclone")
+                    .join("rclone.exe"),
+                self.root
+                    .join("third_party")
+                    .join("rclone_linux")
+                    .join("rclone"),
+            ]
+        } else {
+            [
+                self.root
+                    .join("third_party")
+                    .join("rclone_linux")
+                    .join("rclone"),
+                self.root
+                    .join("third_party")
+                    .join("rclone")
+                    .join("rclone.exe"),
+            ]
+        };
+        for candidate in candidates {
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+        which_tool("rclone")
+    }
+
+    fn rclone_default_runner(timeout: Duration) -> impl Fn(&[String]) -> (i32, String) {
+        move |args: &[String]| -> (i32, String) {
+            let Some(program) = args.first() else {
+                return (1, "empty rclone command".to_string());
+            };
+            let request = ProcessRequest::new(program.clone())
+                .args(&args[1..])
+                .timeout(timeout);
+            match run_process(&request) {
+                Ok(output) => {
+                    if output.timed_out {
+                        return (
+                            124,
+                            format!("rclone timed out after {}s", timeout.as_secs()),
+                        );
+                    }
+                    let code = output.exit_code.unwrap_or(1);
+                    let mut text = if code == 0 || output.stderr.trim().is_empty() {
+                        output.stdout
+                    } else {
+                        output.stderr
+                    };
+                    if text.len() > 600 {
+                        text.truncate(600);
+                    }
+                    (code, text)
+                }
+                Err(err) => (1, err.to_string()),
+            }
+        }
+    }
+
+    /// Lists configured rclone remotes through an injected runner.
+    pub fn rclone_list_remotes_with(&self, exe: &Path, run: &RcloneRunner<'_>) -> RcloneRemotes {
+        if !exe.is_file() {
+            return RcloneRemotes {
+                ok: false,
+                remotes: Vec::new(),
+                error: "rclone executable not found".to_string(),
+            };
+        }
+        let args = vec![
+            exe.display().to_string(),
+            "listremotes".to_string(),
+            "--long".to_string(),
+        ];
+        let (code, output) = run(&args);
+        if code != 0 {
+            return RcloneRemotes {
+                ok: false,
+                remotes: Vec::new(),
+                error: output.chars().take(300).collect(),
+            };
+        }
+        let remotes = output
+            .lines()
+            .filter_map(|line| line.split_whitespace().next())
+            .map(str::to_string)
+            .collect();
+        RcloneRemotes {
+            ok: true,
+            remotes,
+            error: String::new(),
+        }
+    }
+
+    /// Lists configured rclone remotes with the bundled/PATH executable.
+    pub fn rclone_list_remotes(&self) -> RcloneRemotes {
+        let Some(exe) = self.rclone_executable() else {
+            return RcloneRemotes {
+                ok: false,
+                remotes: Vec::new(),
+                error: "rclone executable not found".to_string(),
+            };
+        };
+        let run = Self::rclone_default_runner(Duration::from_secs(20));
+        self.rclone_list_remotes_with(&exe, &run)
+    }
+
+    /// Tests one rclone remote root through an injected runner.
+    pub fn rclone_test_remote_with(
+        &self,
+        exe: &Path,
+        remote: &str,
+        run: &RcloneRunner<'_>,
+    ) -> RcloneCheck {
+        if !exe.is_file() {
+            return RcloneCheck {
+                ok: false,
+                error: "rclone executable not found".to_string(),
+            };
+        }
+        let remote = remote.trim();
+        if remote.is_empty() {
+            return RcloneCheck {
+                ok: false,
+                error: "No remote specified".to_string(),
+            };
+        }
+        let remote_root = match remote.split_once(':') {
+            Some((prefix, _)) => format!("{prefix}:"),
+            None => format!("{remote}:"),
+        };
+        let args = vec![
+            exe.display().to_string(),
+            "lsd".to_string(),
+            remote_root,
+            "--max-depth".to_string(),
+            "1".to_string(),
+            "--timeout".to_string(),
+            "15s".to_string(),
+        ];
+        let (code, stderr) = run(&args);
+        if code == 0 {
+            RcloneCheck {
+                ok: true,
+                error: String::new(),
+            }
+        } else {
+            RcloneCheck {
+                ok: false,
+                error: stderr.chars().take(300).collect(),
+            }
+        }
+    }
+
+    /// Tests one rclone remote root with the bundled/PATH executable.
+    pub fn rclone_test_remote(&self, remote: &str) -> RcloneCheck {
+        let Some(exe) = self.rclone_executable() else {
+            return RcloneCheck {
+                ok: false,
+                error: "rclone executable not found".to_string(),
+            };
+        };
+        let run = Self::rclone_default_runner(Duration::from_secs(20));
+        self.rclone_test_remote_with(&exe, remote, &run)
+    }
+
+    /// Uploads save locations to an rclone remote through an injected runner.
+    pub fn backup_locations_rclone_with(
+        &self,
+        entries: &[Value],
+        exe: &Path,
+        remote_dest: &str,
+        now_iso: &str,
+        run: &RcloneRunner<'_>,
+        log: &dyn Fn(&str),
+    ) -> Result<CloudBackupResult, String> {
+        if entries.is_empty() {
+            return Err("No entries to back up.".to_string());
+        }
+        let remote_dest = remote_dest.trim();
+        if remote_dest.is_empty() {
+            return Err("rclone remote destination not set.".to_string());
+        }
+        if !exe.is_file() {
+            return Err(format!("rclone executable not found: {}", exe.display()));
+        }
+        let exe_text = exe.display().to_string();
+        let mut succeeded = 0usize;
+        let mut failed = 0usize;
+        for entry in entries {
+            if backup_save_location_rclone(entry, &exe_text, remote_dest, now_iso, run, log) {
+                succeeded += 1;
+            } else {
+                failed += 1;
+            }
+        }
+        if succeeded > 0 {
+            let remote_root = format!("{}/SteaMidraAllSaves", remote_dest.trim_end_matches('/'));
+            let dedupe = vec![
+                exe_text,
+                "dedupe".to_string(),
+                "--dedupe-mode".to_string(),
+                "newest".to_string(),
+                remote_root,
+            ];
+            let (code, stderr) = run(&dedupe);
+            if code != 0 {
+                log(&format!("[WARN] rclone dedupe failed: {stderr}"));
+            }
+        }
+        let message = format!("Backup complete: {succeeded} succeeded, {failed} failed");
+        log(&message);
+        Ok(CloudBackupResult {
+            ok: failed == 0,
+            succeeded,
+            failed,
+            message,
+        })
+    }
+
+    /// Uploads save locations to rclone using the bundled/PATH executable.
+    pub fn backup_locations_rclone(
+        &self,
+        entries: &[Value],
+        remote_dest: &str,
+        log: &dyn Fn(&str),
+    ) -> Result<CloudBackupResult, String> {
+        let exe = self
+            .rclone_executable()
+            .ok_or_else(|| "rclone executable not found".to_string())?;
+        let run = Self::rclone_default_runner(Duration::from_secs(900));
+        self.backup_locations_rclone_with(entries, &exe, remote_dest, &now_iso(), &run, log)
+    }
+
+    /// Scans an rclone backup root by downloading metadata into a temp folder.
+    pub fn scan_backup_root_rclone_with(
+        &self,
+        exe: &Path,
+        remote_dest: &str,
+        run: &RcloneRunner<'_>,
+        log: &dyn Fn(&str),
+    ) -> Result<Value, String> {
+        if !exe.is_file() {
+            return Err(format!("rclone executable not found: {}", exe.display()));
+        }
+        let remote_dest = remote_dest.trim();
+        if remote_dest.is_empty() {
+            return Err("rclone remote destination not set.".to_string());
+        }
+        static RCLONE_SCAN_COUNTER: std::sync::atomic::AtomicU64 =
+            std::sync::atomic::AtomicU64::new(0);
+        let counter = RCLONE_SCAN_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp = std::env::temp_dir().join(format!(
+            "steamidra_rclone_scan_{}_{}",
+            std::process::id(),
+            counter
+        ));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).map_err(|err| err.to_string())?;
+        log("Downloading backup metadata from rclone...");
+        let args = rclone_scan_command(&exe.display().to_string(), remote_dest, &tmp);
+        let (code, stderr) = run(&args);
+        if code != 0 {
+            let _ = fs::remove_dir_all(&tmp);
+            return Err(format!("rclone scan failed (exit {code}): {stderr}"));
+        }
+        let remote_root = format!("{}/SteaMidraAllSaves", remote_dest.trim_end_matches('/'));
+        let locations = scan_backup_root_rclone_dir(&tmp, &remote_root);
+        let _ = fs::remove_dir_all(&tmp);
+        Ok(locations)
+    }
+
+    /// Scans an rclone backup root with the bundled/PATH executable.
+    pub fn scan_backup_root_rclone(
+        &self,
+        remote_dest: &str,
+        log: &dyn Fn(&str),
+    ) -> Result<Value, String> {
+        let exe = self
+            .rclone_executable()
+            .ok_or_else(|| "rclone executable not found".to_string())?;
+        let run = Self::rclone_default_runner(Duration::from_secs(300));
+        self.scan_backup_root_rclone_with(&exe, remote_dest, &run, log)
+    }
+
+    /// Downloads and restores one rclone-backed save entry.
+    pub fn restore_entry_rclone_with(
+        &self,
+        entry: &Value,
+        exe: &Path,
+        run: &RcloneRunner<'_>,
+        log: &dyn Fn(&str),
+    ) -> Result<Value, String> {
+        if !exe.is_file() {
+            return Err(format!("rclone executable not found: {}", exe.display()));
+        }
+        let rclone_path = entry
+            .get("rclone_path")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|path| !path.is_empty())
+            .ok_or_else(|| "No rclone_path in entry.".to_string())?;
+        static RCLONE_RESTORE_COUNTER: std::sync::atomic::AtomicU64 =
+            std::sync::atomic::AtomicU64::new(0);
+        let counter = RCLONE_RESTORE_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp = std::env::temp_dir().join(format!(
+            "steamidra_rclone_restore_{}_{}",
+            std::process::id(),
+            counter
+        ));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).map_err(|err| err.to_string())?;
+        log("Downloading backup from rclone...");
+        let args = rclone_restore_download_command(&exe.display().to_string(), rclone_path, &tmp);
+        let (code, stderr) = run(&args);
+        if code != 0 {
+            let _ = fs::remove_dir_all(&tmp);
+            return Err(format!("rclone restore failed (exit {code}): {stderr}"));
+        }
+        let mut local_entry = entry.clone();
+        if let Some(object) = local_entry.as_object_mut() {
+            object.insert(
+                "folder_path".to_string(),
+                Value::String(tmp.display().to_string()),
+            );
+        }
+        let result = restore_save_entry(&local_entry, &self.backup_root(), &now_timestamp(), log);
+        let _ = fs::remove_dir_all(&tmp);
+        Ok(result)
+    }
+
+    /// Downloads and restores one rclone-backed save entry.
+    pub fn restore_entry_rclone(&self, entry: &Value, log: &dyn Fn(&str)) -> Result<Value, String> {
+        let exe = self
+            .rclone_executable()
+            .ok_or_else(|| "rclone executable not found".to_string())?;
+        let run = Self::rclone_default_runner(Duration::from_secs(900));
+        self.restore_entry_rclone_with(entry, &exe, &run, log)
+    }
+
+    /// Opens `rclone config` in a terminal or console window.
+    pub fn open_rclone_config(&self) -> Result<(), String> {
+        let exe = self
+            .rclone_executable()
+            .ok_or_else(|| "rclone executable not found".to_string())?;
+        let exe_text = exe.display().to_string();
+        #[cfg(windows)]
+        {
+            std::process::Command::new("cmd")
+                .args(["/c", "start", "", &exe_text, "config"])
+                .spawn()
+                .map_err(|err| err.to_string())?;
+            Ok(())
+        }
+        #[cfg(not(windows))]
+        {
+            let terminals: [(&str, &str); 5] = [
+                ("x-terminal-emulator", "-e"),
+                ("gnome-terminal", "--"),
+                ("xterm", "-e"),
+                ("konsole", "-e"),
+                ("xfce4-terminal", "-e"),
+            ];
+            for (terminal, flag) in terminals {
+                if which_tool(terminal).is_none() {
+                    continue;
+                }
+                std::process::Command::new(terminal)
+                    .args([flag, &exe_text, "config"])
+                    .spawn()
+                    .map_err(|err| err.to_string())?;
+                return Ok(());
+            }
+            Err(format!(
+                "No terminal emulator found. Open a terminal and run: {exe_text} config"
+            ))
+        }
     }
 
     /// Status snapshot for the Cloud Saves tab.

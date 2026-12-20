@@ -209,6 +209,11 @@ const cloudDriveStatus = document.getElementById("cloud-drive-status");
 const cloudDriveConnect = document.getElementById("cloud-drive-connect");
 const cloudDriveDisconnect = document.getElementById("cloud-drive-disconnect");
 const cloudBackupSelected = document.getElementById("cloud-backup-selected");
+const cloudRcloneStatus = document.getElementById("cloud-rclone-status");
+const cloudRcloneList = document.getElementById("cloud-rclone-list");
+const cloudRcloneTest = document.getElementById("cloud-rclone-test");
+const cloudRcloneConfig = document.getElementById("cloud-rclone-config");
+const cloudRcloneRemotes = document.getElementById("cloud-rclone-remotes");
 const cloudCustomApp = document.getElementById("cloud-custom-app");
 const cloudCustomPath = document.getElementById("cloud-custom-path");
 const cloudCustomSave = document.getElementById("cloud-custom-save");
@@ -2648,6 +2653,7 @@ async function loadCloudStatus() {
   try {
     const status = await invoke("cloud_status");
     renderCloudStatus(status);
+    if (!cloudBusy) syncCloudProviderFields();
   } catch (err) {
     cloudStatus.textContent = `Status failed: ${err}`;
   }
@@ -2938,8 +2944,104 @@ async function handleCloudCustomPath(clear) {
   }
 }
 
+function syncCloudProviderFields() {
+  const provider = cloudProvider.value;
+  if (provider === "rclone") {
+    cloudBackupRoot.placeholder = "remote:SteaMidraBackups";
+  } else if (provider === "gdrive_api") {
+    cloudBackupRoot.placeholder = "Google Drive root (managed by API)";
+  } else {
+    cloudBackupRoot.placeholder = "Local backup folder";
+  }
+  cloudRcloneList.disabled = cloudBusy || provider !== "rclone";
+  cloudRcloneTest.disabled = cloudBusy || provider !== "rclone";
+  cloudRcloneConfig.disabled = cloudBusy || provider !== "rclone";
+  if (provider === "rclone") {
+    cloudRcloneStatus.textContent =
+      cloudRcloneStatus.textContent === "rclone: select the rclone remote provider."
+        ? "rclone: enter remote:path (for example gdrive:SteaMidraBackups)"
+        : cloudRcloneStatus.textContent;
+  } else {
+    cloudRcloneStatus.textContent = "rclone: select the rclone remote provider.";
+  }
+}
+
+async function handleCloudRcloneList() {
+  if (!invoke || cloudBusy) return;
+  cloudBusy = true;
+  syncCloudProviderFields();
+  try {
+    const result = await invoke("cloud_rclone_list_remotes");
+    cloudRcloneRemotes.replaceChildren();
+    if (!result.ok) {
+      cloudRcloneStatus.textContent = `rclone: ${result.error || "list failed"}`;
+      appendCloudLog(`[rclone] ${result.error || "list failed"}`);
+      showToast(`rclone: ${result.error || "list failed"}`);
+      return;
+    }
+    for (const remote of result.remotes || []) {
+      const option = document.createElement("option");
+      option.value = `${remote}SteaMidraBackups`;
+      option.label = remote;
+      cloudRcloneRemotes.appendChild(option);
+    }
+    cloudRcloneStatus.textContent = `rclone: ${(result.remotes || []).length} remote(s) found`;
+    appendCloudLog(`[rclone] Remotes: ${(result.remotes || []).join(", ") || "none"}`);
+  } catch (err) {
+    cloudRcloneStatus.textContent = `rclone: ${err}`;
+    appendCloudLog(`[error] ${err}`);
+    showToast(`rclone list failed: ${err}`);
+  } finally {
+    cloudBusy = false;
+    syncCloudProviderFields();
+  }
+}
+
+async function handleCloudRcloneTest() {
+  if (!invoke || cloudBusy) return;
+  const remote = cloudBackupRoot.value.trim();
+  if (!remote) {
+    showToast("Enter a remote destination first (for example gdrive:SteaMidraBackups)");
+    return;
+  }
+  cloudBusy = true;
+  syncCloudProviderFields();
+  try {
+    const result = await invoke("cloud_rclone_test_remote", { remote });
+    if (result.ok) {
+      cloudRcloneStatus.textContent = "rclone: remote reachable";
+      appendCloudLog(`[rclone] Remote reachable: ${remote}`);
+      showToast("rclone remote reachable");
+    } else {
+      cloudRcloneStatus.textContent = `rclone: ${result.error || "remote test failed"}`;
+      appendCloudLog(`[rclone] ${result.error || "remote test failed"}`);
+      showToast(`rclone test failed: ${result.error || "unknown error"}`);
+    }
+  } catch (err) {
+    cloudRcloneStatus.textContent = `rclone: ${err}`;
+    appendCloudLog(`[error] ${err}`);
+    showToast(`rclone test failed: ${err}`);
+  } finally {
+    cloudBusy = false;
+    syncCloudProviderFields();
+  }
+}
+
+async function handleCloudRcloneConfig() {
+  if (!invoke || cloudBusy) return;
+  try {
+    const result = await invoke("cloud_rclone_open_config");
+    appendCloudLog(`[rclone] ${result.message}`);
+    showToast(result.message);
+  } catch (err) {
+    appendCloudLog(`[error] ${err}`);
+    showToast(`Could not open rclone config: ${err}`);
+  }
+}
+
 async function initCloudView() {
   await loadCloudStatus();
+  syncCloudProviderFields();
   if (!cloudInitialized) {
     cloudInitialized = true;
     await loadCloudAccounts();
@@ -3622,6 +3724,10 @@ async function init() {
   cloudScanLocations.addEventListener("click", scanCloudLocations);
   cloudScanBackups.addEventListener("click", scanCloudBackups);
   cloudBackupSelected.addEventListener("click", handleCloudBackup);
+  cloudProvider.addEventListener("change", syncCloudProviderFields);
+  cloudRcloneList.addEventListener("click", handleCloudRcloneList);
+  cloudRcloneTest.addEventListener("click", handleCloudRcloneTest);
+  cloudRcloneConfig.addEventListener("click", handleCloudRcloneConfig);
   cloudDriveConnect.addEventListener("click", handleCloudDriveConnect);
   cloudDriveDisconnect.addEventListener("click", handleCloudDriveDisconnect);
   cloudCustomSave.addEventListener("click", () => handleCloudCustomPath(false));

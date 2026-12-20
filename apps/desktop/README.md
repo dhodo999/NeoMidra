@@ -78,9 +78,10 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
 
 - Scans Steam accounts/userdata games and save folders from Steam userdata, the
   Ludusavi manifest, emulator folders and per-app custom save paths.
-- Backs up selected locations and restores scanned backups locally or through the
-  Google Drive API (Connect/Disconnect uses the loopback OAuth flow); saved backups
-  are browsed per location/game with restore safety copies.
+- Backs up selected locations and restores scanned backups locally, through the
+  Google Drive API (Connect/Disconnect uses the loopback OAuth flow), or through an
+  rclone remote (bundled/PATH rclone, with List remotes, Test remote and Open config);
+  saved backups are browsed per location/game with restore safety copies.
 - Custom save path editor per app id and `cloud-log` event streaming.
 
 ### Tools & Linux Setup

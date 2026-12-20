@@ -42,8 +42,8 @@ use sff_gui::{
     LibraryService, LinuxStatus, LocaleBundle, LocaleService, LumaCoreService, LumacoreResult,
     LumacoreStatus, MultiplayerFixRequest, OlderVersionRequest, OlderVersionResult,
     OlderVersionService, OnlineFixResult, ProviderPreview, QueueItemView, QueueRunResult,
-    QueueService, QueueView, RemoveMode, RemoveResult, RestoreResult, SettingField,
-    SettingsService, ShellService, SteamAccount, SteamAutoRequest, SteamAutoResult,
+    QueueService, QueueView, RcloneCheck, RcloneRemotes, RemoveMode, RemoveResult, RestoreResult,
+    SettingField, SettingsService, ShellService, SteamAccount, SteamAutoRequest, SteamAutoResult,
     SteamStubResult, StorePage, StoreRequest, StoreService, StoreStatus, TcpInstanceTransport,
     ToolsService, UriStatus, UtilityService, VdfDepotKey, forward_instance_message,
     open_in_browser, parse_launch_args, serve_instance_messages_with_uri,
@@ -893,7 +893,11 @@ async fn cloud_backup_locations(
         } else {
             Some(PathBuf::from(&dest_text))
         };
-        let result = cloud.backup_locations(&entries, &provider, dest.as_deref(), &log)?;
+        let result = if provider.trim().eq_ignore_ascii_case("rclone") {
+            cloud.backup_locations_rclone(&entries, &dest_text, &log)?
+        } else {
+            cloud.backup_locations(&entries, &provider, dest.as_deref(), &log)?
+        };
         if result.ok
             && matches!(
                 provider.trim().to_ascii_lowercase().as_str(),
@@ -930,7 +934,11 @@ async fn cloud_scan_backup_root(
         } else {
             Some(PathBuf::from(&root_text))
         };
-        let locations = cloud.scan_backup_root(&provider, root.as_deref(), &log)?;
+        let locations = if provider.trim().eq_ignore_ascii_case("rclone") {
+            cloud.scan_backup_root_rclone(&root_text, &log)?
+        } else {
+            cloud.scan_backup_root(&provider, root.as_deref(), &log)?
+        };
         let games = locations
             .as_object()
             .map(|map| {
@@ -960,10 +968,41 @@ async fn cloud_restore_entry(
         let log = move |line: &str| {
             let _ = log_app.emit("cloud-log", line.to_string());
         };
-        cloud.restore_entry(&entry, &provider, &log)
+        if provider.trim().eq_ignore_ascii_case("rclone") {
+            cloud.restore_entry_rclone(&entry, &log)
+        } else {
+            cloud.restore_entry(&entry, &provider, &log)
+        }
     })
     .await
     .map_err(|err| format!("cloud restore failed: {err}"))?
+}
+
+#[tauri::command]
+fn cloud_rclone_list_remotes(state: State<'_, AppState>) -> Result<RcloneRemotes, String> {
+    Ok(cloud_service_snapshot(&state)?.rclone_list_remotes())
+}
+
+#[tauri::command]
+fn cloud_rclone_test_remote(
+    state: State<'_, AppState>,
+    remote: String,
+) -> Result<RcloneCheck, String> {
+    Ok(cloud_service_snapshot(&state)?.rclone_test_remote(&remote))
+}
+
+#[tauri::command]
+fn cloud_rclone_open_config(state: State<'_, AppState>) -> Result<ActionOutcome, String> {
+    match cloud_service_snapshot(&state)?.open_rclone_config() {
+        Ok(()) => Ok(ActionOutcome {
+            ok: true,
+            message: "rclone config opened".to_string(),
+        }),
+        Err(err) => Ok(ActionOutcome {
+            ok: false,
+            message: err,
+        }),
+    }
 }
 
 #[tauri::command]
@@ -1660,6 +1699,9 @@ fn main() {
             cloud_set_custom_path,
             cloud_drive_authorize,
             cloud_drive_disconnect,
+            cloud_rclone_list_remotes,
+            cloud_rclone_test_remote,
+            cloud_rclone_open_config,
             older_version,
             open_older_version_steamdb,
             lumacore_status,

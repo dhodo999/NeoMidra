@@ -498,16 +498,24 @@
           <label>Provider
             <select id="cloud-provider">
               <option value="local">Local folder</option>
+              <option value="rclone">rclone remote</option>
               <option value="gdrive_api">Google Drive API</option>
             </select>
           </label>
           <label>Backup root
-            <input id="cloud-backup-root" type="text" placeholder="Local backup folder" autocomplete="off">
+            <input id="cloud-backup-root" type="text" list="cloud-rclone-remotes" placeholder="Local backup folder" autocomplete="off">
           </label>
           <span id="cloud-drive-status" class="queue-summary">Drive: checking...</span>
           <button id="cloud-drive-connect" type="button">Connect Drive</button>
           <button id="cloud-drive-disconnect" type="button">Disconnect Drive</button>
           <button id="cloud-backup-selected" type="button" class="primary">Backup selected</button>
+        </div>
+        <div class="cloud-toolbar">
+          <span id="cloud-rclone-status" class="queue-summary">rclone: select the rclone remote provider.</span>
+          <button id="cloud-rclone-list" type="button">List remotes</button>
+          <button id="cloud-rclone-test" type="button">Test remote</button>
+          <button id="cloud-rclone-config" type="button">Open rclone config</button>
+          <datalist id="cloud-rclone-remotes"></datalist>
         </div>
         <div class="cloud-toolbar">
           <label>Custom save path App ID
