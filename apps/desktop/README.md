@@ -85,6 +85,15 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
   optional startup check driven by the `auto_update_check` setting.
 - The Settings tab has an About & Updates section plus protocol status controls.
 
+### Languages
+
+- The `language` setting is a dropdown covering all supported locales plus `Auto`.
+- Translations load from the shipped `sff/locales/webui_*.json` files through
+  `sff-core::i18n` and `sff-gui::LocaleService`, with English per-key fallback.
+- Switching language applies live (no restart): static and newly created UI text and
+  placeholder/title attributes are translated, and right-to-left locales switch the
+  document direction. Override the locale folder with `SFF_LOCALES_DIR`.
+
 ### Settings
 
 - Lists `settings.bin` preferences through `sff-gui::SettingsService`.

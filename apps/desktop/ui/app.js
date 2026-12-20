@@ -198,6 +198,16 @@ let toolsBusy = false;
 let appUpdateStatus = null;
 let uriStatus = null;
 let shellBusy = false;
+let i18nLanguageOptions = [];
+const i18nState = {
+  translations: {},
+  language: "en",
+  requested: "en",
+  observer: null,
+  textState: new WeakMap(),
+  attrState: new WeakMap(),
+};
+const I18N_SKIP_TAGS = new Set(["SCRIPT", "STYLE", "PRE", "CODE", "TEXTAREA"]);
 let storeState = {
   page: 0,
   perPage: 20,
@@ -399,6 +409,126 @@ async function loadLibrary() {
   }
 }
 
+function i18nTranslateString(value) {
+  if (typeof value !== "string") return value;
+  const match = value.match(/^(\s*)([\s\S]*?)(\s*)$/);
+  const source = match ? match[2] : value;
+  if (!source) return value;
+  const translated = i18nState.translations[source];
+  if (translated === undefined) return value;
+  return match ? match[1] + translated + match[3] : translated;
+}
+
+function translateTextNode(node) {
+  const state = i18nState.textState.get(node);
+  let current = state;
+  if (!current || node.nodeValue !== current.applied) {
+    current = { source: node.nodeValue, applied: node.nodeValue };
+  }
+  const translated = i18nTranslateString(current.source);
+  current.applied = translated;
+  i18nState.textState.set(node, current);
+  if (node.nodeValue !== translated) node.nodeValue = translated;
+}
+
+function translateAttribute(el, attr) {
+  if (!el.hasAttribute(attr)) return;
+  const states = i18nState.attrState.get(el) || {};
+  const currentValue = el.getAttribute(attr);
+  let state = states[attr];
+  if (!state || currentValue !== state.applied) {
+    state = { source: currentValue, applied: currentValue };
+  }
+  const translated = i18nTranslateString(state.source);
+  state.applied = translated;
+  states[attr] = state;
+  i18nState.attrState.set(el, states);
+  if (currentValue !== translated) el.setAttribute(attr, translated);
+}
+
+function translateElement(el) {
+  if (!el || el.nodeType !== 1) return;
+  if (I18N_SKIP_TAGS.has(el.tagName)) return;
+  for (const attr of ["data-tooltip", "title", "placeholder", "aria-label"]) {
+    if (attr === "placeholder" && el.hasAttribute("data-i18n-placeholder")) continue;
+    translateAttribute(el, attr);
+  }
+  if (el.hasAttribute("data-i18n")) return;
+  for (const node of Array.from(el.childNodes)) {
+    if (node.nodeType === 3 && node.nodeValue.trim()) translateTextNode(node);
+  }
+}
+
+function applyI18nToDom() {
+  document.querySelectorAll("[data-i18n]").forEach((el) => {
+    const key = el.getAttribute("data-i18n");
+    el.textContent = i18nState.translations[key] || key;
+  });
+  document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
+    const key = el.getAttribute("data-i18n-placeholder");
+    el.placeholder = i18nState.translations[key] || key;
+  });
+  document.querySelectorAll("body, body *").forEach(translateElement);
+}
+
+function startI18nObserver() {
+  if (i18nState.observer || !document.body || typeof MutationObserver === "undefined") return;
+  i18nState.observer = new MutationObserver((mutations) => {
+    for (const mutation of mutations) {
+      for (const node of Array.from(mutation.addedNodes)) {
+        if (node.nodeType === 3 && node.parentElement) {
+          translateElement(node.parentElement);
+        } else if (node.nodeType === 1) {
+          translateElement(node);
+          node.querySelectorAll("*").forEach(translateElement);
+        }
+      }
+    }
+  });
+  i18nState.observer.observe(document.body, { childList: true, subtree: true });
+}
+
+function t(key) {
+  return i18nState.translations[key] || key;
+}
+
+async function applyLanguage(language) {
+  if (!invoke) return;
+  try {
+    const bundle = await invoke("i18n_bundle", { language });
+    i18nState.translations = bundle.translations || {};
+    i18nState.language = bundle.language || "en";
+    i18nState.requested = bundle.requested || language;
+    applyI18nToDom();
+    document.documentElement.setAttribute("dir", bundle.rtl ? "rtl" : "ltr");
+    document.documentElement.setAttribute("lang", i18nState.language);
+    startI18nObserver();
+  } catch (err) {
+    console.debug("i18n bundle failed", err);
+  }
+}
+
+async function initI18n() {
+  if (!invoke) return;
+  try {
+    i18nLanguageOptions = await invoke("i18n_languages");
+  } catch (err) {
+    console.debug("i18n languages failed", err);
+    i18nLanguageOptions = [
+      { code: "en", label: "English" },
+      { code: "Auto", label: "Auto" },
+    ];
+  }
+  let language = "en";
+  try {
+    const stored = await invoke("get_setting", { key: "language" });
+    if (stored) language = stored;
+  } catch (err) {
+    console.debug("language setting failed", err);
+  }
+  await applyLanguage(language || "en");
+}
+
 async function refreshInfo() {
   if (!invoke) return;
   try {
@@ -463,7 +593,22 @@ function renderSettings() {
     const control = document.createElement("div");
     control.className = "setting-control";
     let input;
-    if (field.kind === "bool") {
+    if (field.key === "language") {
+      input = document.createElement("select");
+      const options = i18nLanguageOptions.length
+        ? i18nLanguageOptions
+        : [{ code: "en", label: "English" }, { code: "Auto", label: "Auto" }];
+      for (const option of options) {
+        const choice = document.createElement("option");
+        choice.value = option.code;
+        choice.textContent = option.label;
+        input.appendChild(choice);
+      }
+      const current = field.value || "en";
+      input.value = [...input.options].some((option) => option.value === current)
+        ? current
+        : "en";
+    } else if (field.kind === "bool") {
       input = document.createElement("input");
       input.type = "checkbox";
       input.checked = field.value === "True";
@@ -482,7 +627,7 @@ function renderSettings() {
     control.appendChild(input);
     row.appendChild(control);
 
-    const save = makeButton("Save", "primary", async () => {
+    const saveCurrent = async () => {
       const value = field.kind === "bool"
         ? (input.checked ? "true" : "false")
         : input.value;
@@ -492,20 +637,29 @@ function renderSettings() {
         field.value = field.kind === "bool"
           ? (input.checked ? "True" : "False")
           : (field.secret ? "[ENCRYPTED]" : value);
-        showToast(`Saved ${field.label || field.key}`);
+        if (field.key === "language") {
+          await applyLanguage(value);
+          showToast(t("Language updated"));
+        } else {
+          showToast(`${t("Saved")} ${field.label || field.key}`);
+        }
         if (field.key === "steam_path") {
           await refreshInfo();
           await loadLibrary();
         } else if (field.secret) {
           input.value = "";
-          input.placeholder = "Saved (encrypted) - type to replace";
+          input.placeholder = t("Saved (encrypted) - type to replace");
         }
       } catch (err) {
-        showToast(`Save failed: ${err}`);
+        showToast(`${t("Save failed")}: ${err}`);
       } finally {
         save.disabled = false;
       }
-    });
+    };
+    const save = makeButton(t("Save"), "primary", saveCurrent);
+    if (field.key === "language") {
+      input.addEventListener("change", saveCurrent);
+    }
     row.appendChild(save);
     settingsList.appendChild(row);
   }
@@ -2369,6 +2523,7 @@ async function init() {
   await initCloudEvents();
   await initToolsEvents();
   await initShellEvents();
+  await initI18n();
   await refreshInfo();
   if (currentView === "library") await loadLibrary();
   await takePendingLaunchRequest();

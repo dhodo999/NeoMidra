@@ -26,7 +26,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use common::TempDir;
-use sff_core::i18n::{Translator, resolve_language};
+use sff_core::i18n::{Translator, is_rtl_language, resolve_language, resolve_language_prefixed};
 
 fn repo_locales() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sff/locales")
@@ -104,6 +104,79 @@ fn auto_constructor_never_panics_without_locale_files() {
     let translator = Translator::auto(tmp.path());
     assert_eq!(translator.language(), "en");
     assert_eq!(translator.translate("Path:"), "Path:");
+}
+
+#[test]
+fn prefixed_webui_locales_resolve_and_merge_fallbacks() {
+    let tmp = TempDir::new("webui-locales");
+    fs::write(
+        tmp.path().join("webui_en.json"),
+        r#"{"Home": "Home", "Only in en": "English only"}"#,
+    )
+    .unwrap();
+    fs::write(tmp.path().join("webui_id.json"), r#"{"Home": "Beranda"}"#).unwrap();
+    fs::write(tmp.path().join("webui_ar.json"), r#"{"Home": "الرئيسية"}"#).unwrap();
+    fs::write(tmp.path().join("webui_pt.json"), r#"{"Home": "Início"}"#).unwrap();
+
+    assert_eq!(
+        resolve_language_prefixed(tmp.path(), "webui_", "pt_BR", None),
+        "pt"
+    );
+    assert_eq!(
+        resolve_language_prefixed(tmp.path(), "webui_", "Auto", Some("id_ID")),
+        "id"
+    );
+    assert_eq!(
+        resolve_language_prefixed(tmp.path(), "webui_", "xx", None),
+        "en"
+    );
+
+    let translator = Translator::load_prefixed_with_locale(tmp.path(), "webui_", "id", None);
+    assert_eq!(translator.language(), "id");
+    assert_eq!(translator.translate("Home"), "Beranda");
+    assert_eq!(translator.translate("Only in en"), "English only");
+    assert_eq!(translator.translate("Missing"), "Missing");
+    let merged = translator.translations();
+    assert_eq!(merged.get("Home").map(String::as_str), Some("Beranda"));
+    assert_eq!(
+        merged.get("Only in en").map(String::as_str),
+        Some("English only")
+    );
+
+    let arabic = Translator::load_prefixed_with_locale(tmp.path(), "webui_", "ar", None);
+    assert_eq!(arabic.translate("Home"), "الرئيسية");
+    assert!(is_rtl_language("ar"));
+    assert!(is_rtl_language("ar_SA"));
+    assert!(!is_rtl_language("id"));
+    assert!(!is_rtl_language(""));
+}
+
+#[test]
+fn real_repo_webui_locales_load_all_languages() {
+    let locales = repo_locales();
+    let indonesian = Translator::load_prefixed_with_locale(&locales, "webui_", "id", None);
+    assert_eq!(indonesian.translate("Home"), "Beranda");
+    assert_eq!(indonesian.translate("Settings"), "Pengaturan");
+
+    let simplified = Translator::load_prefixed_with_locale(&locales, "webui_", "zh_CN", None);
+    assert_eq!(simplified.language(), "zh_CN");
+    assert_ne!(simplified.translate("Home"), "Home");
+
+    let arabic = Translator::load_prefixed_with_locale(&locales, "webui_", "ar", None);
+    assert_eq!(arabic.translate("Home"), "الرئيسية");
+    assert!(is_rtl_language(arabic.language()));
+
+    for language in [
+        "ar", "cs", "de", "en", "es", "fr", "id", "it", "ja", "ko", "pl", "pt", "ru", "th", "tr",
+        "uk", "vi", "zh_CN", "zh_TW",
+    ] {
+        let translator = Translator::load_prefixed_with_locale(&locales, "webui_", language, None);
+        assert_eq!(translator.language(), language);
+        assert!(
+            !translator.translations().is_empty(),
+            "{language} should have webui translations"
+        );
+    }
 }
 
 #[test]

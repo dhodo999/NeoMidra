@@ -38,8 +38,18 @@ impl Translator {
     /// Loads `requested` from `locales_dir`, resolving `Auto` through the
     /// system locale.
     pub fn load(locales_dir: &Path, requested: &str) -> Translator {
+        Translator::load_prefixed(locales_dir, "", requested)
+    }
+
+    /// Loads `requested` from files named `{prefix}{language}.json`.
+    pub fn load_prefixed(locales_dir: &Path, prefix: &str, requested: &str) -> Translator {
         let system_locale = sys_locale::get_locale();
-        Translator::load_with_locale(locales_dir, requested, system_locale.as_deref())
+        Translator::load_prefixed_with_locale(
+            locales_dir,
+            prefix,
+            requested,
+            system_locale.as_deref(),
+        )
     }
 
     /// Loads the system locale (same as `load(.., "Auto")`).
@@ -54,12 +64,23 @@ impl Translator {
         requested: &str,
         system_locale: Option<&str>,
     ) -> Translator {
-        let language = resolve_language(locales_dir, requested, system_locale);
-        let map = load_locale_file(locales_dir, &language);
+        Translator::load_prefixed_with_locale(locales_dir, "", requested, system_locale)
+    }
+
+    /// Loads `{prefix}{language}.json` for `requested` using an explicit
+    /// system locale.
+    pub fn load_prefixed_with_locale(
+        locales_dir: &Path,
+        prefix: &str,
+        requested: &str,
+        system_locale: Option<&str>,
+    ) -> Translator {
+        let language = resolve_language_prefixed(locales_dir, prefix, requested, system_locale);
+        let map = load_locale_file(locales_dir, prefix, &language);
         let fallback = if language == "en" {
             HashMap::new()
         } else {
-            load_locale_file(locales_dir, "en")
+            load_locale_file(locales_dir, prefix, "en")
         };
         Translator {
             language,
@@ -86,12 +107,44 @@ impl Translator {
         }
         key.to_string()
     }
+
+    /// Primary translations merged over the English fallback map.
+    pub fn translations(&self) -> HashMap<String, String> {
+        let mut merged = self.fallback.clone();
+        merged.extend(
+            self.map
+                .iter()
+                .map(|(key, value)| (key.clone(), value.clone())),
+        );
+        merged
+    }
+}
+
+/// Right-to-left languages supported by the UI.
+pub fn is_rtl_language(language: &str) -> bool {
+    let base = language
+        .trim()
+        .split(['_', '-'])
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    matches!(base.as_str(), "ar" | "he" | "fa" | "ur")
 }
 
 /// Resolves the requested language (or `Auto` with `system_locale`) to a
 /// locale file that exists in `locales_dir`, falling back to `en`.
 pub fn resolve_language(
     locales_dir: &Path,
+    requested: &str,
+    system_locale: Option<&str>,
+) -> String {
+    resolve_language_prefixed(locales_dir, "", requested, system_locale)
+}
+
+/// Same as [`resolve_language`] over `{prefix}{language}.json` files.
+pub fn resolve_language_prefixed(
+    locales_dir: &Path,
+    prefix: &str,
     requested: &str,
     system_locale: Option<&str>,
 ) -> String {
@@ -107,23 +160,25 @@ pub fn resolve_language(
     if language.is_empty() {
         return "en".to_string();
     }
-    if locale_exists(locales_dir, &language) {
+    if locale_exists(locales_dir, prefix, &language) {
         return language;
     }
     if let Some(base) = language.split('_').next().filter(|base| !base.is_empty())
-        && locale_exists(locales_dir, base)
+        && locale_exists(locales_dir, prefix, base)
     {
         return base.to_string();
     }
     "en".to_string()
 }
 
-fn locale_exists(locales_dir: &Path, language: &str) -> bool {
-    locales_dir.join(format!("{language}.json")).is_file()
+fn locale_exists(locales_dir: &Path, prefix: &str, language: &str) -> bool {
+    locales_dir
+        .join(format!("{prefix}{language}.json"))
+        .is_file()
 }
 
-fn load_locale_file(locales_dir: &Path, language: &str) -> HashMap<String, String> {
-    let path = locales_dir.join(format!("{language}.json"));
+fn load_locale_file(locales_dir: &Path, prefix: &str, language: &str) -> HashMap<String, String> {
+    let path = locales_dir.join(format!("{prefix}{language}.json"));
     let Ok(text) = std::fs::read_to_string(&path) else {
         return HashMap::new();
     };

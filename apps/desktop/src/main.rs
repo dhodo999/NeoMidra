@@ -38,12 +38,13 @@ use sff_gui::{
     AddGameRequest, AddGameResult, AddGameService, AppUpdateStatus, CloudBackupResult,
     CloudSavesService, CloudStatus, CrackFixRequest, CrackFixResult, DlcRow, DlcStatus,
     DlcUnlockerRequest, DriveStatus, DrmReport, FixGameRequest, FixGameResult, FixService,
-    INSTANCE_PORT, LaunchRequest, LibraryGame, LibraryService, LinuxStatus, MultiplayerFixRequest,
-    OlderVersionRequest, OlderVersionResult, OlderVersionService, QueueItemView, QueueRunResult,
-    QueueService, QueueView, RemoveMode, RemoveResult, RestoreResult, SettingField,
-    SettingsService, ShellService, SteamAccount, StorePage, StoreRequest, StoreService,
-    StoreStatus, TcpInstanceTransport, ToolsService, UriStatus, forward_instance_message,
-    open_in_browser, parse_launch_args, serve_instance_messages_with_uri,
+    INSTANCE_PORT, LanguageOption, LaunchRequest, LibraryGame, LibraryService, LinuxStatus,
+    LocaleBundle, LocaleService, MultiplayerFixRequest, OlderVersionRequest, OlderVersionResult,
+    OlderVersionService, QueueItemView, QueueRunResult, QueueService, QueueView, RemoveMode,
+    RemoveResult, RestoreResult, SettingField, SettingsService, ShellService, SteamAccount,
+    StorePage, StoreRequest, StoreService, StoreStatus, TcpInstanceTransport, ToolsService,
+    UriStatus, forward_instance_message, open_in_browser, parse_launch_args,
+    serve_instance_messages_with_uri,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -57,6 +58,7 @@ struct AppState {
     queue_running: Arc<AtomicBool>,
     store: StoreService,
     shell: ShellService,
+    locales: LocaleService,
     launch: Mutex<Option<LaunchRequest>>,
 }
 
@@ -146,6 +148,21 @@ fn detect_data_dir() -> PathBuf {
         }
     }
     PathBuf::from(".")
+}
+
+fn detect_locales_dir(root: &Path) -> PathBuf {
+    if let Some(value) = std::env::var_os("SFF_LOCALES_DIR") {
+        return PathBuf::from(value);
+    }
+    let candidate = root.join("sff").join("locales");
+    if candidate.is_dir() {
+        return candidate;
+    }
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .join("sff")
+        .join("locales")
 }
 
 fn detect_app_root() -> PathBuf {
@@ -1039,6 +1056,28 @@ fn take_launch_request(state: State<'_, AppState>) -> Result<Option<LaunchReques
 }
 
 #[tauri::command]
+fn i18n_languages(state: State<'_, AppState>) -> Vec<LanguageOption> {
+    state.locales.languages()
+}
+
+#[tauri::command]
+fn i18n_bundle(
+    state: State<'_, AppState>,
+    language: Option<String>,
+) -> Result<LocaleBundle, String> {
+    let requested = language
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| {
+            state
+                .settings
+                .get_value("language")
+                .unwrap_or_else(|_| "Auto".to_string())
+        });
+    Ok(state.locales.bundle(&requested))
+}
+
+#[tauri::command]
 fn uri_protocol_status(state: State<'_, AppState>) -> Result<UriStatus, String> {
     Ok(state.shell.uri_status())
 }
@@ -1141,6 +1180,7 @@ fn main() {
     let service = LibraryService::new(steam_path, data_dir.clone());
     let queue = Arc::new(DownloadQueue::new(&data_dir));
     let root = detect_app_root();
+    let locales = LocaleService::new(detect_locales_dir(&root));
     let store = StoreService::new(&data_dir, &root);
     let state = AppState {
         service: RwLock::new(service),
@@ -1152,6 +1192,7 @@ fn main() {
         queue_running: Arc::new(AtomicBool::new(false)),
         store,
         shell: ShellService::new(),
+        locales,
         launch: Mutex::new(Some(initial_request)),
     };
     let result = tauri::Builder::default()
@@ -1246,6 +1287,8 @@ fn main() {
             store_connect,
             store_disconnect,
             take_launch_request,
+            i18n_languages,
+            i18n_bundle,
             uri_protocol_status,
             register_uri_protocol,
             unregister_uri_protocol,
