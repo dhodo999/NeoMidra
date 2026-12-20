@@ -24,6 +24,7 @@ mod common;
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::path::Path;
 
 use common::TempDir;
 use sff_core::acf::Acf;
