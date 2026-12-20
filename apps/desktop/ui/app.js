@@ -15,10 +15,12 @@ const versionEl = document.getElementById("version");
 const tabLibrary = document.getElementById("tab-library");
 const tabAdd = document.getElementById("tab-add");
 const tabFix = document.getElementById("tab-fix");
+const tabDownloads = document.getElementById("tab-downloads");
 const tabSettings = document.getElementById("tab-settings");
 const viewLibrary = document.getElementById("view-library");
 const viewAdd = document.getElementById("view-add");
 const viewFix = document.getElementById("view-fix");
+const viewQueue = document.getElementById("view-queue");
 const viewSettings = document.getElementById("view-settings");
 const settingsList = document.getElementById("settings-list");
 const addForm = document.getElementById("add-form");
@@ -34,6 +36,7 @@ const addPremium = document.getElementById("add-premium");
 const addBuildId = document.getElementById("add-build-id");
 const addOutputRoot = document.getElementById("add-output-root");
 const addDownloadContent = document.getElementById("add-download-content");
+const addQueue = document.getElementById("add-queue");
 const addUseCm = document.getElementById("add-use-cm");
 const addPinManifests = document.getElementById("add-pin-manifests");
 const addWriteAcf = document.getElementById("add-write-acf");
@@ -83,12 +86,28 @@ const fixActionButtons = [
   fixMultiplayer,
   fixCrackSubmit,
 ];
+const queueStart = document.getElementById("queue-start");
+const queuePauseAll = document.getElementById("queue-pause-all");
+const queueResumeAll = document.getElementById("queue-resume-all");
+const queueClearFinished = document.getElementById("queue-clear-finished");
+const queueRequeue = document.getElementById("queue-requeue");
+const queueUseCm = document.getElementById("queue-use-cm");
+const queueSummary = document.getElementById("queue-summary");
+const queueAppId = document.getElementById("queue-app-id");
+const queueName = document.getElementById("queue-name");
+const queueSource = document.getElementById("queue-source");
+const queueEnqueue = document.getElementById("queue-enqueue");
+const queueList = document.getElementById("queue-list");
+const queueStatus = document.getElementById("queue-status");
+const queueLog = document.getElementById("queue-log");
 
 let games = [];
 let settingsFields = [];
 let currentView = "library";
 let toastTimer = null;
 let activeAddAppId = null;
+let queueView = { items: [], paused: false, concurrency: 3 };
+let queueRunning = false;
 
 function setStatus(message, isError = false) {
   statusEl.textContent = message;
@@ -108,15 +127,18 @@ function switchView(view) {
   viewLibrary.hidden = view !== "library";
   viewAdd.hidden = view !== "add";
   viewFix.hidden = view !== "fix";
+  viewQueue.hidden = view !== "queue";
   viewSettings.hidden = view !== "settings";
   tabLibrary.classList.toggle("active", view === "library");
   tabAdd.classList.toggle("active", view === "add");
   tabFix.classList.toggle("active", view === "fix");
+  tabDownloads.classList.toggle("active", view === "queue");
   tabSettings.classList.toggle("active", view === "settings");
   searchEl.style.display = view === "library" ? "" : "none";
   refreshBtn.style.display = view === "library" ? "" : "none";
   if (view === "settings") loadSettings();
   if (view === "fix") populateFixGames();
+  if (view === "queue") loadQueue();
 }
 
 function visibleGames() {
@@ -446,6 +468,7 @@ async function handleAddSubmit(event) {
     }
     source = { kind, key };
   }
+  const queueInstead = addQueue.checked;
   const request = {
     app_id: appId,
     game_name: addName.value.trim() || null,
@@ -458,7 +481,7 @@ async function handleAddSubmit(event) {
     use_hubcap: false,
     hubcap_key: kind === "hubcap" ? addKey.value.trim() : null,
     manifesthub_key: null,
-    download_content: addDownloadContent.checked,
+    download_content: !queueInstead && addDownloadContent.checked,
     use_cm: addUseCm.checked,
     output_root: addOutputRoot.value.trim() || null,
   };
@@ -474,16 +497,33 @@ async function handleAddSubmit(event) {
   try {
     const result = await invoke("add_game", { request });
     appendAddLog(`[desktop] Done: ${result.game_name || result.app_id}`);
-    if (result.download) {
+    if (queueInstead) {
+      try {
+        const item = await invoke("queue_enqueue", {
+          appId,
+          name: result.game_name || addName.value.trim() || "",
+          source: kind,
+        });
+        appendAddLog(`[desktop] Queued ${item.name} (${item.app_id})`);
+        addProgressText.textContent = "Queued for download";
+        showToast(`Queued ${item.name}`);
+        await loadQueue();
+      } catch (queueErr) {
+        appendAddLog(`[error] Queue failed: ${queueErr}`);
+        addProgressText.textContent = "Queue failed";
+        showToast(`Queue failed: ${queueErr}`);
+      }
+    } else if (result.download) {
       appendAddLog(
         `[desktop] Download finished: ${result.download.completed_depots}/${result.download.total_depots} depot(s), ${result.download.downloaded_bytes} bytes`
       );
       addProgressBar.style.width = "100%";
       addProgressText.textContent = "Download complete";
+      showToast(`Added ${result.game_name || result.app_id}`);
     } else {
       addProgressText.textContent = "Add complete";
+      showToast(`Added ${result.game_name || result.app_id}`);
     }
-    showToast(`Added ${result.game_name || result.app_id}`);
     await loadLibrary();
   } catch (err) {
     appendAddLog(`[error] ${err}`);
@@ -757,6 +797,222 @@ async function initFixEvents() {
   });
 }
 
+function appendQueueLog(line) {
+  const text = String(line ?? "");
+  const prefix = queueLog.textContent && !queueLog.textContent.endsWith("\n") ? "\n" : "";
+  queueLog.textContent += prefix + text + "\n";
+  queueLog.scrollTop = queueLog.scrollHeight;
+}
+
+function queueItemBadge(item) {
+  if (item.paused) return "paused";
+  return item.state || "queued";
+}
+
+function renderQueueRow(item) {
+  const row = document.createElement("div");
+  row.className = "queue-row";
+  row.dataset.queueId = item.id;
+
+  const top = document.createElement("div");
+  top.className = "queue-row-top";
+  const name = document.createElement("span");
+  name.className = "queue-name";
+  name.textContent = item.name || `App ${item.app_id}`;
+  top.appendChild(name);
+  const appId = document.createElement("span");
+  appId.className = "queue-appid";
+  appId.textContent = `App ${item.app_id}`;
+  top.appendChild(appId);
+  const badge = document.createElement("span");
+  badge.className = `queue-state ${item.state || "queued"}`;
+  badge.textContent = queueItemBadge(item);
+  top.appendChild(badge);
+  row.appendChild(top);
+
+  const meta = document.createElement("div");
+  meta.className = "queue-meta";
+  const progressText = document.createElement("span");
+  progressText.className = "queue-progress-text";
+  progressText.textContent = `${Math.round(Number(item.progress || 0))}%`;
+  meta.textContent = `Source: ${item.source || "freelua"} · `;
+  meta.appendChild(progressText);
+  row.appendChild(meta);
+
+  const track = document.createElement("div");
+  track.className = "queue-progress-track";
+  const bar = document.createElement("div");
+  bar.className = "queue-progress-bar";
+  bar.style.width = `${Math.max(0, Math.min(100, Number(item.progress || 0)))}%`;
+  track.appendChild(bar);
+  row.appendChild(track);
+
+  if (item.error) {
+    const error = document.createElement("div");
+    error.className = "queue-error";
+    error.textContent = item.error;
+    row.appendChild(error);
+  }
+
+  const actions = document.createElement("div");
+  actions.className = "queue-actions";
+  const addAction = (label, className, command) => {
+    actions.appendChild(
+      makeButton(label, className, () => queueItemAction(command, item))
+    );
+  };
+  if (item.state === "downloading") {
+    if (item.paused) {
+      addAction("Resume", "primary", "queue_resume_item");
+    } else {
+      addAction("Pause", "", "queue_pause_item");
+    }
+    addAction("Cancel", "danger", "queue_cancel_item");
+  } else if (item.state === "queued") {
+    if (item.paused) {
+      addAction("Resume", "primary", "queue_resume_item");
+    } else {
+      addAction("Pause", "", "queue_pause_item");
+    }
+    addAction("Cancel", "danger", "queue_cancel_item");
+  } else {
+    addAction("Retry", "primary", "queue_retry_item");
+    addAction("Remove", "danger", "queue_remove_item");
+  }
+  row.appendChild(actions);
+  return row;
+}
+
+function renderQueue() {
+  const items = queueView.items || [];
+  const active = items.filter((item) =>
+    ["queued", "downloading"].includes(item.state)
+  ).length;
+  const done = items.filter((item) => item.state === "done").length;
+  const failed = items.filter((item) => item.state === "failed").length;
+  queueSummary.textContent = `${items.length} item${items.length === 1 ? "" : "s"} · ${active} active · ${done} done · ${failed} failed · ${queueView.concurrency} worker${queueView.concurrency === 1 ? "" : "s"}${queueView.paused ? " · paused" : ""}`;
+  queuePauseAll.disabled = queueView.paused || queueRunning;
+  queueResumeAll.disabled = !queueView.paused || queueRunning;
+  queueStart.disabled = queueRunning;
+  queueList.replaceChildren();
+  if (!items.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty";
+    empty.textContent = "No queued downloads. Add a game with Queue download instead, or enqueue an app id above.";
+    queueList.appendChild(empty);
+    return;
+  }
+  for (const item of items) queueList.appendChild(renderQueueRow(item));
+}
+
+async function loadQueue() {
+  if (!invoke) {
+    queueSummary.textContent = "Tauri runtime unavailable";
+    return;
+  }
+  try {
+    queueView = await invoke("queue_state");
+    renderQueue();
+  } catch (err) {
+    queueSummary.textContent = `Queue load failed: ${err}`;
+  }
+}
+
+async function queueAction(command, args = {}) {
+  if (!invoke) return;
+  try {
+    queueView = await invoke(command, args);
+    renderQueue();
+  } catch (err) {
+    appendQueueLog(`[error] ${err}`);
+    showToast(`Queue action failed: ${err}`);
+  }
+}
+
+async function queueItemAction(command, item) {
+  if (command === "queue_cancel_item" && item.state === "downloading") {
+    if (!window.confirm(`Cancel the active download for ${item.name || item.app_id}?`)) return;
+  }
+  await queueAction(command, { itemId: item.id });
+}
+
+async function handleQueueStart() {
+  if (!invoke || queueRunning) return;
+  queueRunning = true;
+  queueStart.disabled = true;
+  queuePauseAll.disabled = true;
+  queueResumeAll.disabled = true;
+  queueStatus.textContent = "Running queue...";
+  appendQueueLog("[desktop] Starting queue...");
+  try {
+    const result = await invoke("queue_run", { useCm: queueUseCm.checked });
+    appendQueueLog(`[desktop] ${result.message}`);
+    queueStatus.textContent = result.message;
+    showToast(result.message);
+    await loadQueue();
+    await loadLibrary();
+  } catch (err) {
+    appendQueueLog(`[error] ${err}`);
+    queueStatus.textContent = "Queue failed";
+    showToast(`Queue failed: ${err}`);
+  } finally {
+    queueRunning = false;
+    queueStart.disabled = false;
+    renderQueue();
+  }
+}
+
+async function handleQueueEnqueue() {
+  if (!invoke) return;
+  const appId = queueAppId.value.trim();
+  if (!/^\d+$/.test(appId)) {
+    showToast("App ID must be numeric");
+    return;
+  }
+  try {
+    const item = await invoke("queue_enqueue", {
+      appId,
+      name: queueName.value.trim(),
+      source: queueSource.value,
+    });
+    appendQueueLog(`[desktop] Queued ${item.name} (${item.app_id})`);
+    queueAppId.value = "";
+    queueName.value = "";
+    await loadQueue();
+    showToast(`Queued ${item.name}`);
+  } catch (err) {
+    appendQueueLog(`[error] ${err}`);
+    showToast(`Queue failed: ${err}`);
+  }
+}
+
+function updateQueueProgress(payload) {
+  const appId = String(payload.app_id || "");
+  const item = (queueView.items || []).find(
+    (row) => String(row.app_id) === appId
+  );
+  if (!item) return;
+  item.progress = Number(payload.percent || 0);
+  const row = [...queueList.children].find(
+    (element) => element.dataset.queueId === item.id
+  );
+  if (!row) return;
+  const bar = row.querySelector(".queue-progress-bar");
+  if (bar) bar.style.width = `${Math.min(100, Math.max(0, item.progress))}%`;
+  const text = row.querySelector(".queue-progress-text");
+  if (text) text.textContent = `${Math.round(item.progress)}%`;
+}
+
+async function initQueueEvents() {
+  if (!window.__TAURI__ || !window.__TAURI__.event) return;
+  await window.__TAURI__.event.listen("queue-log", (event) => {
+    appendQueueLog(event.payload);
+  });
+  await window.__TAURI__.event.listen("queue-progress", (event) => {
+    updateQueueProgress(event.payload || {});
+  });
+}
+
 async function openFolder(game) {
   try {
     await invoke("open_folder", { path: game.path });
@@ -790,8 +1046,12 @@ async function init() {
   tabLibrary.addEventListener("click", () => switchView("library"));
   tabAdd.addEventListener("click", () => switchView("add"));
   tabFix.addEventListener("click", () => switchView("fix"));
+  tabDownloads.addEventListener("click", () => switchView("queue"));
   tabSettings.addEventListener("click", () => switchView("settings"));
   addSource.addEventListener("change", updateSourceFields);
+  addQueue.addEventListener("change", () => {
+    addDownloadContent.disabled = addQueue.checked;
+  });
   addForm.addEventListener("submit", handleAddSubmit);
   addCancel.addEventListener("click", handleAddCancel);
   addClearLog.addEventListener("click", () => {
@@ -814,6 +1074,12 @@ async function init() {
   fixClearLog.addEventListener("click", () => {
     fixLog.textContent = "";
   });
+  queueStart.addEventListener("click", handleQueueStart);
+  queuePauseAll.addEventListener("click", () => queueAction("queue_pause_all"));
+  queueResumeAll.addEventListener("click", () => queueAction("queue_resume_all"));
+  queueClearFinished.addEventListener("click", () => queueAction("queue_clear_finished"));
+  queueRequeue.addEventListener("click", () => queueAction("queue_requeue_interrupted"));
+  queueEnqueue.addEventListener("click", handleQueueEnqueue);
   updateSourceFields();
   updateFixGseFields();
   if (!invoke) {
@@ -822,6 +1088,7 @@ async function init() {
   }
   await initAddEvents();
   await initFixEvents();
+  await initQueueEvents();
   await refreshInfo();
   if (currentView === "library") await loadLibrary();
 }

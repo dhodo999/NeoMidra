@@ -20,6 +20,7 @@
 
 mod add_game;
 mod fix_game;
+mod queue;
 mod settings;
 
 pub use add_game::{AddGameRequest, AddGameResult, AddGameService, AddGameSource, DownloadResult};
@@ -27,6 +28,7 @@ pub use fix_game::{
     CrackFixRequest, CrackFixResult, DlcRow, DrmReport, FixGameRequest, FixGameResult, FixService,
     MultiplayerFixRequest, RestoreResult, check_drm_message, default_fix_backend, open_in_browser,
 };
+pub use queue::{QueueItemView, QueueRunResult, QueueService, QueueView};
 pub use settings::{SettingField, SettingsService};
 
 use std::collections::{BTreeMap, BTreeSet};

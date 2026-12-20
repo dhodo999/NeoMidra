@@ -197,6 +197,28 @@
     .dlc-id { color: var(--muted); font-size: 12px; }
     .dlc-kind { margin-left: auto; font-size: 11px; text-transform: uppercase; letter-spacing: 0.4px; color: var(--muted); }
     .dlc-local { color: #86efac; font-size: 11px; text-transform: uppercase; letter-spacing: 0.4px; }
+    .queue-panel { display: flex; flex-direction: column; gap: 14px; }
+    .queue-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .queue-summary { color: var(--muted); font-size: 13px; }
+    .queue-list { display: flex; flex-direction: column; gap: 8px; }
+    .queue-row { border: 1px solid var(--border); border-radius: 10px; background: var(--panel); padding: 10px 12px; display: flex; flex-direction: column; gap: 7px; }
+    .queue-row-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .queue-name { font-size: 13px; font-weight: 650; }
+    .queue-appid { color: var(--muted); font-size: 12px; }
+    .queue-state { margin-left: auto; font-size: 11px; text-transform: uppercase; letter-spacing: 0.4px; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--border); color: #cbd5e1; }
+    .queue-state.downloading { color: #93c5fd; border-color: #1d4ed8; }
+    .queue-state.queued { color: #fcd34d; border-color: #92400e; }
+    .queue-state.done { color: #86efac; border-color: #166534; }
+    .queue-state.failed { color: #fca5a5; border-color: #7f1d1d; }
+    .queue-meta { color: var(--muted); font-size: 11px; }
+    .queue-progress-track { height: 6px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--border); overflow: hidden; }
+    .queue-progress-bar { height: 100%; width: 0%; background: linear-gradient(90deg, #2563eb, #7c3aed); transition: width 160ms ease; }
+    .queue-error { color: #fca5a5; font-size: 12px; word-break: break-word; }
+    .queue-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .queue-actions button { padding: 6px 9px; font-size: 12px; }
+    .queue-enqueue { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; align-items: end; }
+    .queue-enqueue label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #cbd5e1; }
+    .queue-enqueue input, .queue-enqueue select { padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); color: var(--text); outline: none; font-size: 13px; }
     .progress-wrap { display: flex; flex-direction: column; gap: 6px; }
     .progress-label { color: var(--muted); font-size: 12px; }
     .progress-track { height: 8px; border-radius: 999px; background: var(--panel); border: 1px solid var(--border); overflow: hidden; }
@@ -241,6 +263,7 @@
         <button id="tab-library" class="tab active">Library</button>
         <button id="tab-add" class="tab">Add Game</button>
         <button id="tab-fix" class="tab">Fix Game</button>
+        <button id="tab-downloads" class="tab">Downloads</button>
         <button id="tab-settings" class="tab">Settings</button>
       </div>
       <input id="search" type="search" placeholder="Search games..." autocomplete="off">
@@ -300,6 +323,7 @@
         </div>
         <div class="add-options">
           <label><input id="add-download-content" type="checkbox" checked> Download content after adding</label>
+          <label><input id="add-queue" type="checkbox"> Queue download instead (Downloads tab)</label>
           <label><input id="add-use-cm" type="checkbox" checked> Use Steam CM credentials</label>
           <label><input id="add-pin-manifests" type="checkbox" checked> Pin resolved manifests</label>
           <label><input id="add-write-acf" type="checkbox" checked> Write ACF manifest</label>
@@ -408,6 +432,48 @@
           <div id="fix-status" class="progress-label">Idle</div>
           <pre id="fix-log" class="log-box">Ready.</pre>
           <div id="fix-dlc-box" class="dlc-box" hidden></div>
+        </div>
+      </div>
+    </section>
+    <section id="view-queue" hidden>
+      <div class="settings-head">
+        <div>
+          <h2>Downloads &amp; Queue</h2>
+          <p class="muted">Queue download plans produced by Add Game and run them with the native downloader.</p>
+        </div>
+      </div>
+      <div class="queue-panel">
+        <div class="queue-toolbar">
+          <button id="queue-start" type="button" class="primary">Start queue</button>
+          <button id="queue-pause-all" type="button">Pause all</button>
+          <button id="queue-resume-all" type="button">Resume all</button>
+          <button id="queue-clear-finished" type="button">Clear finished</button>
+          <button id="queue-requeue" type="button">Requeue interrupted</button>
+          <label class="check-line"><input id="queue-use-cm" type="checkbox" checked> Use Steam CM credentials</label>
+          <span id="queue-summary" class="queue-summary">Loading...</span>
+        </div>
+        <div class="queue-enqueue">
+          <label>App ID
+            <input id="queue-app-id" type="text" placeholder="e.g. 730" autocomplete="off">
+          </label>
+          <label>Name
+            <input id="queue-name" type="text" placeholder="Optional display name" autocomplete="off">
+          </label>
+          <label>Source
+            <select id="queue-source">
+              <option value="freelua">FreeLua ladder</option>
+              <option value="local">Local file</option>
+              <option value="hubcap">Hubcap</option>
+              <option value="depotbox">DepotBox</option>
+              <option value="ryuu">Ryuu</option>
+            </select>
+          </label>
+          <button id="queue-enqueue" type="button">Add to queue</button>
+        </div>
+        <div id="queue-list" class="queue-list"></div>
+        <div class="tasks">
+          <div id="queue-status" class="progress-label">Idle</div>
+          <pre id="queue-log" class="log-box">Ready.</pre>
         </div>
       </div>
     </section>

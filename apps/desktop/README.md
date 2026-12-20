@@ -28,6 +28,14 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
   under `SFF_ROOT`, the current/repo root, or the executable parent; set `SFF_DATA_DIR` to
   override the data/cache location.
 
+### Downloads / Queue
+
+- Lists persistent queue rows with state/progress/error, worker count and queue pause state.
+- Start the queue (native CDN downloader through persisted Add Game plans), pause/resume the
+  queue or a single row, cancel, retry, remove, clear finished and requeue interrupted rows.
+- Manual enqueue and an Add Game option to queue a download instead of running it inline;
+  streams `queue-log` and `queue-progress` events.
+
 ### Settings
 
 - Lists `settings.bin` preferences through `sff-gui::SettingsService`.

@@ -29,6 +29,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use sff_core::download_queue::DownloadQueue;
 use sff_core::game_content::PlanDownloadProgress;
 use sff_core::http::{HttpClient, ReqwestClient};
 use sff_core::steam_client::CmClient;
@@ -36,8 +37,8 @@ use sff_core::steam_cm::SteamCmClient;
 use sff_gui::{
     AddGameRequest, AddGameResult, AddGameService, CrackFixRequest, CrackFixResult, DlcRow,
     DrmReport, FixGameRequest, FixGameResult, FixService, LibraryGame, LibraryService,
-    MultiplayerFixRequest, RemoveMode, RemoveResult, RestoreResult, SettingField, SettingsService,
-    open_in_browser,
+    MultiplayerFixRequest, QueueItemView, QueueRunResult, QueueService, QueueView, RemoveMode,
+    RemoveResult, RestoreResult, SettingField, SettingsService, open_in_browser,
 };
 use tauri::{AppHandle, Emitter, State};
 
@@ -47,6 +48,14 @@ struct AppState {
     data_dir: PathBuf,
     root: PathBuf,
     cancel_flags: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    queue: Arc<DownloadQueue>,
+    queue_running: Arc<AtomicBool>,
+}
+
+#[derive(serde::Serialize, Clone)]
+struct QueueProgressEvent {
+    app_id: String,
+    percent: u32,
 }
 
 #[derive(serde::Serialize, Clone)]
@@ -155,6 +164,15 @@ fn fix_service_snapshot(state: &State<'_, AppState>) -> Result<FixService, Strin
         service.steam_path,
         state.data_dir.clone(),
         state.root.clone(),
+    ))
+}
+
+fn queue_service_snapshot(state: &State<'_, AppState>) -> Result<QueueService, String> {
+    let service = service_snapshot(state)?;
+    Ok(QueueService::with_queue(
+        service.steam_path,
+        state.data_dir.clone(),
+        Arc::clone(&state.queue),
     ))
 }
 
@@ -487,6 +505,100 @@ async fn multiplayer_fix(
 }
 
 #[tauri::command]
+fn queue_state(state: State<'_, AppState>) -> Result<QueueView, String> {
+    queue_service_snapshot(&state)?.snapshot()
+}
+
+#[tauri::command]
+fn queue_enqueue(
+    state: State<'_, AppState>,
+    app_id: String,
+    name: String,
+    source: String,
+) -> Result<QueueItemView, String> {
+    queue_service_snapshot(&state)?.enqueue(&app_id, &name, &source)
+}
+
+#[tauri::command]
+fn queue_pause_all(state: State<'_, AppState>) -> Result<QueueView, String> {
+    queue_service_snapshot(&state)?.pause_queue()
+}
+
+#[tauri::command]
+fn queue_resume_all(state: State<'_, AppState>) -> Result<QueueView, String> {
+    queue_service_snapshot(&state)?.resume_queue()
+}
+
+#[tauri::command]
+fn queue_pause_item(state: State<'_, AppState>, item_id: String) -> Result<QueueView, String> {
+    queue_service_snapshot(&state)?.pause_item(&item_id)
+}
+
+#[tauri::command]
+fn queue_resume_item(state: State<'_, AppState>, item_id: String) -> Result<QueueView, String> {
+    queue_service_snapshot(&state)?.resume_item(&item_id)
+}
+
+#[tauri::command]
+fn queue_cancel_item(state: State<'_, AppState>, item_id: String) -> Result<QueueView, String> {
+    queue_service_snapshot(&state)?.cancel_item(&item_id)
+}
+
+#[tauri::command]
+fn queue_retry_item(state: State<'_, AppState>, item_id: String) -> Result<QueueView, String> {
+    queue_service_snapshot(&state)?.retry_item(&item_id)
+}
+
+#[tauri::command]
+fn queue_remove_item(state: State<'_, AppState>, item_id: String) -> Result<QueueView, String> {
+    queue_service_snapshot(&state)?.remove_item(&item_id)
+}
+
+#[tauri::command]
+fn queue_clear_finished(state: State<'_, AppState>) -> Result<QueueView, String> {
+    queue_service_snapshot(&state)?.clear_finished()
+}
+
+#[tauri::command]
+fn queue_requeue_interrupted(state: State<'_, AppState>) -> Result<QueueView, String> {
+    queue_service_snapshot(&state)?.requeue_interrupted()
+}
+
+#[tauri::command]
+async fn queue_run(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    use_cm: bool,
+) -> Result<QueueRunResult, String> {
+    let service = queue_service_snapshot(&state)?;
+    let running = Arc::clone(&state.queue_running);
+    if running.swap(true, Ordering::SeqCst) {
+        return Err("queue is already running".to_string());
+    }
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let log_app = app.clone();
+        let log = move |line: &str| {
+            let _ = log_app.emit("queue-log", line.to_string());
+        };
+        let progress_app = app.clone();
+        let progress = move |app_id: &str, _current: u64, _total: u64, percent: u32| {
+            let _ = progress_app.emit(
+                "queue-progress",
+                QueueProgressEvent {
+                    app_id: app_id.to_string(),
+                    percent,
+                },
+            );
+        };
+        service.run_queue(use_cm, &log, &progress)
+    })
+    .await
+    .map_err(|err| format!("queue run failed: {err}"));
+    running.store(false, Ordering::SeqCst);
+    result?
+}
+
+#[tauri::command]
 fn list_settings(state: State<'_, AppState>) -> Result<Vec<SettingField>, String> {
     state.settings.list_settings()
 }
@@ -526,12 +638,15 @@ fn main() {
         .filter(|path| path.is_dir());
     let steam_path = stored_steam.unwrap_or_else(detect_steam_path);
     let service = LibraryService::new(steam_path, data_dir.clone());
+    let queue = Arc::new(DownloadQueue::new(&data_dir));
     let state = AppState {
         service: RwLock::new(service),
         settings,
         data_dir,
         root: detect_app_root(),
         cancel_flags: Mutex::new(HashMap::new()),
+        queue,
+        queue_running: Arc::new(AtomicBool::new(false)),
     };
     let result = tauri::Builder::default()
         .manage(state)
@@ -549,6 +664,18 @@ fn main() {
             check_dlc,
             apply_crack_fix,
             multiplayer_fix,
+            queue_state,
+            queue_enqueue,
+            queue_pause_all,
+            queue_resume_all,
+            queue_pause_item,
+            queue_resume_item,
+            queue_cancel_item,
+            queue_retry_item,
+            queue_remove_item,
+            queue_clear_finished,
+            queue_requeue_interrupted,
+            queue_run,
             list_settings,
             get_setting,
             set_setting
