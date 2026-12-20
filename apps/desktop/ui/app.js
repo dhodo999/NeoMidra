@@ -1741,6 +1741,7 @@ function prefillAddFromStore(game) {
   showToast(`Loaded ${game.name || game.app_id} into Add Game`);
 }
 
+const storeCoverCache = new Map();
 const STEAM_COVER_TEMPLATES = [
   "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{id}/library_600x900.jpg",
   "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{id}/header.jpg",
@@ -1775,14 +1776,38 @@ function renderStoreCard(game) {
     image.loading = "lazy";
     image.style.opacity = "0";
     let urlIndex = 0;
+    let resolving = false;
     image.addEventListener("load", () => {
       image.style.opacity = "1";
       placeholder.style.display = "none";
     });
-    image.addEventListener("error", () => {
+    image.addEventListener("error", async () => {
       urlIndex += 1;
       if (urlIndex < coverUrls.length) {
         image.src = coverUrls[urlIndex];
+        return;
+      }
+      if (resolving || !game.app_id) {
+        image.remove();
+        placeholder.style.display = "";
+        return;
+      }
+      resolving = true;
+      const cacheKey = String(game.app_id);
+      let resolved = storeCoverCache.get(cacheKey);
+      if (resolved === undefined) {
+        resolved = "";
+        if (invoke) {
+          try {
+            resolved = (await invoke("store_cover", { appId: Number(game.app_id) })) || "";
+          } catch (err) {
+            console.debug("store cover lookup failed", game.app_id, err);
+          }
+        }
+        storeCoverCache.set(cacheKey, resolved);
+      }
+      if (resolved) {
+        image.src = resolved;
       } else {
         image.remove();
         placeholder.style.display = "";

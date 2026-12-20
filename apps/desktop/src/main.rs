@@ -1003,6 +1003,18 @@ async fn store_browse(
 }
 
 #[tauri::command]
+async fn store_cover(state: State<'_, AppState>, app_id: i64) -> Result<String, String> {
+    let store = state.store.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let http = ReqwestClient::new()
+            .map_err(|err| format!("could not initialize HTTP client: {err}"))?;
+        Ok(store.cover_url(app_id, &http))
+    })
+    .await
+    .map_err(|err| format!("store cover failed: {err}"))?
+}
+
+#[tauri::command]
 async fn store_refresh_metadata(
     state: State<'_, AppState>,
     app: AppHandle,
@@ -1283,6 +1295,7 @@ fn main() {
             open_older_version_steamdb,
             store_status,
             store_browse,
+            store_cover,
             store_refresh_metadata,
             store_connect,
             store_disconnect,

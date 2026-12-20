@@ -64,6 +64,7 @@ fn steam_store_app_details_dlc_and_names() {
             &details_url,
             200,
             json!({"730": {"success": true, "data": {"name": "Counter-Strike 2",
+                   "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/730/hash/header.jpg",
                    "dlc": [731, "732", "bad", 733]}}})
             .to_string(),
         )
@@ -85,6 +86,10 @@ fn steam_store_app_details_dlc_and_names() {
 
     let details = get_app_details(&http, 730).unwrap();
     assert_eq!(details.name, "Counter-Strike 2");
+    assert_eq!(
+        details.header_image,
+        "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/730/hash/header.jpg"
+    );
     assert_eq!(details.dlc, vec![731, 732, 733]);
     assert!(get_app_details(&http, 999).is_none());
     assert!(get_app_details(&http, 900).unwrap().dlc.is_empty());

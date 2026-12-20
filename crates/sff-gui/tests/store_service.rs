@@ -445,6 +445,31 @@ fn store_service_auto_loads_catalog_when_cache_is_missing() {
 }
 
 #[test]
+fn store_service_resolves_and_caches_store_cover() {
+    let tmp = TempDir::new("cover");
+    let data = tmp.path().join("data");
+    let service = StoreService::new(&data, tmp.path().join("root"));
+    let header = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4150720/hash/header.jpg";
+    let http = FakeHttp::new().route(
+        &app_details_url(4150720),
+        200,
+        json!({"4150720": {"success": true, "data": {
+            "name": "Drunken Goddess Reflux", "header_image": header}}})
+        .to_string(),
+    );
+
+    assert_eq!(service.cover_url(4150720, &http), header);
+    assert_eq!(service.cover_url(4150720, &http), header);
+    assert_eq!(http.requests.lock().unwrap().len(), 1);
+
+    let missing = FakeHttp::new();
+    assert_eq!(service.cover_url(999, &missing), "");
+    assert_eq!(missing.requests.lock().unwrap().len(), 1);
+    assert_eq!(service.cover_url(0, &missing), "");
+    assert_eq!(missing.requests.lock().unwrap().len(), 1);
+}
+
+#[test]
 fn store_service_refreshes_metadata_into_cache() {
     let tmp = TempDir::new("refresh");
     let data = tmp.path().join("data");

@@ -22,6 +22,7 @@
 //! the Hubcap API when a key is connected, and resolves typed app ids through
 //! the public Steam Store API.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -129,6 +130,7 @@ pub struct StoreService {
     /// Application root containing a bundled `store_metadata/` folder.
     pub root: PathBuf,
     metadata: Arc<Mutex<StoreMetadata>>,
+    covers: Arc<Mutex<BTreeMap<i64, String>>>,
 }
 
 impl StoreService {
@@ -138,6 +140,7 @@ impl StoreService {
             data_dir: data_dir.into(),
             root: root.into(),
             metadata: Arc::new(Mutex::new(StoreMetadata::new())),
+            covers: Arc::new(Mutex::new(BTreeMap::new())),
         }
     }
 
@@ -190,6 +193,30 @@ impl StoreService {
             .ok()
             .map(|key| key.trim().to_string())
             .filter(|key| !key.is_empty())
+    }
+
+    /// Resolves a missing cover URL from Steam Store app details and caches
+    /// successful lookups for the lifetime of the service.
+    pub fn cover_url(&self, app_id: i64, http: &dyn HttpClient) -> String {
+        if app_id <= 0 {
+            return String::new();
+        }
+        if let Ok(cache) = self.covers.lock()
+            && let Some(url) = cache.get(&app_id)
+        {
+            return url.clone();
+        }
+        let resolved = get_app_details(http, app_id)
+            .map(|details| details.header_image)
+            .unwrap_or_default();
+        if !resolved.is_empty() {
+            let mut cache = self
+                .covers
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            cache.insert(app_id, resolved.clone());
+        }
+        resolved
     }
 
     /// Current metadata counts and Hubcap connection state.
@@ -464,7 +491,11 @@ impl StoreService {
                     details.name
                 },
                 last_updated: String::new(),
-                image_url: header_url(app_id),
+                image_url: if details.header_image.is_empty() {
+                    header_url(app_id)
+                } else {
+                    details.header_image
+                },
                 drm: false,
                 tags: Vec::new(),
                 nsfw: false,

@@ -58,6 +58,8 @@ fn store_get_json(http: &dyn HttpClient, url: &str) -> Option<Value> {
 pub struct StoreAppDetails {
     /// App/DLC name.
     pub name: String,
+    /// Store header image URL (may include a versioned asset hash path).
+    pub header_image: String,
     /// DLC app ids (digits only).
     pub dlc: Vec<i64>,
 }
@@ -84,6 +86,12 @@ pub fn get_app_details(http: &dyn HttpClient, app_id: i64) -> Option<StoreAppDet
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
+    let header_image = inner
+        .get("header_image")
+        .and_then(Value::as_str)
+        .or_else(|| inner.get("capsule_image").and_then(Value::as_str))
+        .unwrap_or("")
+        .to_string();
     let dlc = inner
         .get("dlc")
         .and_then(Value::as_array)
@@ -104,7 +112,11 @@ pub fn get_app_details(http: &dyn HttpClient, app_id: i64) -> Option<StoreAppDet
                 .collect()
         })
         .unwrap_or_default();
-    Some(StoreAppDetails { name, dlc })
+    Some(StoreAppDetails {
+        name,
+        header_image,
+        dlc,
+    })
 }
 
 /// Base app name (falling back to `App <id>`) and DLC ids.
