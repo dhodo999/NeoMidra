@@ -165,6 +165,11 @@ fn flat_file_repair_moves_backslash_files_once_per_day() {
     );
 
     let stamp = tmp.path().join("data/repair_stamp");
+    #[cfg(unix)]
+    {
+        write_file(&game.join("Data\\Levels\\extra.bin"), b"extra");
+        write_file(&game.join("Data\\Levels\\dup.bin"), b"flat-dup");
+    }
     // Windows hosts skip everything and leave the stamp alone.
     let win = repair_flat_files(&steam, &stamp, 1000, true, &log);
     assert_eq!(win, RepairSummary::default());
