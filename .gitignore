@@ -119,3 +119,6 @@ store_metadata/
 
 # Rust build output
 target/
+
+# Tauri generated schemas
+apps/desktop/gen/
