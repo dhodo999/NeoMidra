@@ -18,6 +18,7 @@ const pageTitle = document.getElementById("page-title");
 const pageSubtitle = document.getElementById("page-subtitle");
 const sidebarSteamDot = document.getElementById("sidebar-steam-dot");
 const sidebarSteamStatus = document.getElementById("sidebar-steam-status");
+const sidebarRestartSteam = document.getElementById("sidebar-restart-steam");
 const tabHome = document.getElementById("tab-home");
 const tabLogs = document.getElementById("tab-logs");
 const tabLibrary = document.getElementById("tab-library");
@@ -3660,6 +3661,22 @@ async function loadToolsUtilityStatus() {
   }
 }
 
+async function handleSidebarRestartSteam() {
+  if (!invoke || sidebarRestartSteam.disabled) return;
+  sidebarRestartSteam.disabled = true;
+  try {
+    const result = await invoke("restart_steam");
+    const message = result?.message || "Steam restarted";
+    showToast(message);
+    recordGlobalLog(`[steam] ${message}`, "shell");
+  } catch (err) {
+    showToast(`Restart Steam failed: ${err}`);
+    recordGlobalLog(`[error] Restart Steam failed: ${err}`, "shell");
+  } finally {
+    sidebarRestartSteam.disabled = false;
+  }
+}
+
 async function runUtilityAction(label, command, args = {}) {
   if (!invoke || utilityBusy) return null;
   utilityBusy = true;
@@ -4132,6 +4149,7 @@ async function init() {
   toolsLetupdatesDisable.addEventListener("click", () => handleToolsLetUpdates(false));
   toolsVdfExtract.addEventListener("click", handleToolsVdfExtract);
   toolsRestartSteam.addEventListener("click", () => runUtilityAction("Restart Steam", "restart_steam"));
+  sidebarRestartSteam.addEventListener("click", handleSidebarRestartSteam);
   toolsContextInstall.addEventListener("click", () => runUtilityAction("Install context menu", "context_menu_install"));
   toolsContextUninstall.addEventListener("click", () => runUtilityAction("Uninstall context menu", "context_menu_uninstall"));
   toolsProviderUpdate.addEventListener("click", () => runUtilityAction("Update provider cache", "provider_update"));

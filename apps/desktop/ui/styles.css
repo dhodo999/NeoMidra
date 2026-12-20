@@ -520,6 +520,9 @@ code {
 .nav-divider { height: 1px; background: var(--outline); margin: 8px 4px; }
 
 .sidebar-footer { padding: 12px; border-top: 1px solid var(--outline); display: flex; flex-direction: column; gap: 8px; }
+.sidebar-action { width: 100%; justify-content: flex-start; gap: 10px; padding: 8px 10px; border: 1px solid var(--outline); background: var(--surface); color: var(--text); border-radius: 8px; font-size: 12px; font-weight: 600; }
+.sidebar-action:hover { background: var(--surface-high); border-color: var(--outline-strong); color: var(--text); }
+.sidebar-action:disabled { opacity: 0.6; }
 .connection-line { display: flex; align-items: center; gap: 8px; padding: 4px 8px; color: var(--text-muted); font-size: 12px; }
 .status-dot { width: 8px; height: 8px; border-radius: 999px; background: var(--outline-strong); flex-shrink: 0; }
 .status-dot.ok { background: var(--success); box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 20%, transparent); }

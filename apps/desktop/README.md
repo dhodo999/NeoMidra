@@ -15,6 +15,7 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
   Deactivate), quick-action cards and a live log preview.
 - Logs collects events from every workspace with ALL/INFO/DEBU/WARN/ERRO filters, copy and
   clear actions.
+- The sidebar footer has a Restart Steam button above the Steam connection status line.
 - Settings is grouped into Theme, Preferences, Paths & Keys, Downloads & Backup and
   Updates & About tabs; Theme offers 12 palettes plus custom background image and accent
   color persisted in `settings.bin`.
