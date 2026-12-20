@@ -87,6 +87,10 @@ fn fixture(root: &Path) {
     )
     .unwrap();
     write(
+        &root.join("data/store_metadata/games_appid.json"),
+        r#"{"42":"Managed Name","3576350":"Sex, Secrets & Used Tech"}"#,
+    );
+    write(
         &steam.join("steamapps").join("appmanifest_999.acf"),
         "\"AppState\"\n{\n\t\"appid\"\t\t\"999\"\n\t\"name\"\t\t\"Gone\"\n\t\"installdir\"\t\t\"Gone\"\n}\n",
     );
@@ -97,6 +101,10 @@ fn fixture(root: &Path) {
     write(
         &steam.join("config").join("stplug-in").join("42.lua"),
         "addappid(42)\n",
+    );
+    write(
+        &steam.join("config").join("stplug-in").join("3576350.lua"),
+        "-- MAIN APPLICATION\naddappid(3576350) -- Sex, Secrets & Used Tech\n",
     );
 }
 
@@ -127,7 +135,7 @@ fn scan_library_lists_installed_and_managed_games() {
     fixture(tmp.path());
     let service = LibraryService::new(tmp.path().join("steam"), tmp.path().join("data"));
     let games = service.scan();
-    assert_eq!(games.len(), 2, "games: {games:?}");
+    assert_eq!(games.len(), 3, "games: {games:?}");
 
     let installed = games.iter().find(|game| game.app_id == 730).unwrap();
     assert_eq!(installed.name, "Game A");
@@ -138,9 +146,13 @@ fn scan_library_lists_installed_and_managed_games() {
 
     let managed = games.iter().find(|game| game.app_id == 42).unwrap();
     assert!(!managed.installed);
-    assert_eq!(managed.name, "App 42");
+    assert_eq!(managed.name, "Managed Name");
     assert_eq!(managed.path, "");
     assert!(managed.steamidra_managed);
+
+    let lua_named = games.iter().find(|game| game.app_id == 3576350).unwrap();
+    assert_eq!(lua_named.name, "Sex, Secrets & Used Tech");
+    assert!(!lua_named.installed);
 
     assert!(
         !games.iter().any(|game| game.app_id == 228980),
@@ -203,4 +215,53 @@ fn remove_game_full_cleans_metadata_and_folder() {
     assert!(!steam.join("steamapps").join("appmanifest_730.acf").exists());
     assert!(!game_dir.exists());
     assert!(service.scan().iter().all(|game| game.app_id != 730));
+}
+
+struct HashedHttp;
+
+impl HttpClient for HashedHttp {
+    fn send(&self, request: &HttpRequest) -> Result<HttpResponse, HttpError> {
+        if request.url.contains("/730/header.jpg") {
+            return Ok(HttpResponse {
+                status: 404,
+                body: Vec::new(),
+                headers: Vec::new(),
+            });
+        }
+        if request
+            .url
+            .contains("store.steampowered.com/api/appdetails?appids=3576350")
+        {
+            return Ok(HttpResponse {
+                status: 200,
+                body: br#"{"3576350":{"success":true,"data":{"name":"Hashed Game","header_image":"https://shared.example/store_item_assets/steam/apps/3576350/hash/header.jpg?t=1"}}}"#.to_vec(),
+                headers: Vec::new(),
+            });
+        }
+        if request.url.starts_with(
+            "https://shared.example/store_item_assets/steam/apps/3576350/hash/header.jpg",
+        ) {
+            return Ok(HttpResponse {
+                status: 200,
+                body: b"hashed-cover".to_vec(),
+                headers: Vec::new(),
+            });
+        }
+        Err(HttpError::Request(format!(
+            "unexpected url: {}",
+            request.url
+        )))
+    }
+}
+
+#[test]
+fn cover_data_url_falls_back_to_resolved_header_asset() {
+    let tmp = TempDir::new("cover-hashed");
+    let service = LibraryService::new(tmp.path().join("steam"), tmp.path().join("data"));
+    let cached = service
+        .cover_data_url("3576350", Some(&HashedHttp), true, 10.0)
+        .unwrap();
+    assert_eq!(cached, "data:image/jpeg;base64,aGFzaGVkLWNvdmVy");
+    let cache_dir = sff_core::image_cache::cache_dir_for_base(tmp.path().join("data").as_path());
+    assert!(cache_dir.join("3576350.jpg").exists());
 }

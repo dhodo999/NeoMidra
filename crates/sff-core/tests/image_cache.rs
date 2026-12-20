@@ -122,3 +122,17 @@ fn lru_eviction_and_batch_and_clear() {
     assert!(!cache2.has("5"));
     assert!(!cache2.has("6"));
 }
+
+#[test]
+fn downloads_from_a_resolved_hashed_asset_url() {
+    let dir = TempDir::new("image_cache_resolved");
+    let cache_dir = dir.path().join("cache");
+    let url = "https://shared.example/store_item_assets/steam/apps/3576350/hash/header.jpg?t=1";
+    let http = FakeHttp::new().route(url, 200, b"hashed-jpeg");
+    let mut cache = ImageCache::new(&cache_dir, 10);
+    let path = cache.download_url(&http, "3576350", url, 5.0).unwrap();
+    assert_eq!(path, cache_dir.join("3576350.jpg"));
+    assert_eq!(fs::read(&path).unwrap(), b"hashed-jpeg");
+    assert_eq!(cache.download_url(&http, "3576350", url, 6.0), Some(path));
+    assert_eq!(http.request_count(), 1);
+}

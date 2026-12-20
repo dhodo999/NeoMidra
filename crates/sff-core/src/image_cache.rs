@@ -151,9 +151,37 @@ impl ImageCache {
             return Some(path);
         }
         let url = STEAM_CDN_URL.replace("{appid}", &normalize_id(app_id));
-        let request = HttpRequest::get(url).timeout_ms(15_000);
+        self.fetch_url(client, app_id, &url, now)
+    }
+
+    /// Downloads and caches an image from an explicit URL (used for resolved
+    /// hashed Steam asset paths).
+    pub fn download_url(
+        &mut self,
+        client: &dyn HttpClient,
+        app_id: &str,
+        url: &str,
+        now: f64,
+    ) -> Option<PathBuf> {
+        let path = self.cache_path(app_id);
+        if path.exists() {
+            self.touch(app_id, now);
+            return Some(path);
+        }
+        self.fetch_url(client, app_id, url, now)
+    }
+
+    fn fetch_url(
+        &mut self,
+        client: &dyn HttpClient,
+        app_id: &str,
+        url: &str,
+        now: f64,
+    ) -> Option<PathBuf> {
+        let path = self.cache_path(app_id);
+        let request = HttpRequest::get(url.to_string()).timeout_ms(15_000);
         let response = client.send(&request).ok()?;
-        if !(200..300).contains(&response.status) {
+        if !(200..300).contains(&response.status) || response.body.is_empty() {
             return None;
         }
         if let Some(parent) = path.parent() {

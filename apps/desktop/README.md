@@ -23,7 +23,10 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
 ### Library
 
 - Scans Steam libraries for installed games and managed Lua entries.
-- Shows cached/downloaded Steam header covers as data URLs.
+- Shows cached/downloaded Steam header covers as data URLs, falling back to the
+  resolved Steam Store `header_image` asset URL for hashed/new CDN paths.
+- Resolves managed entries without an ACF from cached store metadata or Lua comments
+  instead of showing only `App <id>`.
 - Shows the Steam drive's free/total disk space in the header.
 - Opens the game folder and removes SteaMidra metadata or deletes a game.
 

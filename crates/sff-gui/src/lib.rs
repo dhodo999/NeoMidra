@@ -74,6 +74,7 @@ use sff_core::http::HttpClient;
 use sff_core::image_cache::{ImageCache, MAX_CACHE_SIZE, cache_dir_for_base};
 use sff_core::library::steam_libs;
 use sff_core::remove_game::{RemoveGameScope, remove_game};
+use sff_core::store_metadata::StoreMetadata;
 
 /// One game row returned to the desktop UI.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -148,6 +149,8 @@ impl LibraryService {
     /// Scans installed games and managed-but-not-installed entries.
     pub fn scan(&self) -> Vec<LibraryGame> {
         let managed_sources = self.collect_managed_sources();
+        let mut metadata = StoreMetadata::new();
+        metadata.load_cached(&self.data_dir.join("store_metadata"), None);
         let mut games: Vec<LibraryGame> = Vec::new();
         let mut seen: BTreeSet<u64> = BTreeSet::new();
 
@@ -186,13 +189,20 @@ impl LibraryService {
                     continue;
                 }
                 let managed = managed_sources.get(&app_id.to_string());
+                let resolved_name = if game_name.is_empty() {
+                    let from_metadata = metadata.app_name(&app_id.to_string());
+                    if from_metadata.is_empty() {
+                        lua_comment_name(&self.steam_path, &self.data_dir, app_id)
+                            .unwrap_or_else(|| format!("App {app_id}"))
+                    } else {
+                        from_metadata
+                    }
+                } else {
+                    game_name
+                };
                 games.push(LibraryGame {
                     app_id,
-                    name: if game_name.is_empty() {
-                        format!("App {app_id}")
-                    } else {
-                        game_name
-                    },
+                    name: resolved_name,
                     installed: true,
                     path: if install_dir.is_empty() {
                         String::new()
@@ -214,9 +224,16 @@ impl LibraryService {
             if seen.contains(&id) || is_steam_tool_entry(id, "") {
                 continue;
             }
+            let from_metadata = metadata.app_name(app_id);
+            let name = if from_metadata.is_empty() {
+                lua_comment_name(&self.steam_path, &self.data_dir, id)
+                    .unwrap_or_else(|| format!("App {id}"))
+            } else {
+                from_metadata
+            };
             games.push(LibraryGame {
                 app_id: id,
-                name: format!("App {id}"),
+                name,
                 installed: false,
                 path: String::new(),
                 steamidra_managed: true,
@@ -241,7 +258,20 @@ impl LibraryService {
         let mut cache = ImageCache::new(&cache_dir, MAX_CACHE_SIZE);
         let path = match cache.get_path(app_id, now) {
             Some(path) => path,
-            None if allow_download => cache.download(http?, app_id, false, now)?,
+            None if allow_download => {
+                let client = http?;
+                match cache.download(client, app_id, false, now) {
+                    Some(path) => path,
+                    None => {
+                        let numeric = app_id.trim().parse::<i64>().ok()?;
+                        let details = sff_core::steam_store::get_app_details(client, numeric)?;
+                        if details.header_image.is_empty() {
+                            return None;
+                        }
+                        cache.download_url(client, app_id, &details.header_image, now)?
+                    }
+                }
+            }
             None => return None,
         };
         encode_jpeg(&path)
@@ -399,6 +429,37 @@ fn encode_jpeg(path: &Path) -> Option<String> {
     let bytes = fs::read(path).ok()?;
     let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
     Some(format!("data:image/jpeg;base64,{encoded}"))
+}
+
+fn lua_comment_name(steam_path: &Path, data_dir: &Path, app_id: u64) -> Option<String> {
+    let candidates = [
+        steam_path
+            .join("config")
+            .join("stplug-in")
+            .join(format!("{app_id}.lua")),
+        data_dir.join("saved_lua").join(format!("{app_id}.lua")),
+    ];
+    for path in candidates {
+        let Ok(text) = fs::read_to_string(&path) else {
+            continue;
+        };
+        for line in text.lines() {
+            let Some((_, comment)) = line.split_once("--") else {
+                continue;
+            };
+            let comment = comment.trim();
+            if comment.is_empty()
+                || comment.eq_ignore_ascii_case("MAIN APPLICATION")
+                || comment.to_ascii_lowercase().contains("depot")
+            {
+                continue;
+            }
+            if line.contains(&format!("addappid({app_id}")) {
+                return Some(comment.to_string());
+            }
+        }
+    }
+    None
 }
 
 fn is_steam_tool_entry(app_id: u64, name: &str) -> bool {
