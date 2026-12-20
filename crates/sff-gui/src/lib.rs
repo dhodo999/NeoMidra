@@ -25,6 +25,7 @@ mod older_version;
 mod queue;
 mod settings;
 mod store;
+mod tools;
 
 pub use add_game::{AddGameRequest, AddGameResult, AddGameService, AddGameSource, DownloadResult};
 pub use cloud_saves::{
@@ -41,6 +42,7 @@ pub use older_version::{
 pub use queue::{QueueItemView, QueueRunResult, QueueService, QueueView};
 pub use settings::{SettingField, SettingsService};
 pub use store::{StoreGame, StorePage, StoreRequest, StoreService, StoreStatus};
+pub use tools::{DlcStatus, DlcUnlockerRequest, LinuxStatus, LinuxStatusOptions, ToolsService};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;

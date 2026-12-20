@@ -302,6 +302,7 @@
         <button id="tab-fix" class="tab">Fix Game</button>
         <button id="tab-downloads" class="tab">Downloads</button>
         <button id="tab-cloud" class="tab">Cloud Saves</button>
+        <button id="tab-tools" class="tab">Tools</button>
         <button id="tab-settings" class="tab">Settings</button>
       </div>
       <input id="search" type="search" placeholder="Search games..." autocomplete="off">
@@ -644,6 +645,62 @@
         <h3 class="cloud-section-title">Backups</h3>
         <div id="cloud-backups-list" class="queue-list"></div>
         <pre id="cloud-log" class="log-box">Ready.</pre>
+      </div>
+    </section>
+    <section id="view-tools" hidden>
+      <div class="settings-head">
+        <div>
+          <h2>Tools &amp; Linux Setup</h2>
+          <p class="muted">Manage DLC unlockers for a game folder and SLSsteam/Linux maintenance actions.</p>
+        </div>
+      </div>
+      <div class="cloud-panel">
+        <h3 class="cloud-section-title">DLC Unlockers</h3>
+        <div class="cloud-toolbar">
+          <label>Library game
+            <select id="tools-game-select">
+              <option value="">Manual entry</option>
+            </select>
+          </label>
+          <label>App ID
+            <input id="tools-app-id" type="text" placeholder="e.g. 730" autocomplete="off">
+          </label>
+          <label>Game folder
+            <input id="tools-game-dir" type="text" placeholder="C:\...\steamapps\common\Game" autocomplete="off" size="40">
+          </label>
+        </div>
+        <div class="cloud-toolbar">
+          <label>DLC IDs
+            <input id="tools-dlc-ids" type="text" placeholder="Comma or space separated" autocomplete="off" size="32">
+          </label>
+          <label>Unlocker
+            <select id="tools-unlocker">
+              <option value="creamapi">CreamAPI (Steam)</option>
+              <option value="smokeapi">SmokeAPI (Steam)</option>
+              <option value="uplay_r2">Uplay R2 Unlocker</option>
+              <option value="uplay_r1">Uplay R1 Unlocker</option>
+            </select>
+          </label>
+          <button id="tools-dlc-check" type="button">Check status</button>
+          <button id="tools-dlc-install" type="button" class="primary">Install unlocker</button>
+          <button id="tools-dlc-uninstall" type="button">Uninstall unlocker</button>
+        </div>
+        <div id="tools-dlc-status" class="dlc-box">No status checked yet.</div>
+
+        <h3 class="cloud-section-title">Linux Setup &amp; Tools</h3>
+        <div class="cloud-toolbar">
+          <span id="tools-linux-status" class="queue-summary">Loading...</span>
+        </div>
+        <div class="actions">
+          <button id="tools-linux-setup" type="button" class="primary">Run Linux setup</button>
+          <button id="tools-linux-fix-hash" type="button">Fix SLSsteam hash</button>
+          <button id="tools-linux-block-updates" type="button">Block Steam updates</button>
+          <button id="tools-linux-unblock-updates" type="button">Unblock Steam updates</button>
+          <button id="tools-linux-permissions" type="button">Fix permissions</button>
+          <button id="tools-linux-flat-repair" type="button">Repair flat files</button>
+          <button id="tools-clear-log" type="button">Clear log</button>
+        </div>
+        <pre id="tools-log" class="log-box">Ready.</pre>
       </div>
     </section>
     <section id="view-settings" hidden>

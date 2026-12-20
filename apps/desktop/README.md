@@ -65,6 +65,14 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
   are browsed per location/game with restore safety copies.
 - Custom save path editor per app id and `cloud-log` event streaming.
 
+### Tools & Linux Setup
+
+- DLC unlockers: picks a library game or manual app/folder, checks platform and
+  installed CreamAPI/SmokeAPI/Uplay R1/R2 state, installs (resolving/downloading
+  release DLLs) and uninstalls with active-unlocker settings persistence.
+- Linux tools: SLSsteam status, headcrab setup, SLSsteam hash repair, Steam update
+  block/unblock, executable permission fix and flat-file repair; streams `tools-log`.
+
 ### Settings
 
 - Lists `settings.bin` preferences through `sff-gui::SettingsService`.

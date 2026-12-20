@@ -36,12 +36,12 @@ use sff_core::steam_client::CmClient;
 use sff_core::steam_cm::SteamCmClient;
 use sff_gui::{
     AddGameRequest, AddGameResult, AddGameService, CloudBackupResult, CloudSavesService,
-    CloudStatus, CrackFixRequest, CrackFixResult, DlcRow, DriveStatus, DrmReport, FixGameRequest,
-    FixGameResult, FixService, LibraryGame, LibraryService, MultiplayerFixRequest,
-    OlderVersionRequest, OlderVersionResult, OlderVersionService, QueueItemView, QueueRunResult,
-    QueueService, QueueView, RemoveMode, RemoveResult, RestoreResult, SettingField,
-    SettingsService, SteamAccount, StorePage, StoreRequest, StoreService, StoreStatus,
-    open_in_browser,
+    CloudStatus, CrackFixRequest, CrackFixResult, DlcRow, DlcStatus, DlcUnlockerRequest,
+    DriveStatus, DrmReport, FixGameRequest, FixGameResult, FixService, LibraryGame, LibraryService,
+    LinuxStatus, MultiplayerFixRequest, OlderVersionRequest, OlderVersionResult,
+    OlderVersionService, QueueItemView, QueueRunResult, QueueService, QueueView, RemoveMode,
+    RemoveResult, RestoreResult, SettingField, SettingsService, SteamAccount, StorePage,
+    StoreRequest, StoreService, StoreStatus, ToolsService, open_in_browser,
 };
 use tauri::{AppHandle, Emitter, State};
 
@@ -172,6 +172,15 @@ fn detect_app_root() -> PathBuf {
 fn fix_service_snapshot(state: &State<'_, AppState>) -> Result<FixService, String> {
     let service = service_snapshot(state)?;
     Ok(FixService::new(
+        service.steam_path,
+        state.data_dir.clone(),
+        state.root.clone(),
+    ))
+}
+
+fn tools_service_snapshot(state: &State<'_, AppState>) -> Result<ToolsService, String> {
+    let service = service_snapshot(state)?;
+    Ok(ToolsService::new(
         service.steam_path,
         state.data_dir.clone(),
         state.root.clone(),
@@ -619,6 +628,135 @@ async fn queue_run(
 }
 
 #[tauri::command]
+fn tools_dlc_status(
+    state: State<'_, AppState>,
+    app_id: String,
+    game_dir: String,
+) -> Result<DlcStatus, String> {
+    Ok(tools_service_snapshot(&state)?.dlc_status(&app_id, Path::new(game_dir.trim())))
+}
+
+#[tauri::command]
+async fn tools_dlc_install(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    request: DlcUnlockerRequest,
+) -> Result<DlcStatus, String> {
+    let tools = tools_service_snapshot(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let log_app = app.clone();
+        let log = move |line: &str| {
+            let _ = log_app.emit("tools-log", line.to_string());
+        };
+        let http = ReqwestClient::new()
+            .map_err(|err| format!("could not initialize HTTP client: {err}"))?;
+        tools.install_dlc_unlocker(&request, &http, &log)
+    })
+    .await
+    .map_err(|err| format!("DLC unlocker install failed: {err}"))?
+}
+
+#[tauri::command]
+async fn tools_dlc_uninstall(
+    state: State<'_, AppState>,
+    request: DlcUnlockerRequest,
+) -> Result<DlcStatus, String> {
+    let tools = tools_service_snapshot(&state)?;
+    tauri::async_runtime::spawn_blocking(move || tools.uninstall_dlc_unlocker(&request))
+        .await
+        .map_err(|err| format!("DLC unlocker uninstall failed: {err}"))?
+}
+
+#[tauri::command]
+fn tools_linux_status(state: State<'_, AppState>) -> Result<LinuxStatus, String> {
+    Ok(tools_service_snapshot(&state)?.linux_status())
+}
+
+#[tauri::command]
+async fn tools_linux_setup(state: State<'_, AppState>, app: AppHandle) -> Result<(), String> {
+    let tools = tools_service_snapshot(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let log_app = app.clone();
+        let log = move |line: &str| {
+            let _ = log_app.emit("tools-log", line.to_string());
+        };
+        tools.linux_setup(&log)
+    })
+    .await
+    .map_err(|err| format!("Linux setup failed: {err}"))?
+}
+
+#[tauri::command]
+async fn tools_linux_fix_hash(state: State<'_, AppState>, app: AppHandle) -> Result<(), String> {
+    let tools = tools_service_snapshot(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let log_app = app.clone();
+        let log = move |line: &str| {
+            let _ = log_app.emit("tools-log", line.to_string());
+        };
+        tools.linux_fix_slssteam_hash(&log)
+    })
+    .await
+    .map_err(|err| format!("SLSsteam hash fix failed: {err}"))?
+}
+
+#[tauri::command]
+fn tools_linux_set_updates(state: State<'_, AppState>, blocked: bool) -> Result<String, String> {
+    tools_service_snapshot(&state)?.linux_set_updates_blocked(blocked)
+}
+
+#[tauri::command]
+async fn tools_linux_fix_permissions(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    game_dir: String,
+) -> Result<usize, String> {
+    let tools = tools_service_snapshot(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let log_app = app.clone();
+        let log = move |line: &str| {
+            let _ = log_app.emit("tools-log", line.to_string());
+        };
+        let game_dir = PathBuf::from(game_dir.trim());
+        if game_dir.as_os_str().is_empty() || !game_dir.is_dir() {
+            return Err(format!("Game directory not found: {}", game_dir.display()));
+        }
+        let changed = tools.linux_fix_permissions(&game_dir, &log);
+        log(&format!("Set executable permissions on {changed} file(s)"));
+        Ok(changed)
+    })
+    .await
+    .map_err(|err| format!("Permission fix failed: {err}"))?
+}
+
+#[tauri::command]
+async fn tools_linux_repair_flat_files(
+    state: State<'_, AppState>,
+    app: AppHandle,
+) -> Result<serde_json::Value, String> {
+    let tools = tools_service_snapshot(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let log_app = app.clone();
+        let log = move |line: &str| {
+            let _ = log_app.emit("tools-log", line.to_string());
+        };
+        let summary = tools.linux_repair_flat_files(&log);
+        log(&format!(
+            "Flat-file repair: {} repaired, {} skipped, {} failed across {} game(s)",
+            summary.repaired, summary.skipped, summary.failed, summary.scanned_games
+        ));
+        Ok(serde_json::json!({
+            "scanned_games": summary.scanned_games,
+            "repaired": summary.repaired,
+            "skipped": summary.skipped,
+            "failed": summary.failed,
+        }))
+    })
+    .await
+    .map_err(|err| format!("Flat-file repair failed: {err}"))?
+}
+
+#[tauri::command]
 fn cloud_status(state: State<'_, AppState>) -> Result<CloudStatus, String> {
     Ok(cloud_service_snapshot(&state)?.status())
 }
@@ -968,6 +1106,15 @@ fn main() {
             queue_clear_finished,
             queue_requeue_interrupted,
             queue_run,
+            tools_dlc_status,
+            tools_dlc_install,
+            tools_dlc_uninstall,
+            tools_linux_status,
+            tools_linux_setup,
+            tools_linux_fix_hash,
+            tools_linux_set_updates,
+            tools_linux_fix_permissions,
+            tools_linux_repair_flat_files,
             cloud_status,
             cloud_accounts,
             cloud_scan_locations,

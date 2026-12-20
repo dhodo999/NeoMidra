@@ -19,6 +19,7 @@ const tabOlder = document.getElementById("tab-older");
 const tabFix = document.getElementById("tab-fix");
 const tabDownloads = document.getElementById("tab-downloads");
 const tabCloud = document.getElementById("tab-cloud");
+const tabTools = document.getElementById("tab-tools");
 const tabSettings = document.getElementById("tab-settings");
 const viewLibrary = document.getElementById("view-library");
 const viewStore = document.getElementById("view-store");
@@ -27,6 +28,7 @@ const viewOlder = document.getElementById("view-older");
 const viewFix = document.getElementById("view-fix");
 const viewQueue = document.getElementById("view-queue");
 const viewCloud = document.getElementById("view-cloud");
+const viewTools = document.getElementById("view-tools");
 const viewSettings = document.getElementById("view-settings");
 const settingsList = document.getElementById("settings-list");
 const addForm = document.getElementById("add-form");
@@ -152,6 +154,24 @@ const cloudCustomClear = document.getElementById("cloud-custom-clear");
 const cloudLocationsList = document.getElementById("cloud-locations-list");
 const cloudBackupsList = document.getElementById("cloud-backups-list");
 const cloudLog = document.getElementById("cloud-log");
+const toolsGameSelect = document.getElementById("tools-game-select");
+const toolsAppId = document.getElementById("tools-app-id");
+const toolsGameDir = document.getElementById("tools-game-dir");
+const toolsDlcIds = document.getElementById("tools-dlc-ids");
+const toolsUnlocker = document.getElementById("tools-unlocker");
+const toolsDlcCheck = document.getElementById("tools-dlc-check");
+const toolsDlcInstall = document.getElementById("tools-dlc-install");
+const toolsDlcUninstall = document.getElementById("tools-dlc-uninstall");
+const toolsDlcStatusEl = document.getElementById("tools-dlc-status");
+const toolsLinuxStatusEl = document.getElementById("tools-linux-status");
+const toolsLinuxSetup = document.getElementById("tools-linux-setup");
+const toolsLinuxFixHash = document.getElementById("tools-linux-fix-hash");
+const toolsLinuxBlockUpdates = document.getElementById("tools-linux-block-updates");
+const toolsLinuxUnblockUpdates = document.getElementById("tools-linux-unblock-updates");
+const toolsLinuxPermissions = document.getElementById("tools-linux-permissions");
+const toolsLinuxFlatRepair = document.getElementById("tools-linux-flat-repair");
+const toolsClearLog = document.getElementById("tools-clear-log");
+const toolsLog = document.getElementById("tools-log");
 
 let games = [];
 let settingsFields = [];
@@ -166,6 +186,7 @@ let cloudDriveConnected = false;
 let cloudInitialized = false;
 let cloudEntries = [];
 let cloudBackupGames = [];
+let toolsBusy = false;
 let storeState = {
   page: 0,
   perPage: 20,
@@ -202,6 +223,7 @@ function switchView(view) {
   viewFix.hidden = view !== "fix";
   viewQueue.hidden = view !== "queue";
   viewCloud.hidden = view !== "cloud";
+  viewTools.hidden = view !== "tools";
   viewSettings.hidden = view !== "settings";
   tabLibrary.classList.toggle("active", view === "library");
   tabStore.classList.toggle("active", view === "store");
@@ -210,6 +232,7 @@ function switchView(view) {
   tabFix.classList.toggle("active", view === "fix");
   tabDownloads.classList.toggle("active", view === "queue");
   tabCloud.classList.toggle("active", view === "cloud");
+  tabTools.classList.toggle("active", view === "tools");
   tabSettings.classList.toggle("active", view === "settings");
   searchEl.style.display = view === "library" ? "" : "none";
   refreshBtn.style.display = view === "library" ? "" : "none";
@@ -217,6 +240,7 @@ function switchView(view) {
   if (view === "store") initStoreView();
   if (view === "older") populateOlderGames();
   if (view === "cloud") initCloudView();
+  if (view === "tools") initToolsView();
   if (view === "fix") populateFixGames();
   if (view === "queue") loadQueue();
 }
@@ -1799,6 +1823,238 @@ async function initCloudEvents() {
   });
 }
 
+function appendToolsLog(line) {
+  const text = String(line ?? "");
+  const prefix = toolsLog.textContent && !toolsLog.textContent.endsWith("\n") ? "\n" : "";
+  toolsLog.textContent += prefix + text + "\n";
+  toolsLog.scrollTop = toolsLog.scrollHeight;
+}
+
+function populateToolsGames() {
+  const previous = toolsGameSelect.value;
+  toolsGameSelect.replaceChildren();
+  const manual = document.createElement("option");
+  manual.value = "";
+  manual.textContent = "Manual entry";
+  toolsGameSelect.appendChild(manual);
+  for (const game of games) {
+    const option = document.createElement("option");
+    option.value = String(game.app_id);
+    option.textContent = `${game.name || `App ${game.app_id}`} (${game.app_id})`;
+    option.dataset.name = game.name || "";
+    option.dataset.path = game.path || "";
+    toolsGameSelect.appendChild(option);
+  }
+  if (previous && [...toolsGameSelect.options].some((option) => option.value === previous)) {
+    toolsGameSelect.value = previous;
+  }
+}
+
+function toolsDlcRequest() {
+  return {
+    app_id: toolsAppId.value.trim(),
+    game_dir: toolsGameDir.value.trim(),
+    dlc_ids: toolsDlcIds.value.trim(),
+    unlocker: toolsUnlocker.value,
+  };
+}
+
+function renderToolsDlcStatus(status) {
+  const data = status || {};
+  toolsDlcStatusEl.replaceChildren();
+  const addRow = (label, value, installed) => {
+    const row = document.createElement("div");
+    row.className = "dlc-row";
+    const name = document.createElement("span");
+    name.className = "dlc-name";
+    name.textContent = label;
+    row.appendChild(name);
+    const kind = document.createElement("span");
+    kind.className = installed ? "dlc-local" : "dlc-kind";
+    kind.textContent = value;
+    row.appendChild(kind);
+    toolsDlcStatusEl.appendChild(row);
+  };
+  addRow("Detected platform", data.platform || "unknown");
+  const compatible = Array.isArray(data.compatible) ? data.compatible.join(", ") : "";
+  addRow("Compatible unlockers", compatible || "none");
+  addRow(
+    "CreamAPI",
+    data.creamapi_installed ? "installed" : "not installed",
+    Boolean(data.creamapi_installed)
+  );
+  addRow(
+    "SmokeAPI",
+    data.smokeapi_installed ? "installed" : "not installed",
+    Boolean(data.smokeapi_installed)
+  );
+  addRow(
+    "Uplay R1",
+    data.uplay_r1_installed ? "installed" : "not installed",
+    Boolean(data.uplay_r1_installed)
+  );
+  addRow(
+    "Uplay R2",
+    data.uplay_r2_installed ? "installed" : "not installed",
+    Boolean(data.uplay_r2_installed)
+  );
+  addRow("Active unlocker", data.active_unlocker || "none");
+}
+
+async function refreshToolsDlcStatus() {
+  if (!invoke) return;
+  const appId = toolsAppId.value.trim();
+  const gameDir = toolsGameDir.value.trim();
+  if (!appId || !gameDir) {
+    toolsDlcStatusEl.textContent = "Select a game or enter App ID and game folder first.";
+    return;
+  }
+  try {
+    const status = await invoke("tools_dlc_status", { appId, gameDir });
+    renderToolsDlcStatus(status);
+  } catch (err) {
+    toolsDlcStatusEl.textContent = `Status failed: ${err}`;
+  }
+}
+
+async function handleToolsDlcInstall() {
+  if (!invoke || toolsBusy) return;
+  const request = toolsDlcRequest();
+  toolsBusy = true;
+  toolsDlcInstall.disabled = true;
+  appendToolsLog(`[desktop] Installing ${request.unlocker} for app ${request.app_id || "?"}...`);
+  try {
+    const status = await invoke("tools_dlc_install", { request });
+    renderToolsDlcStatus(status);
+    appendToolsLog(`[desktop] Installed ${request.unlocker} for app ${request.app_id}`);
+    showToast(`${request.unlocker} installed`);
+  } catch (err) {
+    appendToolsLog(`[error] ${err}`);
+    showToast(`Install failed: ${err}`);
+  } finally {
+    toolsBusy = false;
+    toolsDlcInstall.disabled = false;
+  }
+}
+
+async function handleToolsDlcUninstall() {
+  if (!invoke || toolsBusy) return;
+  const request = toolsDlcRequest();
+  toolsBusy = true;
+  toolsDlcUninstall.disabled = true;
+  appendToolsLog(`[desktop] Uninstalling ${request.unlocker} for app ${request.app_id || "?"}...`);
+  try {
+    const status = await invoke("tools_dlc_uninstall", { request });
+    renderToolsDlcStatus(status);
+    appendToolsLog(`[desktop] Uninstalled ${request.unlocker} for app ${request.app_id}`);
+    showToast(`${request.unlocker} uninstalled`);
+  } catch (err) {
+    appendToolsLog(`[error] ${err}`);
+    showToast(`Uninstall failed: ${err}`);
+  } finally {
+    toolsBusy = false;
+    toolsDlcUninstall.disabled = false;
+  }
+}
+
+function renderToolsLinuxStatus(status) {
+  const data = status || {};
+  const sls = data.slssteam_installed
+    ? `installed${data.slssteam_version ? ` (${data.slssteam_version})` : ""}`
+    : "not installed";
+  toolsLinuxStatusEl.textContent = `Linux: ${data.is_linux ? "yes" : "no"} · Steam: ${data.steam_type || "unknown"} · SLSsteam: ${sls} · Steam running: ${data.steam_running ? "yes" : "no"} · Updates: ${data.updates_state || "unknown"}`;
+  toolsLinuxSetup.disabled = toolsBusy || !data.is_linux;
+  toolsLinuxFixHash.disabled = toolsBusy || !data.is_linux;
+  toolsLinuxBlockUpdates.disabled = toolsBusy;
+  toolsLinuxUnblockUpdates.disabled = toolsBusy;
+  toolsLinuxPermissions.disabled = toolsBusy;
+  toolsLinuxFlatRepair.disabled = toolsBusy;
+}
+
+async function loadToolsLinuxStatus() {
+  if (!invoke) return;
+  try {
+    const status = await invoke("tools_linux_status");
+    renderToolsLinuxStatus(status);
+  } catch (err) {
+    toolsLinuxStatusEl.textContent = `Status failed: ${err}`;
+  }
+}
+
+async function runToolsAction(label, command, args = {}) {
+  if (!invoke || toolsBusy) return;
+  toolsBusy = true;
+  appendToolsLog(`[desktop] ${label}...`);
+  try {
+    const result = await invoke(command, args);
+    if (result !== null && result !== undefined) {
+      appendToolsLog(`[desktop] ${label} finished${typeof result === "string" ? `: ${result}` : ""}`);
+    } else {
+      appendToolsLog(`[desktop] ${label} finished`);
+    }
+    showToast(`${label} finished`);
+  } catch (err) {
+    appendToolsLog(`[error] ${err}`);
+    showToast(`${label} failed: ${err}`);
+  } finally {
+    toolsBusy = false;
+    await loadToolsLinuxStatus();
+  }
+}
+
+async function handleToolsLinuxPermissions() {
+  const gameDir = toolsGameDir.value.trim();
+  if (!gameDir) {
+    showToast("Enter a game folder first");
+    return;
+  }
+  if (!invoke || toolsBusy) return;
+  toolsBusy = true;
+  appendToolsLog("[desktop] Fixing executable permissions...");
+  try {
+    const changed = await invoke("tools_linux_fix_permissions", { gameDir });
+    appendToolsLog(`[desktop] Changed ${changed} file(s)`);
+    showToast(`Updated ${changed} file(s)`);
+  } catch (err) {
+    appendToolsLog(`[error] ${err}`);
+    showToast(`Permission fix failed: ${err}`);
+  } finally {
+    toolsBusy = false;
+    await loadToolsLinuxStatus();
+  }
+}
+
+async function handleToolsLinuxSetUpdates(blocked) {
+  if (!invoke || toolsBusy) return;
+  toolsBusy = true;
+  try {
+    const state = await invoke("tools_linux_set_updates", { blocked });
+    appendToolsLog(`[desktop] Steam updates: ${state}`);
+    showToast(`Steam updates ${state}`);
+  } catch (err) {
+    appendToolsLog(`[error] ${err}`);
+    showToast(`Update toggle failed: ${err}`);
+  } finally {
+    toolsBusy = false;
+    await loadToolsLinuxStatus();
+  }
+}
+
+async function initToolsView() {
+  populateToolsGames();
+  await loadToolsLinuxStatus();
+  if (toolsAppId.value.trim() && toolsGameDir.value.trim()) {
+    await refreshToolsDlcStatus();
+  }
+}
+
+async function initToolsEvents() {
+  if (!window.__TAURI__ || !window.__TAURI__.event) return;
+  await window.__TAURI__.event.listen("tools-log", (event) => {
+    appendToolsLog(event.payload);
+  });
+}
+
 async function openFolder(game) {
   try {
     await invoke("open_folder", { path: game.path });
@@ -1836,6 +2092,7 @@ async function init() {
   tabFix.addEventListener("click", () => switchView("fix"));
   tabDownloads.addEventListener("click", () => switchView("queue"));
   tabCloud.addEventListener("click", () => switchView("cloud"));
+  tabTools.addEventListener("click", () => switchView("tools"));
   tabSettings.addEventListener("click", () => switchView("settings"));
   addSource.addEventListener("change", updateSourceFields);
   addQueue.addEventListener("change", () => {
@@ -1900,6 +2157,25 @@ async function init() {
   cloudDriveDisconnect.addEventListener("click", handleCloudDriveDisconnect);
   cloudCustomSave.addEventListener("click", () => handleCloudCustomPath(false));
   cloudCustomClear.addEventListener("click", () => handleCloudCustomPath(true));
+  toolsGameSelect.addEventListener("change", () => {
+    const option = toolsGameSelect.selectedOptions[0];
+    if (!option || !option.value) return;
+    toolsAppId.value = option.value;
+    toolsGameDir.value = option.dataset.path || "";
+    refreshToolsDlcStatus();
+  });
+  toolsDlcCheck.addEventListener("click", refreshToolsDlcStatus);
+  toolsDlcInstall.addEventListener("click", handleToolsDlcInstall);
+  toolsDlcUninstall.addEventListener("click", handleToolsDlcUninstall);
+  toolsLinuxSetup.addEventListener("click", () => runToolsAction("Linux setup", "tools_linux_setup"));
+  toolsLinuxFixHash.addEventListener("click", () => runToolsAction("SLSsteam hash fix", "tools_linux_fix_hash"));
+  toolsLinuxBlockUpdates.addEventListener("click", () => handleToolsLinuxSetUpdates(true));
+  toolsLinuxUnblockUpdates.addEventListener("click", () => handleToolsLinuxSetUpdates(false));
+  toolsLinuxPermissions.addEventListener("click", handleToolsLinuxPermissions);
+  toolsLinuxFlatRepair.addEventListener("click", () => runToolsAction("Flat-file repair", "tools_linux_repair_flat_files"));
+  toolsClearLog.addEventListener("click", () => {
+    toolsLog.textContent = "";
+  });
   updateSourceFields();
   updateFixGseFields();
   if (!invoke) {
@@ -1912,6 +2188,7 @@ async function init() {
   await initStoreEvents();
   await initOlderEvents();
   await initCloudEvents();
+  await initToolsEvents();
   await refreshInfo();
   if (currentView === "library") await loadLibrary();
 }
