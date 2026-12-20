@@ -58,6 +58,9 @@
 .sd-label { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 180px; font-size: 12px; font-weight: 500; color: var(--text-muted); }
 .sd-label select { width: 100%; min-width: 0; }
 .sd-controls button { min-height: 38px; white-space: nowrap; }
+.home-wide-card { grid-column: 1 / -1; }
+.sd-log-wrap summary { cursor: pointer; color: var(--text-muted); font-size: 12px; padding: 2px 0; }
+.sd-log-wrap[open] .sd-log { margin-top: 8px; }
 .sd-log { min-height: 76px; max-height: 150px; }
 .lumacore-warning { margin-bottom: 16px; }
 

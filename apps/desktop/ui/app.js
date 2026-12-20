@@ -100,6 +100,7 @@ const steamDowngradeRefresh = document.getElementById("steam-downgrade-refresh")
 const steamDowngradeApply = document.getElementById("steam-downgrade-apply");
 const steamDowngradeRestore = document.getElementById("steam-downgrade-restore");
 const steamDowngradeLog = document.getElementById("steam-downgrade-log");
+const steamDowngradeLogDetails = document.getElementById("steam-downgrade-log-details");
 const logFilters = document.getElementById("log-filters");
 const logCount = document.getElementById("log-count");
 const logCopy = document.getElementById("log-copy");
@@ -1218,6 +1219,7 @@ function appendSteamDowngradeLog(line) {
     steamDowngradeLog.textContent = "";
     steamDowngradeLog.dataset.started = "1";
   }
+  if (steamDowngradeLogDetails) steamDowngradeLogDetails.open = true;
   const next = steamDowngradeLog.textContent ? `${steamDowngradeLog.textContent}\n${text}` : text;
   steamDowngradeLog.textContent = next;
 }
@@ -4463,10 +4465,13 @@ async function init() {
   homeLcMultiplayer.addEventListener("click", handleLcMultiplayer);
   homeLcDeactivate.addEventListener("click", handleLcDeactivate);
   lumacoreWarningDowngrade.addEventListener("click", () => {
-    if (steamDowngradeCard) {
-      steamDowngradeCard.scrollIntoView({ behavior: "smooth", block: "center" });
-    }
-    if (steamDowngradeSelect) steamDowngradeSelect.focus();
+    switchView("tools");
+    requestAnimationFrame(() => {
+      if (steamDowngradeCard) {
+        steamDowngradeCard.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+      if (steamDowngradeSelect) steamDowngradeSelect.focus();
+    });
   });
   steamDowngradeRefresh.addEventListener("click", () => loadSteamDowngradeStatus(true));
   steamDowngradeApply.addEventListener("click", handleSteamDowngradeApply);
@@ -4475,14 +4480,6 @@ async function init() {
   document.querySelectorAll(".setup-open").forEach((button) => {
     button.addEventListener("click", () => switchView("home"));
   });
-  document.getElementById("home-action-add").addEventListener("click", () => switchView("add"));
-  document.getElementById("home-action-store").addEventListener("click", () => switchView("store"));
-  document.getElementById("home-action-fix").addEventListener("click", () => switchView("fix"));
-  document.getElementById("home-action-older").addEventListener("click", () => switchView("older"));
-  document.getElementById("home-action-downloads").addEventListener("click", () => switchView("queue"));
-  document.getElementById("home-action-cloud").addEventListener("click", () => switchView("cloud"));
-  document.getElementById("home-action-tools").addEventListener("click", () => switchView("tools"));
-  document.getElementById("home-action-settings").addEventListener("click", () => switchView("settings"));
   logFilters.querySelectorAll(".log-filter").forEach((button) => {
     button.addEventListener("click", () => {
       logFilter = button.dataset.logLevel || "all";

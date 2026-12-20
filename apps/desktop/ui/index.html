@@ -116,13 +116,6 @@
                 </div>
                 <div id="home-game-list" class="home-game-list"></div>
               </div>
-              <div class="panel-card">
-                <div class="card-head">
-                  <div><h3>Live Log</h3><p>Recent desktop activity</p></div>
-                  <button id="home-open-logs" type="button">Open Logs</button>
-                </div>
-                <pre id="home-live-log" class="home-log-preview">No activity yet.</pre>
-              </div>
             </div>
             <div class="home-column">
               <div class="panel-card home-lc-card">
@@ -145,39 +138,13 @@
                   <button id="home-lc-deactivate" type="button">Deactivate</button>
                 </div>
               </div>
-              <div id="steam-downgrade-card" class="panel-card" hidden>
-                <div class="card-head">
-                  <div><h3>Steam Client Downgrade</h3><p>Pin Steam to an older client when the current build is unsupported.</p></div>
-                  <span id="steam-downgrade-state" class="pill-count">Loading...</span>
-                </div>
-                <div id="steam-downgrade-summary" class="muted-inline">Checking current Steam build...</div>
-                <div class="sd-controls">
-                  <label class="sd-label">Archived Steam version
-                    <select id="steam-downgrade-version"><option value="">Loading versions...</option></select>
-                  </label>
-                  <button id="steam-downgrade-refresh" type="button">Refresh list</button>
-                </div>
-                <div class="actions">
-                  <button id="steam-downgrade-apply" type="button" class="primary" disabled>Downgrade Steam</button>
-                  <button id="steam-downgrade-restore" type="button">Restore updates</button>
-                </div>
-                <p class="advanced-help">Closes Steam, downloads the selected archived client through Steam's updater, and writes <code>steam.cfg</code> to block automatic updates. Use Restore updates to remove the block and update back to the latest client.</p>
-                <pre id="steam-downgrade-log" class="log-box sd-log">Ready.</pre>
+            </div>
+            <div class="panel-card home-wide-card">
+              <div class="card-head">
+                <div><h3>Live Log</h3><p>Recent desktop activity</p></div>
+                <button id="home-open-logs" type="button">Open Logs</button>
               </div>
-              <div class="panel-card">
-                <div class="card-head"><div><h3>Quick Start</h3><p>Common tasks, one click away</p></div></div>
-                <div class="action-grid">
-                  <button id="home-action-add" class="action-card" type="button"><svg class="icon" aria-hidden="true"><use href="#i-add"/></svg><strong>Add Game</strong><span>Lua, manifests and optional content download</span></button>
-                  <button id="home-action-store" class="action-card" type="button"><svg class="icon" aria-hidden="true"><use href="#i-store"/></svg><strong>Store</strong><span>Browse and search the game catalog</span></button>
-                  <button id="home-action-fix" class="action-card" type="button"><svg class="icon" aria-hidden="true"><use href="#i-build"/></svg><strong>Fix Game</strong><span>Apply Goldberg and remove DRM</span></button>
-                  <button id="home-action-older" class="action-card" type="button"><svg class="icon" aria-hidden="true"><use href="#i-history"/></svg><strong>Downgrade</strong><span>Pin an older build from SteamDB</span></button>
-                  <button id="home-action-downloads" class="action-card" type="button"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg><strong>Downloads</strong><span>Manage the download queue</span></button>
-                  <button id="home-action-cloud" class="action-card" type="button"><svg class="icon" aria-hidden="true"><use href="#i-cloud"/></svg><strong>Cloud Saves</strong><span>Back up and restore save files</span></button>
-                  <button id="home-action-tools" class="action-card" type="button"><svg class="icon" aria-hidden="true"><use href="#i-tools"/></svg><strong>Tools</strong><span>DLC unlockers and Linux setup</span></button>
-                  <button id="home-action-settings" class="action-card" type="button"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg><strong>Settings</strong><span>Themes, language and preferences</span></button>
-                </div>
-              </div>
-              <div class="info-banner"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span>Store metadata, manifests, downloads and cloud saves all run through the Rust core. Use the sidebar to switch workspaces; logs from every screen are collected in Logs.</span></div>
+              <pre id="home-live-log" class="home-log-preview">No activity yet.</pre>
             </div>
           </div>
         </section>
@@ -629,6 +596,29 @@
         </div>
       </div>
       <div class="cloud-panel">
+        <div id="steam-downgrade-card" class="advanced-panel" hidden>
+          <div class="card-head">
+            <div><h3>Steam Client Downgrade</h3><p>Pin Steam to an older client when the current build is unsupported.</p></div>
+            <span id="steam-downgrade-state" class="pill-count">Loading...</span>
+          </div>
+          <div id="steam-downgrade-summary" class="muted-inline">Checking current Steam build...</div>
+          <div class="sd-controls">
+            <label class="sd-label">Archived Steam version
+              <select id="steam-downgrade-version"><option value="">Loading versions...</option></select>
+            </label>
+            <button id="steam-downgrade-refresh" type="button">Refresh list</button>
+          </div>
+          <div class="actions">
+            <button id="steam-downgrade-apply" type="button" class="primary" disabled>Downgrade Steam</button>
+            <button id="steam-downgrade-restore" type="button">Restore updates</button>
+          </div>
+          <p class="advanced-help">Runs Steam's updater against an archived client and blocks automatic updates with <code>steam.cfg</code>.</p>
+          <details id="steam-downgrade-log-details" class="sd-log-wrap">
+            <summary>Activity log</summary>
+            <pre id="steam-downgrade-log" class="log-box sd-log">Ready.</pre>
+          </details>
+        </div>
+
         <h3 class="cloud-section-title">DLC Unlockers</h3>
         <div class="cloud-toolbar">
           <label>Library game

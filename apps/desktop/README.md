@@ -14,11 +14,14 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
   status, Auto LC Setup with Release/Debug build, LC Online Fix, Multiplayer Fix and
   Deactivate), quick-action cards and a live log preview. The sidebar brand mark uses the
   app icon.
-- Windows Home has a Steam Client Downgrade card backed by the cached Lightwo downgrade
-  table: chooses an archived Steam build, runs Steam's updater with the Wayback package
-  URL, writes `steam.cfg` to block auto-updates, and offers Restore updates (removes the
-  block and resets the installed manifest version). When `lumacore/status.json` reports an
-  unsupported Steam build a warning banner links straight to the downgrade card.
+- Home keeps Target Game and LumaCore & Online Setup in a two-column row with a full-width
+  Live Log beneath; Quick Start and the footer info banner were removed to cut clutter.
+- Windows Tools starts with a compact Steam Client Downgrade panel backed by the cached
+  Lightwo downgrade table: chooses an archived Steam build, runs Steam's updater with the
+  Wayback package URL, writes `steam.cfg` to block auto-updates, keeps the activity log
+  collapsed unless used, and offers Restore updates (removes the block and resets the
+  installed manifest version). When `lumacore/status.json` reports an unsupported Steam
+  build a warning banner on Home jumps to the downgrade panel.
 - Logs collects events from every workspace with ALL/INFO/DEBU/WARN/ERRO filters, copy and
   clear actions.
 - The sidebar footer has a Restart Steam button above the Steam connection status line.
