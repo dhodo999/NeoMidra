@@ -28,6 +28,16 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
 - Optionally downloads content with the native CDN downloader and Steam CM
   credentials (degrades to no-CM on connection failure).
 
+### Older Version
+
+- Pins a specific build id for a library game or manual entry: fetches Lua when
+  missing, removes depots absent from the build (with `.bak`), stages/pins manifests,
+  writes keys and optionally downloads the older build content.
+- Options for content download, Steam CM credentials and ACF writing (Windows queues
+  ACF updates instead of rewriting the manifest); streams `older-version-log` and
+  summarizes pinned depots, removed lines, manifests, ACF and content status.
+- Opens the app's SteamDB depots page to find build ids.
+
 ### Fix Game
 
 - Picks an installed game (or manual app id/folder) and runs the core Fix Game pipeline

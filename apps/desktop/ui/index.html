@@ -281,6 +281,7 @@
         <button id="tab-library" class="tab active">Library</button>
         <button id="tab-store" class="tab">Store</button>
         <button id="tab-add" class="tab">Add Game</button>
+        <button id="tab-older" class="tab">Older Version</button>
         <button id="tab-fix" class="tab">Fix Game</button>
         <button id="tab-downloads" class="tab">Downloads</button>
         <button id="tab-settings" class="tab">Settings</button>
@@ -398,6 +399,51 @@
           </div>
         </div>
       </form>
+    </section>
+    <section id="view-older" hidden>
+      <div class="settings-head">
+        <div>
+          <h2>Older Version</h2>
+          <p class="muted">Pin a specific Steam build id, clean extra depots, download manifests and optionally fetch the older build content.</p>
+        </div>
+      </div>
+      <div class="add-form">
+        <div class="form-grid">
+          <label>Library game
+            <select id="older-game-select">
+              <option value="">Manual entry</option>
+            </select>
+          </label>
+          <label>App ID <span class="required">*</span>
+            <input id="older-app-id" type="text" placeholder="e.g. 730" autocomplete="off">
+          </label>
+          <label>Build ID <span class="required">*</span>
+            <input id="older-build-id" type="text" placeholder="e.g. 11026049" autocomplete="off">
+          </label>
+          <label>Game name
+            <input id="older-game-name" type="text" placeholder="Optional display name" autocomplete="off">
+          </label>
+          <label>Library path
+            <input id="older-library-path" type="text" placeholder="Defaults to Steam root" autocomplete="off">
+          </label>
+        </div>
+        <div class="add-options">
+          <label><input id="older-download-content" type="checkbox" checked> Download older build content</label>
+          <label><input id="older-use-cm" type="checkbox" checked> Use Steam CM credentials</label>
+          <label><input id="older-write-acf" type="checkbox" checked> Write ACF manifest (Linux)</label>
+        </div>
+        <p class="muted">On Windows, ACF updates are queued and applied by Steam/LumaCore instead of rewriting the manifest directly. Find build ids on SteamDB.</p>
+        <div class="actions">
+          <button id="older-submit" type="button" class="primary">Download Older Version</button>
+          <button id="older-open-steamdb" type="button">Open SteamDB depots</button>
+          <button id="older-clear-log" type="button">Clear log</button>
+        </div>
+        <div class="tasks">
+          <div id="older-status" class="progress-label">Idle</div>
+          <div id="older-result" class="dlc-box" hidden></div>
+          <pre id="older-log" class="log-box">Ready.</pre>
+        </div>
+      </div>
     </section>
     <section id="view-fix" hidden>
       <div class="settings-head">

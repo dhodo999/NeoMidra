@@ -15,12 +15,14 @@ const versionEl = document.getElementById("version");
 const tabLibrary = document.getElementById("tab-library");
 const tabStore = document.getElementById("tab-store");
 const tabAdd = document.getElementById("tab-add");
+const tabOlder = document.getElementById("tab-older");
 const tabFix = document.getElementById("tab-fix");
 const tabDownloads = document.getElementById("tab-downloads");
 const tabSettings = document.getElementById("tab-settings");
 const viewLibrary = document.getElementById("view-library");
 const viewStore = document.getElementById("view-store");
 const viewAdd = document.getElementById("view-add");
+const viewOlder = document.getElementById("view-older");
 const viewFix = document.getElementById("view-fix");
 const viewQueue = document.getElementById("view-queue");
 const viewSettings = document.getElementById("view-settings");
@@ -117,6 +119,20 @@ const storePrev = document.getElementById("store-prev");
 const storeNext = document.getElementById("store-next");
 const storePageLabel = document.getElementById("store-page-label");
 const storeLog = document.getElementById("store-log");
+const olderGameSelect = document.getElementById("older-game-select");
+const olderAppId = document.getElementById("older-app-id");
+const olderBuildId = document.getElementById("older-build-id");
+const olderGameName = document.getElementById("older-game-name");
+const olderLibraryPath = document.getElementById("older-library-path");
+const olderDownloadContent = document.getElementById("older-download-content");
+const olderUseCm = document.getElementById("older-use-cm");
+const olderWriteAcf = document.getElementById("older-write-acf");
+const olderSubmit = document.getElementById("older-submit");
+const olderOpenSteamdb = document.getElementById("older-open-steamdb");
+const olderClearLog = document.getElementById("older-clear-log");
+const olderStatus = document.getElementById("older-status");
+const olderResult = document.getElementById("older-result");
+const olderLog = document.getElementById("older-log");
 
 let games = [];
 let settingsFields = [];
@@ -125,6 +141,7 @@ let toastTimer = null;
 let activeAddAppId = null;
 let queueView = { items: [], paused: false, concurrency: 3 };
 let queueRunning = false;
+let olderRunning = false;
 let storeState = {
   page: 0,
   perPage: 20,
@@ -157,12 +174,14 @@ function switchView(view) {
   viewLibrary.hidden = view !== "library";
   viewStore.hidden = view !== "store";
   viewAdd.hidden = view !== "add";
+  viewOlder.hidden = view !== "older";
   viewFix.hidden = view !== "fix";
   viewQueue.hidden = view !== "queue";
   viewSettings.hidden = view !== "settings";
   tabLibrary.classList.toggle("active", view === "library");
   tabStore.classList.toggle("active", view === "store");
   tabAdd.classList.toggle("active", view === "add");
+  tabOlder.classList.toggle("active", view === "older");
   tabFix.classList.toggle("active", view === "fix");
   tabDownloads.classList.toggle("active", view === "queue");
   tabSettings.classList.toggle("active", view === "settings");
@@ -170,6 +189,7 @@ function switchView(view) {
   refreshBtn.style.display = view === "library" ? "" : "none";
   if (view === "settings") loadSettings();
   if (view === "store") initStoreView();
+  if (view === "older") populateOlderGames();
   if (view === "fix") populateFixGames();
   if (view === "queue") loadQueue();
 }
@@ -1295,6 +1315,123 @@ async function initStoreEvents() {
   });
 }
 
+function appendOlderLog(line) {
+  const text = String(line ?? "");
+  const prefix = olderLog.textContent && !olderLog.textContent.endsWith("\n") ? "\n" : "";
+  olderLog.textContent += prefix + text + "\n";
+  olderLog.scrollTop = olderLog.scrollHeight;
+}
+
+function populateOlderGames() {
+  const previous = olderGameSelect.value;
+  olderGameSelect.replaceChildren();
+  const manual = document.createElement("option");
+  manual.value = "";
+  manual.textContent = "Manual entry";
+  olderGameSelect.appendChild(manual);
+  for (const game of games) {
+    const option = document.createElement("option");
+    option.value = String(game.app_id);
+    option.textContent = `${game.name || `App ${game.app_id}`} (${game.app_id})`;
+    option.dataset.name = game.name || "";
+    option.dataset.path = game.path || "";
+    olderGameSelect.appendChild(option);
+  }
+  if (previous && [...olderGameSelect.options].some((option) => option.value === previous)) {
+    olderGameSelect.value = previous;
+  }
+}
+
+function libraryPathFromGameDir(dir) {
+  const normalized = String(dir || "").replace(/\\/g, "/");
+  const index = normalized.toLowerCase().indexOf("/steamapps/");
+  if (index >= 0) return normalized.slice(0, index);
+  return "";
+}
+
+function renderOlderResult(result) {
+  olderResult.replaceChildren();
+  olderResult.hidden = false;
+  const name = document.createElement("div");
+  name.className = "queue-name";
+  name.textContent = result.status || "Done";
+  olderResult.appendChild(name);
+  const pinned = Object.entries(result.pinned || {});
+  const meta = document.createElement("div");
+  meta.className = "queue-meta";
+  meta.textContent = `${pinned.length} pinned depot${pinned.length === 1 ? "" : "s"} · removed ${result.removed || 0} line${result.removed === 1 ? "" : "s"} · ${result.manifest_count || 0} manifest${result.manifest_count === 1 ? "" : "s"} · ACF ${result.acf_applied ? "updated" : "queued"} · content ${result.content_ok ? "ok" : "failed"}`;
+  olderResult.appendChild(meta);
+  if (pinned.length) {
+    const list = document.createElement("div");
+    list.className = "queue-meta";
+    list.textContent = `Pinned: ${pinned.map(([depot, gid]) => `${depot} → ${gid}`).join(", ")}`;
+    olderResult.appendChild(list);
+  }
+}
+
+async function handleOlderSubmit() {
+  if (!invoke || olderRunning) return;
+  const appId = olderAppId.value.trim();
+  const buildId = olderBuildId.value.trim();
+  if (!/^\d+$/.test(appId)) {
+    showToast("App ID must be numeric");
+    return;
+  }
+  if (!/^\d+$/.test(buildId)) {
+    showToast("Build ID must be numeric");
+    return;
+  }
+  const request = {
+    app_id: appId,
+    build_id: buildId,
+    game_name: olderGameName.value.trim() || null,
+    library_path: olderLibraryPath.value.trim() || null,
+    download_content: olderDownloadContent.checked,
+    use_cm: olderUseCm.checked,
+    write_acf: olderWriteAcf.checked,
+  };
+  olderRunning = true;
+  olderSubmit.disabled = true;
+  olderResult.hidden = true;
+  olderStatus.textContent = `Running older-version downgrade for build ${buildId}...`;
+  appendOlderLog(`[desktop] Downgrading app ${appId} to build ${buildId}`);
+  try {
+    const result = await invoke("older_version", { request });
+    appendOlderLog(`[desktop] ${result.status}`);
+    olderStatus.textContent = result.status;
+    renderOlderResult(result);
+    showToast(result.content_ok ? `Build ${result.build_id} pinned` : `Build ${result.build_id} pinned; content download failed`);
+    await loadLibrary();
+  } catch (err) {
+    appendOlderLog(`[error] ${err}`);
+    olderStatus.textContent = "Older-version downgrade failed";
+    showToast(`Older-version downgrade failed: ${err}`);
+  } finally {
+    olderRunning = false;
+    olderSubmit.disabled = false;
+  }
+}
+
+async function handleOlderOpenSteamdb() {
+  const appId = olderAppId.value.trim();
+  if (!/^\d+$/.test(appId)) {
+    showToast("Enter a numeric App ID first");
+    return;
+  }
+  try {
+    await invoke("open_older_version_steamdb", { appId });
+  } catch (err) {
+    showToast(`Could not open SteamDB: ${err}`);
+  }
+}
+
+async function initOlderEvents() {
+  if (!window.__TAURI__ || !window.__TAURI__.event) return;
+  await window.__TAURI__.event.listen("older-version-log", (event) => {
+    appendOlderLog(event.payload);
+  });
+}
+
 async function openFolder(game) {
   try {
     await invoke("open_folder", { path: game.path });
@@ -1328,6 +1465,7 @@ async function init() {
   tabLibrary.addEventListener("click", () => switchView("library"));
   tabStore.addEventListener("click", () => switchView("store"));
   tabAdd.addEventListener("click", () => switchView("add"));
+  tabOlder.addEventListener("click", () => switchView("older"));
   tabFix.addEventListener("click", () => switchView("fix"));
   tabDownloads.addEventListener("click", () => switchView("queue"));
   tabSettings.addEventListener("click", () => switchView("settings"));
@@ -1375,6 +1513,18 @@ async function init() {
   storeDisconnect.addEventListener("click", handleStoreDisconnect);
   storePrev.addEventListener("click", () => handleStorePage(-1));
   storeNext.addEventListener("click", () => handleStorePage(1));
+  olderGameSelect.addEventListener("change", () => {
+    const option = olderGameSelect.selectedOptions[0];
+    if (!option || !option.value) return;
+    olderAppId.value = option.value;
+    olderGameName.value = option.dataset.name || "";
+    olderLibraryPath.value = libraryPathFromGameDir(option.dataset.path || "");
+  });
+  olderSubmit.addEventListener("click", handleOlderSubmit);
+  olderOpenSteamdb.addEventListener("click", handleOlderOpenSteamdb);
+  olderClearLog.addEventListener("click", () => {
+    olderLog.textContent = "";
+  });
   updateSourceFields();
   updateFixGseFields();
   if (!invoke) {
@@ -1385,6 +1535,7 @@ async function init() {
   await initFixEvents();
   await initQueueEvents();
   await initStoreEvents();
+  await initOlderEvents();
   await refreshInfo();
   if (currentView === "library") await loadLibrary();
 }

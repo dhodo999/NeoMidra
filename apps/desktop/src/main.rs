@@ -37,9 +37,10 @@ use sff_core::steam_cm::SteamCmClient;
 use sff_gui::{
     AddGameRequest, AddGameResult, AddGameService, CrackFixRequest, CrackFixResult, DlcRow,
     DrmReport, FixGameRequest, FixGameResult, FixService, LibraryGame, LibraryService,
-    MultiplayerFixRequest, QueueItemView, QueueRunResult, QueueService, QueueView, RemoveMode,
-    RemoveResult, RestoreResult, SettingField, SettingsService, StorePage, StoreRequest,
-    StoreService, StoreStatus, open_in_browser,
+    MultiplayerFixRequest, OlderVersionRequest, OlderVersionResult, OlderVersionService,
+    QueueItemView, QueueRunResult, QueueService, QueueView, RemoveMode, RemoveResult,
+    RestoreResult, SettingField, SettingsService, StorePage, StoreRequest, StoreService,
+    StoreStatus, open_in_browser,
 };
 use tauri::{AppHandle, Emitter, State};
 
@@ -608,6 +609,34 @@ async fn queue_run(
 }
 
 #[tauri::command]
+async fn older_version(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    request: OlderVersionRequest,
+) -> Result<OlderVersionResult, String> {
+    let service = service_snapshot(&state)?;
+    let older = OlderVersionService::new(service.steam_path, state.data_dir.clone());
+    tauri::async_runtime::spawn_blocking(move || {
+        let log_app = app.clone();
+        let log = move |line: &str| {
+            let _ = log_app.emit("older-version-log", line.to_string());
+        };
+        older.run(&request, &log)
+    })
+    .await
+    .map_err(|err| format!("older-version downgrade failed: {err}"))?
+}
+
+#[tauri::command]
+fn open_older_version_steamdb(app_id: String) -> Result<(), String> {
+    let trimmed = app_id.trim();
+    if trimmed.is_empty() || !trimmed.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(format!("invalid app id: {trimmed}"));
+    }
+    open_in_browser(&sff_core::older_version::steamdb_depots_url(trimmed))
+}
+
+#[tauri::command]
 async fn store_status(state: State<'_, AppState>) -> Result<StoreStatus, String> {
     let store = state.store.clone();
     tauri::async_runtime::spawn_blocking(move || store.status())
@@ -760,6 +789,8 @@ fn main() {
             queue_clear_finished,
             queue_requeue_interrupted,
             queue_run,
+            older_version,
+            open_older_version_steamdb,
             store_status,
             store_browse,
             store_refresh_metadata,

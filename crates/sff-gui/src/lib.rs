@@ -20,6 +20,7 @@
 
 mod add_game;
 mod fix_game;
+mod older_version;
 mod queue;
 mod settings;
 mod store;
@@ -28,6 +29,9 @@ pub use add_game::{AddGameRequest, AddGameResult, AddGameService, AddGameSource,
 pub use fix_game::{
     CrackFixRequest, CrackFixResult, DlcRow, DrmReport, FixGameRequest, FixGameResult, FixService,
     MultiplayerFixRequest, RestoreResult, check_drm_message, default_fix_backend, open_in_browser,
+};
+pub use older_version::{
+    OlderVersionDeps, OlderVersionRequest, OlderVersionResult, OlderVersionService,
 };
 pub use queue::{QueueItemView, QueueRunResult, QueueService, QueueView};
 pub use settings::{SettingField, SettingsService};
