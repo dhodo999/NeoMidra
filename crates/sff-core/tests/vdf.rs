@@ -144,7 +144,8 @@ fn dumps_acf_style_tabs_and_nesting() {
 fn round_trips_fixture_through_dump() {
     let parsed = Vdf::parse(ACF).unwrap();
     let dumped = parsed.dump();
-    assert_eq!(dumped, ACF);
+    let fixture = ACF.replace("\r\n", "\n");
+    assert_eq!(dumped, fixture);
     assert_eq!(Vdf::parse(&dumped).unwrap(), parsed);
 }
 

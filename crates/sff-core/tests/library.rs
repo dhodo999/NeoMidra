@@ -151,7 +151,15 @@ fn ensure_library_creates_missing_entry_with_next_index() {
         resolve_path(Path::new(&written)).unwrap(),
         resolve_path(&lib1).unwrap()
     );
-    assert_eq!(steam_libs(&steam).unwrap(), vec![lib0, lib1]);
+    let resolved = |path: &Path| resolve_path(path).unwrap();
+    assert_eq!(
+        steam_libs(&steam)
+            .unwrap()
+            .iter()
+            .map(|path| resolved(path))
+            .collect::<Vec<_>>(),
+        vec![resolved(&lib0), resolved(&lib1)]
+    );
 }
 
 #[test]

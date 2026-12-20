@@ -1,1 +1,4 @@
 # Add paths to exclude from release zips (path export-ignore)
+
+# Keep fixture line endings stable across platforms
+crates/sff-core/tests/fixtures/* text eol=lf
