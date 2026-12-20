@@ -424,33 +424,33 @@ async fn add_game(
         };
         let mut result = add_service.add_game_with(&request, &http, &log)?;
         if request.download_content {
-            let _ = app.emit(
-                "add-game-state",
-                AddGameStateEvent {
-                    app_id: result.app_id.clone(),
-                    game_name: result.game_name.clone(),
-                    stage: "downloading".to_string(),
-                    status: "Downloading game content...".to_string(),
-                },
-            );
             if result.plan_path.is_none() {
-                return Err(format!(
-                    "no download plan was produced for app {}",
-                    result.app_id
-                ));
+                let message = "Added to your Steam library — direct download skipped because no manifest was available from mirrors. Install the game through Steam instead.";
+                log(&format!("[add-game] {message}"));
+                result.download_skipped = Some(message.to_string());
+            } else {
+                let _ = app.emit(
+                    "add-game-state",
+                    AddGameStateEvent {
+                        app_id: result.app_id.clone(),
+                        game_name: result.game_name.clone(),
+                        stage: "downloading".to_string(),
+                        status: "Downloading game content...".to_string(),
+                    },
+                );
+                let cancel_ref = &cancel;
+                let cancel_fn = || cancel_ref.load(Ordering::Relaxed);
+                let output_root = request.output_root.as_deref().map(Path::new);
+                let download = add_service.download_game_with(
+                    &request.app_id,
+                    output_root,
+                    request.use_cm,
+                    &cancel_fn,
+                    &progress,
+                    &log,
+                )?;
+                result.download = Some(download);
             }
-            let cancel_ref = &cancel;
-            let cancel_fn = || cancel_ref.load(Ordering::Relaxed);
-            let output_root = request.output_root.as_deref().map(Path::new);
-            let download = add_service.download_game_with(
-                &request.app_id,
-                output_root,
-                request.use_cm,
-                &cancel_fn,
-                &progress,
-                &log,
-            )?;
-            result.download = Some(download);
         }
         Ok(result)
     })

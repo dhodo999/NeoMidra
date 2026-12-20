@@ -244,6 +244,10 @@ pub struct AddGameResult {
     /// Optional content-download summary when content download ran.
     #[serde(default)]
     pub download: Option<DownloadResult>,
+    /// Warning when metadata/library setup succeeded but direct content
+    /// download was skipped (for example when manifest mirrors lack the game).
+    #[serde(default)]
+    pub download_skipped: Option<String>,
 }
 
 /// Summary of one plan content download.
@@ -359,6 +363,7 @@ impl AddGameService {
             plan_path: report.plan_path.map(|path| path.display().to_string()),
             library_added: report.library_added,
             download: None,
+            download_skipped: None,
         })
     }
 

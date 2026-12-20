@@ -52,7 +52,9 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
   downloading and logs collapse under Activity log. Streams `add-game-state`,
   `add-game-log` and `download-progress` events.
 - Optionally downloads content with the native CDN downloader and Steam CM
-  credentials (degrades to no-CM on connection failure).
+  credentials (degrades to no-CM on connection failure). If manifest mirrors lack
+  the game's manifest, Lua/key/ACF setup still succeeds and the task card reports
+  the game as added to the Steam library with an install-through-Steam note.
 
 ### Older Version
 

@@ -1702,11 +1702,23 @@ async function handleAddSubmit(event) {
         showCancel: false,
       });
       showToast(`Added ${result.game_name || result.app_id}`);
+    } else if (result.download_skipped) {
+      appendAddLog(`[desktop] ${result.download_skipped}`);
+      setAddTaskState("done", {
+        name: result.game_name || initialName,
+        appId: String(result.app_id || appId),
+        detail: result.download_skipped,
+        percent: 100,
+        showCancel: false,
+      });
+      showToast(`Added ${result.game_name || result.app_id} — install through Steam`);
     } else {
       setAddTaskState("done", {
         name: result.game_name || initialName,
         appId: String(result.app_id || appId),
-        detail: "Metadata and manifests ready",
+        detail: result.missing_depots && result.missing_depots.length
+          ? "Added to Steam library · some manifests are missing — install through Steam"
+          : "Metadata and manifests ready",
         percent: 100,
         showCancel: false,
       });
