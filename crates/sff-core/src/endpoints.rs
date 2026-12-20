@@ -79,6 +79,9 @@ pub struct FreeluaContext<'a> {
     pub now_secs: u64,
     /// Local key DB merged in for depots the shared dump is missing.
     pub local_keys: Option<&'a DepotKeys>,
+    /// Optional provider refresh callback invoked once when depots are still
+    /// missing keys, matching Python's MidraEveryDay provider refresh.
+    pub provider_refresh: Option<&'a dyn Fn() -> DepotKeys>,
 }
 
 /// Ryuu old endpoint (`auth_code` query parameter).
@@ -279,13 +282,28 @@ pub fn get_freelua(ctx: &FreeluaContext<'_>, app_id: &str) -> FetchOutcome<PathB
                 None => fetch_trionine_keys(ctx.client),
             }
         };
-        if !depots.is_empty()
-            && depots.iter().any(|depot| !keys.contains_key(depot))
+        let missing_depot = |keys: &DepotKeys| {
+            !depots.is_empty()
+                && depots
+                    .iter()
+                    .any(|depot| !keys.get(depot).is_some_and(|key| !key.is_empty()))
+        };
+        if missing_depot(&keys)
             && let Some(local) = ctx.local_keys
         {
             for (depot, key) in local {
-                if !keys.contains_key(depot) && !key.is_empty() {
+                if !keys.get(depot).is_some_and(|key| !key.is_empty()) && !key.is_empty() {
                     keys.insert(depot.clone(), key.clone());
+                }
+            }
+        }
+        if missing_depot(&keys)
+            && let Some(refresh) = ctx.provider_refresh
+        {
+            let fresh = refresh();
+            for (depot, key) in fresh {
+                if !keys.get(&depot).is_some_and(|key| !key.is_empty()) && !key.is_empty() {
+                    keys.insert(depot, key);
                 }
             }
         }

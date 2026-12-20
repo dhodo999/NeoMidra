@@ -357,3 +357,144 @@ fn add_game_rejects_unparseable_lua() {
     .unwrap_err();
     assert!(matches!(err, AddGameError::LuaParse));
 }
+
+#[test]
+fn add_game_freelua_uses_local_provider_database() {
+    let dir = TempDir::new("add-game-midra-db");
+    let steam = dir.path().join("steam");
+    let data = dir.path().join("data");
+    seed_steam(&steam, Some(("731", "111")));
+    fs::create_dir_all(data.join("provider_cache")).unwrap();
+    fs::write(
+        data.join("provider_cache").join("fallback_depotkeys.json"),
+        format!(
+            r#"{{"731":{{"key":"{KEY}","name":"Depot 731","kind":"depot","parent_appid":"730","parent_name":"Provider Game"}}}}"#
+        ),
+    )
+    .unwrap();
+    let appinfo = r#"{"status":"success","data":{"730":{"common":{"name":"Provider Game"},"depots":{"731":{"manifests":{"public":{"gid":"111"}}}},"extended":{"listofdlc":"400"}}}}"#;
+    let http = FakeHttp::new()
+        .route(
+            "https://api.steamcmd.net/v1/info/730",
+            200,
+            appinfo.as_bytes().to_vec(),
+        )
+        .route(
+            "https://raw.githubusercontent.com/fylsdy/ManifestHub/main/depotkeys.json",
+            200,
+            b"{}".to_vec(),
+        );
+    let logs = RefCell::new(Vec::new());
+    let log = |line: &str| logs.borrow_mut().push(line.to_string());
+    let options = AddGameOptions {
+        steam_path: steam.clone(),
+        app_id: Some("730".to_string()),
+        data_dir: data.clone(),
+        library_path: None,
+        lua_source: AddGameLuaSource::Freelua,
+        game_name: Some("Provider Game".to_string()),
+        build_id: None,
+        manifest_overrides: BTreeMap::new(),
+        decrypt_manifests: false,
+        pin_manifests: true,
+        write_acf: true,
+        use_hubcap: false,
+        hubcap_key: None,
+        manifesthub_key: None,
+        now_secs: 1,
+    };
+    let report = add_game_with(
+        &options,
+        &AddGameContext {
+            http: &http,
+            log: &log,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        report.manifest_ids.get("731").map(String::as_str),
+        Some("111")
+    );
+    let saved = fs::read_to_string(data.join("saved_lua").join("730.lua")).unwrap();
+    assert!(
+        saved.contains(&format!("addappid(731,0,\"{KEY}\")")),
+        "{saved}"
+    );
+    assert!(saved.contains("setManifestid(731,"), "{saved}");
+    assert!(saved.contains("\"111\""), "{saved}");
+    assert!(saved.contains("addappid(400)"), "{saved}");
+    let logs_text = logs.borrow().join("\n");
+    assert!(logs_text.contains("Loaded local provider key database"));
+    assert!(logs_text.contains("MidraEveryDay"));
+}
+
+#[test]
+fn add_game_freelua_refreshes_provider_when_keys_are_missing() {
+    let dir = TempDir::new("add-game-midra-refresh");
+    let steam = dir.path().join("steam");
+    let data = dir.path().join("data");
+    seed_steam(&steam, Some(("731", "111")));
+    let appinfo = r#"{"status":"success","data":{"730":{"common":{"name":"Provider Game"},"depots":{"731":{"manifests":{"public":{"gid":"111"}}}}}}}"#;
+    let provider_update = format!(
+        r#"{{"731":{{"key":"{KEY}","name":"Depot 731","kind":"depot","parent_appid":"730","parent_name":"Provider Game"}}}}"#
+    );
+    let http = FakeHttp::new()
+        .route(
+            "https://api.steamcmd.net/v1/info/730",
+            200,
+            appinfo.as_bytes().to_vec(),
+        )
+        .route(
+            "https://raw.githubusercontent.com/fylsdy/ManifestHub/main/depotkeys.json",
+            200,
+            b"{}".to_vec(),
+        )
+        .route(
+            "https://raw.githubusercontent.com/KoriaPolis/Steam-Depot/main/fallback_depotkeys.json",
+            200,
+            provider_update.into_bytes(),
+        );
+    let logs = RefCell::new(Vec::new());
+    let log = |line: &str| logs.borrow_mut().push(line.to_string());
+    let options = AddGameOptions {
+        steam_path: steam.clone(),
+        app_id: Some("730".to_string()),
+        data_dir: data.clone(),
+        library_path: None,
+        lua_source: AddGameLuaSource::Freelua,
+        game_name: Some("Provider Game".to_string()),
+        build_id: None,
+        manifest_overrides: BTreeMap::new(),
+        decrypt_manifests: false,
+        pin_manifests: true,
+        write_acf: true,
+        use_hubcap: false,
+        hubcap_key: None,
+        manifesthub_key: None,
+        now_secs: 1,
+    };
+    let report = add_game_with(
+        &options,
+        &AddGameContext {
+            http: &http,
+            log: &log,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        report.manifest_ids.get("731").map(String::as_str),
+        Some("111")
+    );
+    let saved = fs::read_to_string(data.join("saved_lua").join("730.lua")).unwrap();
+    assert!(
+        saved.contains(&format!("addappid(731,0,\"{KEY}\")")),
+        "{saved}"
+    );
+    assert!(
+        data.join("provider_cache")
+            .join("fallback_depotkeys.json")
+            .exists()
+    );
+    let logs_text = logs.borrow().join("\n");
+    assert!(logs_text.contains("Provider refreshed"), "{logs_text}");
+}

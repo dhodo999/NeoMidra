@@ -42,9 +42,15 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
 
 ### Add Game
 
-- Local Lua/ZIP or Freelua/Ryuu/Hubcap/DepotBox source, optional build ID/output root.
-- Streams `add-game-log` and byte-level `download-progress` events; `Cancel download`
-  signals cancellation checked between native downloader chunks/retries.
+- Local Lua/ZIP or MidraEveryDay/Ryuu/Hubcap/DepotBox source, optional build ID/output root.
+- MidraEveryDay loads the local provider key database (`provider_cache/fallback_depotkeys.json`
+  or `fallback_depotkeys.json`), merges trionine keys, and refreshes the provider cache
+  from the KoriaPolis mirrors once when depots are still missing keys before falling back
+  to revobd/ManifestHub branches.
+- Shows a download-manager-style task card with game name/app id, state badge, progress
+  text/bar and depot/byte details; `Cancel download` only appears while content is
+  downloading and logs collapse under Activity log. Streams `add-game-state`,
+  `add-game-log` and `download-progress` events.
 - Optionally downloads content with the native CDN downloader and Steam CM
   credentials (degrades to no-CM on connection failure).
 

@@ -4053,6 +4053,7 @@ impl CliRuntime for DefaultRuntime {
                 keys_cache_path: Some(&keys_cache),
                 now_secs: now_seconds().max(0.0) as u64,
                 local_keys: None,
+                provider_refresh: None,
             };
             match get_freelua(&ctx, app) {
                 FetchOutcome::Found(path) => Some(path),

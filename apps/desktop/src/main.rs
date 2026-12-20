@@ -66,6 +66,14 @@ struct AppState {
 }
 
 #[derive(serde::Serialize, Clone)]
+struct AddGameStateEvent {
+    app_id: String,
+    game_name: String,
+    stage: String,
+    status: String,
+}
+
+#[derive(serde::Serialize, Clone)]
 struct DiskUsageView {
     total: u64,
     used: u64,
@@ -373,6 +381,22 @@ async fn add_game(
         let log = move |line: &str| {
             let _ = log_app.emit("add-game-log", line.to_string());
         };
+        let state_app = app.clone();
+        let state_app_id = job_app_id.clone();
+        let initial_name = request
+            .game_name
+            .clone()
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or_else(|| format!("App {state_app_id}"));
+        let _ = state_app.emit(
+            "add-game-state",
+            AddGameStateEvent {
+                app_id: state_app_id.clone(),
+                game_name: initial_name,
+                stage: "metadata".to_string(),
+                status: "Resolving Lua, manifests and keys...".to_string(),
+            },
+        );
         let progress_app = app.clone();
         let progress_app_id = job_app_id.clone();
         let progress = move |event: PlanDownloadProgress| {
@@ -400,6 +424,15 @@ async fn add_game(
         };
         let mut result = add_service.add_game_with(&request, &http, &log)?;
         if request.download_content {
+            let _ = app.emit(
+                "add-game-state",
+                AddGameStateEvent {
+                    app_id: result.app_id.clone(),
+                    game_name: result.game_name.clone(),
+                    stage: "downloading".to_string(),
+                    status: "Downloading game content...".to_string(),
+                },
+            );
             if result.plan_path.is_none() {
                 return Err(format!(
                     "no download plan was produced for app {}",

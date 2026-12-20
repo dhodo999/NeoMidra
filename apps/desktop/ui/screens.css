@@ -146,6 +146,14 @@
 .queue-state.queued { color: var(--warning); border-color: var(--warning); }
 .queue-state.done { color: var(--success); border-color: var(--success); }
 .queue-state.failed { color: var(--error); border-color: var(--error); }
+.queue-state.resolving { color: var(--info); border-color: var(--info); }
+.queue-state.cancelled { color: var(--warning); border-color: var(--warning); }
+.add-task-panel { display: flex; flex-direction: column; gap: 10px; }
+.add-task-card .queue-progress-track { margin-top: 2px; }
+.add-task-card .queue-actions:empty { display: none; }
+.add-activity summary { cursor: pointer; color: var(--text-muted); font-size: 12px; padding: 4px 0; user-select: none; }
+.add-activity summary:hover { color: var(--text); }
+.add-activity .log-box { margin-top: 8px; min-height: 130px; max-height: 240px; }
 .queue-error { color: var(--error); font-size: 12px; word-break: break-word; }
 .queue-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .queue-actions button { padding: 6px 9px; font-size: 11px; }

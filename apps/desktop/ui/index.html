@@ -230,7 +230,7 @@
           <label>Lua source
             <select id="add-source">
               <option value="local">Local .lua / .zip file</option>
-              <option value="freelua">FreeLua provider ladder</option>
+              <option value="freelua">MidraEveryDay (provider keys)</option>
               <option value="hubcap">Hubcap (API key)</option>
               <option value="depotbox">DepotBox (API key)</option>
               <option value="ryuu">Ryuu (reseller key)</option>
@@ -259,17 +259,27 @@
           <label><input id="add-pin-manifests" type="checkbox" checked> Pin resolved manifests</label>
           <label><input id="add-write-acf" type="checkbox" checked> Write ACF manifest</label>
         </div>
-        <div class="tasks">
-          <div class="progress-wrap">
-            <div class="progress-label"><span id="add-progress-text">Idle</span></div>
-            <div class="progress-track"><div id="add-progress-bar" class="progress-bar"></div></div>
+        <div class="add-task-panel">
+          <div id="add-task-card" class="queue-row add-task-card">
+            <div class="queue-row-top">
+              <span id="add-task-name" class="queue-name">Ready to add</span>
+              <span id="add-task-appid" class="queue-appid"></span>
+              <span id="add-task-state" class="queue-state idle">idle</span>
+            </div>
+            <div class="queue-meta"><span id="add-progress-text">Fill the form and start adding a game.</span></div>
+            <div class="queue-progress-track"><div id="add-progress-bar" class="queue-progress-bar"></div></div>
+            <div class="queue-actions">
+              <button id="add-cancel" type="button" class="danger" hidden>Cancel download</button>
+            </div>
           </div>
-          <pre id="add-log" class="log-box">Ready.</pre>
           <div class="actions">
             <button id="add-submit" type="submit" class="primary">Add Game</button>
-            <button id="add-cancel" type="button" class="danger" disabled>Cancel download</button>
             <button id="add-clear-log" type="button">Clear log</button>
           </div>
+          <details class="add-activity">
+            <summary>Activity log</summary>
+            <pre id="add-log" class="log-box">Ready.</pre>
+          </details>
         </div>
       </form>
       <div class="cloud-panel">
@@ -481,7 +491,7 @@
           </label>
           <label>Source
             <select id="queue-source">
-              <option value="freelua">FreeLua ladder</option>
+              <option value="freelua">MidraEveryDay</option>
               <option value="local">Local file</option>
               <option value="hubcap">Hubcap</option>
               <option value="depotbox">DepotBox</option>

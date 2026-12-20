@@ -294,6 +294,7 @@ fn freelua_returns_a_usable_cached_lua_without_network() {
         keys_cache_path: None,
         now_secs: 0,
         local_keys: None,
+        provider_refresh: None,
     };
     assert_eq!(get_freelua(&ctx, "730"), FetchOutcome::Found(lua));
     assert_eq!(fake.request_count(), 0);
@@ -317,6 +318,7 @@ fn freelua_repairs_missing_pins_without_refetching_the_lua() {
         keys_cache_path: None,
         now_secs: 0,
         local_keys: None,
+        provider_refresh: None,
     };
     assert_eq!(get_freelua(&ctx, "730"), FetchOutcome::Found(lua));
     assert_eq!(
@@ -355,6 +357,7 @@ fn freelua_builds_keyed_lua_from_trionine_data() {
         keys_cache_path: Some(&cache),
         now_secs: 1_000_000,
         local_keys: None,
+        provider_refresh: None,
     };
     assert_eq!(
         get_freelua(&ctx, "730"),
@@ -390,6 +393,7 @@ fn freelua_merges_local_keys_for_depots_missing_from_the_dump() {
         keys_cache_path: None,
         now_secs: 0,
         local_keys: Some(&local),
+        provider_refresh: None,
     };
     assert_eq!(
         get_freelua(&ctx, "730"),
@@ -420,6 +424,7 @@ fn freelua_falls_back_from_revobd_to_branch_repos_to_not_found() {
         keys_cache_path: None,
         now_secs: 0,
         local_keys: None,
+        provider_refresh: None,
     };
     assert_eq!(
         get_freelua(&ctx, "730"),
@@ -444,6 +449,7 @@ fn freelua_falls_back_from_revobd_to_branch_repos_to_not_found() {
         keys_cache_path: None,
         now_secs: 0,
         local_keys: None,
+        provider_refresh: None,
     };
     assert_eq!(
         get_freelua(&ctx, "730"),
@@ -469,6 +475,7 @@ fn freelua_falls_back_from_revobd_to_branch_repos_to_not_found() {
         keys_cache_path: None,
         now_secs: 0,
         local_keys: None,
+        provider_refresh: None,
     };
     assert_eq!(get_freelua(&ctx, "730"), FetchOutcome::NotFound);
     assert!(!dest.join("730.lua").exists());
@@ -486,6 +493,7 @@ fn freelua_rejects_invalid_app_ids_without_network() {
         keys_cache_path: None,
         now_secs: 0,
         local_keys: None,
+        provider_refresh: None,
     };
     assert_eq!(get_freelua(&ctx, "abc"), FetchOutcome::Failed);
     assert_eq!(get_freelua(&ctx, ""), FetchOutcome::Failed);

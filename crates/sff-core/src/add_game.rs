@@ -29,6 +29,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use crate::archive::read_lua_from_zip_bytes;
+use crate::depot_keys::DepotKeys;
 use crate::download_plan::{DownloadDepotPlan, DownloadPlan, plan_path};
 use crate::downloader::{DownloadItem, ManifestDownloader};
 use crate::endpoints::{
@@ -39,6 +40,7 @@ use crate::http_utils::resolve_game_name;
 use crate::library::{LibraryError, ensure_library_has_app};
 use crate::lua::is_valid_key;
 use crate::lua_manager::{ParsedLua, parse_lua_contents, write_manifest_pins_to_lua};
+use crate::lua_provider::{load_local_provider_keys, refresh_local_provider_keys};
 use crate::resolve::AppInfoProvider;
 use crate::steam_client::fetch_app_info_http;
 use crate::steam_tools::{detect_manifest_appid_and_gid, install_lua_to_steam};
@@ -239,7 +241,7 @@ fn validate_app_id(raw: &str) -> Result<String, AddGameError> {
 fn source_label(source: &AddGameLuaSource) -> &'static str {
     match source {
         AddGameLuaSource::Local(_) => "local file",
-        AddGameLuaSource::Freelua => "freelua",
+        AddGameLuaSource::Freelua => "MidraEveryDay",
         AddGameLuaSource::Ryuu { .. } => "ryuu",
         AddGameLuaSource::Hubcap { .. } => "hubcap",
         AddGameLuaSource::Depotbox { .. } => "depotbox",
@@ -258,6 +260,25 @@ fn provider_lua_path(
     let staging = options.data_dir.join("manifests");
     let depotcache = options.steam_path.join("depotcache");
     let keys_cache = options.data_dir.join("trionine_depotkeys.json");
+    if matches!(source, AddGameLuaSource::Freelua) {
+        log(&format!(
+            "Fetching Lua for app {app_id} from MidraEveryDay provider keys"
+        ));
+    }
+    let local_keys = if matches!(source, AddGameLuaSource::Freelua) {
+        let keys = load_local_provider_keys(&options.data_dir, log);
+        if !keys.is_empty() {
+            log(&format!(
+                "Loaded local provider key database ({} keyed entries)",
+                keys.len()
+            ));
+        }
+        keys
+    } else {
+        DepotKeys::new()
+    };
+    let refresh_provider =
+        || refresh_local_provider_keys(http, &options.data_dir, 30_000, options.now_secs, log);
     let ctx = LuaFetchContext {
         client: http,
         dest: &dest,
@@ -273,7 +294,8 @@ fn provider_lua_path(
                 staging: Some(&staging),
                 keys_cache_path: Some(&keys_cache),
                 now_secs: options.now_secs,
-                local_keys: None,
+                local_keys: Some(&local_keys),
+                provider_refresh: Some(&refresh_provider),
             };
             get_freelua(&fl_ctx, app_id)
         }

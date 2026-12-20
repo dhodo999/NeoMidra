@@ -149,6 +149,55 @@ pub fn load_provider(candidates: &[PathBuf], log: &dyn Fn(&str)) -> Provider {
     merged
 }
 
+/// Local provider database candidates inside the data directory, in load
+/// precedence order (legacy root file first, refreshed cache last).
+pub fn local_provider_candidates(data_dir: &Path) -> Vec<PathBuf> {
+    vec![
+        data_dir.join("fallback_depotkeys.json"),
+        data_dir
+            .join("provider_cache")
+            .join("fallback_depotkeys.json"),
+    ]
+}
+
+/// Loads local provider keys (`depot_id -> key`) for MidraEveryDay-style Lua
+/// building. Missing or broken files are skipped.
+pub fn load_local_provider_keys(data_dir: &Path, log: &dyn Fn(&str)) -> BTreeMap<String, String> {
+    let provider = load_provider(&local_provider_candidates(data_dir), log);
+    strip_provider_metadata(&provider)
+}
+
+/// Downloads the provider database into `data_dir/provider_cache` and returns
+/// the refreshed local keys. Mirrors Python's MidraEveryDay provider refresh.
+pub fn refresh_local_provider_keys(
+    http: &dyn HttpClient,
+    data_dir: &Path,
+    timeout_ms: u64,
+    now: u64,
+    log: &dyn Fn(&str),
+) -> BTreeMap<String, String> {
+    let dir = data_dir.join("provider_cache");
+    if let Err(err) = std::fs::create_dir_all(&dir) {
+        log(&format!("Provider cache directory failed: {err}"));
+        return BTreeMap::new();
+    }
+    let targets = [dir.join("fallback_depotkeys.json")];
+    let settings = SettingsStore::new(
+        data_dir.join("settings.bin"),
+        data_dir.join(".sff_encryption_key"),
+    );
+    let result =
+        download_provider_update(http, &PROVIDER_URLS, timeout_ms, &targets, &settings, now);
+    let ok = result.get("ok").and_then(Value::as_bool) == Some(true);
+    if ok {
+        let count = result.get("count").and_then(Value::as_u64).unwrap_or(0);
+        log(&format!("Provider refreshed ({count} entries)"));
+    } else {
+        log("Provider refresh failed; continuing with local keys");
+    }
+    load_local_provider_keys(data_dir, log)
+}
+
 /// Collapses rich entries to `id -> lower-case key` for low-memory callers.
 pub fn strip_provider_metadata(provider: &Provider) -> BTreeMap<String, String> {
     provider

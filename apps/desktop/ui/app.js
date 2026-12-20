@@ -115,6 +115,9 @@ const addCancel = document.getElementById("add-cancel");
 const addClearLog = document.getElementById("add-clear-log");
 const addProgressText = document.getElementById("add-progress-text");
 const addProgressBar = document.getElementById("add-progress-bar");
+const addTaskName = document.getElementById("add-task-name");
+const addTaskAppId = document.getElementById("add-task-appid");
+const addTaskState = document.getElementById("add-task-state");
 const addLog = document.getElementById("add-log");
 const addRecentSelect = document.getElementById("add-recent-select");
 const addRecentRefresh = document.getElementById("add-recent-refresh");
@@ -331,6 +334,7 @@ const PAGE_META = {
 };
 let toastTimer = null;
 let activeAddAppId = null;
+let activeAddCancelling = false;
 let queueView = { items: [], paused: false, concurrency: 3 };
 let queueRunning = false;
 let olderRunning = false;
@@ -1543,9 +1547,42 @@ function updateSourceFields() {
   addPremiumField.hidden = kind !== "ryuu";
 }
 
+function setAddTaskState(stage, options = {}) {
+  const normalized =
+    stage === "metadata" ? "resolving" : String(stage || "idle");
+  addTaskState.className = `queue-state ${normalized}`;
+  addTaskState.textContent = normalized;
+  if (options.name !== undefined) {
+    addTaskName.textContent = options.name || "Ready to add";
+  }
+  if (options.appId !== undefined) {
+    addTaskAppId.textContent = options.appId ? `App ${options.appId}` : "";
+  }
+  if (options.detail !== undefined) {
+    addProgressText.textContent = options.detail;
+  }
+  if (options.percent !== undefined) {
+    const pct = Math.max(0, Math.min(100, Number(options.percent) || 0));
+    addProgressBar.style.width = `${pct}%`;
+  }
+  if (options.showCancel !== undefined) {
+    addCancel.hidden = !options.showCancel;
+    if (!options.showCancel) {
+      addCancel.disabled = true;
+    } else if (!activeAddCancelling) {
+      addCancel.disabled = false;
+    }
+  }
+}
+
 function resetAddProgress() {
-  addProgressBar.style.width = "0%";
-  addProgressText.textContent = "Idle";
+  setAddTaskState("idle", {
+    name: "Ready to add",
+    appId: "",
+    detail: "Fill the form and start adding a game.",
+    percent: 0,
+    showCancel: false,
+  });
 }
 
 async function handleAddSubmit(event) {
@@ -1609,13 +1646,19 @@ async function handleAddSubmit(event) {
     output_root: addOutputRoot.value.trim() || null,
   };
   activeAddAppId = appId;
+  activeAddCancelling = false;
   addSubmit.disabled = true;
-  addCancel.disabled = !request.download_content;
   addLog.textContent = "";
-  resetAddProgress();
-  addProgressText.textContent = request.download_content
-    ? "Starting..."
-    : "Adding metadata...";
+  const initialName = addName.value.trim() || `App ${appId}`;
+  setAddTaskState("resolving", {
+    name: initialName,
+    appId,
+    detail: request.download_content
+      ? "Resolving Lua, manifests and keys..."
+      : "Adding metadata and manifests...",
+    percent: 0,
+    showCancel: false,
+  });
   appendAddLog(`[desktop] Starting Add Game for ${appId}`);
   try {
     const result = await invoke("add_game", { request });
@@ -1628,41 +1671,74 @@ async function handleAddSubmit(event) {
           source: kind,
         });
         appendAddLog(`[desktop] Queued ${item.name} (${item.app_id})`);
-        addProgressText.textContent = "Queued for download";
+        setAddTaskState("queued", {
+          name: item.name || result.game_name || initialName,
+          appId: String(item.app_id || appId),
+          detail: "Queued in Downloads — start the queue there",
+          percent: 0,
+          showCancel: false,
+        });
         showToast(`Queued ${item.name}`);
         await loadQueue();
       } catch (queueErr) {
         appendAddLog(`[error] Queue failed: ${queueErr}`);
-        addProgressText.textContent = "Queue failed";
+        setAddTaskState("failed", {
+          name: result.game_name || initialName,
+          appId,
+          detail: `Queue failed: ${queueErr}`,
+          showCancel: false,
+        });
         showToast(`Queue failed: ${queueErr}`);
       }
     } else if (result.download) {
       appendAddLog(
         `[desktop] Download finished: ${result.download.completed_depots}/${result.download.total_depots} depot(s), ${result.download.downloaded_bytes} bytes`
       );
-      addProgressBar.style.width = "100%";
-      addProgressText.textContent = "Download complete";
+      setAddTaskState("done", {
+        name: result.game_name || initialName,
+        appId: String(result.app_id || appId),
+        detail: `Downloaded ${result.download.completed_depots}/${result.download.total_depots} depot(s) · ${formatBytes(result.download.downloaded_bytes)}`,
+        percent: 100,
+        showCancel: false,
+      });
       showToast(`Added ${result.game_name || result.app_id}`);
     } else {
-      addProgressText.textContent = "Add complete";
+      setAddTaskState("done", {
+        name: result.game_name || initialName,
+        appId: String(result.app_id || appId),
+        detail: "Metadata and manifests ready",
+        percent: 100,
+        showCancel: false,
+      });
       showToast(`Added ${result.game_name || result.app_id}`);
     }
     await loadLibrary();
     if (kind === "local") await refreshRecentFiles();
   } catch (err) {
-    appendAddLog(`[error] ${err}`);
-    addProgressText.textContent = "Failed";
-    showToast(`Add game failed: ${err}`);
+    const message = String(err?.message || err);
+    const canceled = /cancel/i.test(message);
+    appendAddLog(`[error] ${message}`);
+    setAddTaskState(canceled ? "cancelled" : "failed", {
+      name: initialName,
+      appId,
+      detail: canceled ? "Download canceled" : message,
+      showCancel: false,
+    });
+    showToast(canceled ? "Download canceled" : `Add game failed: ${message}`);
   } finally {
     activeAddAppId = null;
+    activeAddCancelling = false;
     addSubmit.disabled = false;
+    addCancel.hidden = true;
     addCancel.disabled = true;
   }
 }
 
 async function handleAddCancel() {
   if (!invoke || !activeAddAppId) return;
+  activeAddCancelling = true;
   addCancel.disabled = true;
+  addProgressText.textContent = "Canceling download...";
   appendAddLog("[desktop] Cancellation requested...");
   try {
     const signaled = await invoke("cancel_download", { appId: activeAddAppId });
@@ -1824,6 +1900,30 @@ async function initAddEvents() {
   await window.__TAURI__.event.listen("batch-log", (event) => {
     appendBatchLog(event.payload);
   });
+  await window.__TAURI__.event.listen("add-game-state", (event) => {
+    const data = event.payload || {};
+    const stage = data.stage === "metadata" ? "resolving" : data.stage || "resolving";
+    const name =
+      data.game_name || addTaskName.textContent || "Ready to add";
+    const appId = data.app_id || activeAddAppId || "";
+    if (stage === "downloading") {
+      setAddTaskState("downloading", {
+        name,
+        appId,
+        detail: data.status || "Downloading game content...",
+        percent: 0,
+        showCancel: true,
+      });
+    } else {
+      setAddTaskState("resolving", {
+        name,
+        appId,
+        detail: data.status || "Resolving Lua, manifests and keys...",
+        percent: 0,
+        showCancel: false,
+      });
+    }
+  });
   await window.__TAURI__.event.listen("download-progress", (event) => {
     const data = event.payload || {};
     const percent = Number(data.percent || 0);
@@ -1832,12 +1932,16 @@ async function initAddEvents() {
     const currentDepot = totalDepots ? Math.min(completed + 1, totalDepots) : 0;
     const bytesTotal = Number(data.bytes_total || 0);
     const bytesText = bytesTotal > 0
-      ? ` — ${formatBytes(data.bytes_current)} / ${formatBytes(bytesTotal)}`
+      ? ` · ${formatBytes(data.bytes_current)} / ${formatBytes(bytesTotal)}`
       : "";
-    addProgressBar.style.width = `${percent}%`;
-    addProgressText.textContent = totalDepots
-      ? `Depot ${currentDepot}/${totalDepots}${bytesText} (${percent}%)`
+    const detail = totalDepots
+      ? `Depot ${currentDepot}/${totalDepots}${bytesText} · ${percent}%`
       : `${percent}%`;
+    setAddTaskState("downloading", {
+      detail: activeAddCancelling ? "Canceling download..." : detail,
+      percent,
+      showCancel: true,
+    });
   });
 }
 
@@ -2161,7 +2265,8 @@ function renderQueueRow(item) {
   const progressText = document.createElement("span");
   progressText.className = "queue-progress-text";
   progressText.textContent = `${Math.round(Number(item.progress || 0))}%`;
-  meta.textContent = `Source: ${item.source || "freelua"} · `;
+  const sourceLabel = !item.source || item.source === "freelua" ? "MidraEveryDay" : item.source;
+  meta.textContent = `Source: ${sourceLabel} · `;
   meta.appendChild(progressText);
   row.appendChild(meta);
 

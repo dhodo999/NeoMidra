@@ -280,14 +280,22 @@ impl OlderVersionService {
             let depotcache = steam_path.join("depotcache");
             let staging = data_dir.join("manifests");
             let keys_cache = data_dir.join("depotkeys_cache.json");
+            let now = now_seconds().max(0.0) as u64;
+            let local_keys = sff_core::lua_provider::load_local_provider_keys(data_dir, log);
+            let refresh_provider = || {
+                sff_core::lua_provider::refresh_local_provider_keys(
+                    &http, data_dir, 30_000, now, log,
+                )
+            };
             let ctx = FreeluaContext {
                 client: &http,
                 dest,
                 depotcache: Some(&depotcache),
                 staging: Some(&staging),
                 keys_cache_path: Some(&keys_cache),
-                now_secs: now_seconds().max(0.0) as u64,
-                local_keys: None,
+                now_secs: now,
+                local_keys: Some(&local_keys),
+                provider_refresh: Some(&refresh_provider),
             };
             match get_freelua(&ctx, app) {
                 FetchOutcome::Found(path) => Some(path),
