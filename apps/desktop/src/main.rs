@@ -66,6 +66,13 @@ struct AppState {
 }
 
 #[derive(serde::Serialize, Clone)]
+struct DiskUsageView {
+    total: u64,
+    used: u64,
+    free: u64,
+}
+
+#[derive(serde::Serialize, Clone)]
 struct QueueProgressEvent {
     app_id: String,
     percent: u32,
@@ -260,6 +267,24 @@ fn app_info(state: State<'_, AppState>) -> Result<AppInfo, String> {
         steam_path: service.steam_path.display().to_string(),
         data_dir: state.data_dir.display().to_string(),
         version: env!("CARGO_PKG_VERSION").to_string(),
+    })
+}
+
+#[tauri::command]
+fn get_disk_usage(
+    state: State<'_, AppState>,
+    path: Option<String>,
+) -> Result<DiskUsageView, String> {
+    let target = match path.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
+        Some(path) => std::path::PathBuf::from(path),
+        None => service_snapshot(&state)?.steam_path,
+    };
+    let usage = sff_core::disk_utils::disk_usage(&target)
+        .ok_or_else(|| format!("Could not read disk usage for {}", target.display()))?;
+    Ok(DiskUsageView {
+        total: usage.total,
+        used: usage.used,
+        free: usage.free,
     })
 }
 
@@ -1166,6 +1191,26 @@ async fn older_version(
 }
 
 #[tauri::command]
+async fn older_import_html(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<std::collections::BTreeMap<String, String>, String> {
+    let trimmed = path.trim().to_string();
+    if trimmed.is_empty() {
+        return Err("Enter the path to a saved SteamDB depot HTML file".to_string());
+    }
+    let service = service_snapshot(&state)?;
+    let steam_path = service.steam_path;
+    let data_dir = state.data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let service = OlderVersionService::new(steam_path, data_dir);
+        service.import_manifest_html(std::path::Path::new(&trimmed))
+    })
+    .await
+    .map_err(|err| format!("HTML import failed: {err}"))?
+}
+
+#[tauri::command]
 fn open_older_version_steamdb(app_id: String) -> Result<(), String> {
     let trimmed = app_id.trim();
     if trimmed.is_empty() || !trimmed.bytes().all(|byte| byte.is_ascii_digit()) {
@@ -1865,6 +1910,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             app_info,
             scan_library,
+            get_disk_usage,
             get_cover,
             remove_game,
             open_folder,
@@ -1922,6 +1968,7 @@ fn main() {
             cloud_save_auto_backup,
             cloud_run_auto_backup,
             older_version,
+            older_import_html,
             open_older_version_steamdb,
             lumacore_status,
             lumacore_install,

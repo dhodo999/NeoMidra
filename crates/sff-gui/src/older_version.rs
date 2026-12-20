@@ -33,6 +33,7 @@ use sff_core::endpoints::{
     FetchOutcome, FreeluaContext, build_details, get_freelua, resolve_build_details_key,
 };
 use sff_core::game_content::{NativeDepotDownloader, download_plan_content_with};
+use sff_core::html_import::parse_depot_manifest_html_file;
 use sff_core::http::{HttpClient, ReqwestClient};
 use sff_core::lua_manager::ParsedLua;
 use sff_core::older_version::{
@@ -73,6 +74,10 @@ pub struct OlderVersionRequest {
     /// handles ownership there).
     #[serde(default = "default_true")]
     pub write_acf: bool,
+    /// Manual `depot_id -> manifest_gid` overrides; bypasses build pin lookup
+    /// when non-empty.
+    #[serde(default)]
+    pub manifest_overrides: BTreeMap<String, String>,
 }
 
 fn default_true() -> bool {
@@ -203,6 +208,20 @@ impl OlderVersionService {
             .ok()
             .map(|key| key.trim().to_string())
             .filter(|key| !key.is_empty())
+    }
+
+    /// Parses a saved SteamDB depot/manifest HTML page into override pins.
+    pub fn import_manifest_html(&self, path: &Path) -> Result<BTreeMap<String, String>, String> {
+        let entries = parse_depot_manifest_html_file(path).map_err(|err| err.to_string())?;
+        let map: BTreeMap<String, String> = entries
+            .into_iter()
+            .filter(|entry| !entry.depot_id.is_empty() && !entry.manifest_id.is_empty())
+            .map(|entry| (entry.depot_id, entry.manifest_id))
+            .collect();
+        if map.is_empty() {
+            return Err("No depot/manifest pairs found in HTML file.".to_string());
+        }
+        Ok(map)
     }
 
     /// Runs the full older-version downgrade flow with real HTTP, Lua provider,
@@ -393,6 +412,11 @@ impl OlderVersionService {
             data_dir: &self.data_dir,
             fetch_lua: deps.fetch_lua,
             fetch_build_pins: deps.fetch_build_pins,
+            manifest_overrides: if request.manifest_overrides.is_empty() {
+                None
+            } else {
+                Some(&request.manifest_overrides)
+            },
             http: deps.http,
             hubcap_key: deps.hubcap_key,
             manifesthub_key: deps.manifesthub_key,

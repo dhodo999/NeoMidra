@@ -10,6 +10,7 @@ const searchEl = document.getElementById("search");
 const refreshBtn = document.getElementById("refresh");
 const toastEl = document.getElementById("toast");
 const steamPathEl = document.getElementById("steam-path");
+const libraryDiskInfo = document.getElementById("library-disk-info");
 const dataDirEl = document.getElementById("data-dir");
 const countEl = document.getElementById("count");
 const versionEl = document.getElementById("version");
@@ -203,6 +204,9 @@ const olderAppId = document.getElementById("older-app-id");
 const olderBuildId = document.getElementById("older-build-id");
 const olderGameName = document.getElementById("older-game-name");
 const olderLibraryPath = document.getElementById("older-library-path");
+const olderHtmlPath = document.getElementById("older-html-path");
+const olderImportHtml = document.getElementById("older-import-html");
+const olderManifests = document.getElementById("older-manifests");
 const olderDownloadContent = document.getElementById("older-download-content");
 const olderUseCm = document.getElementById("older-use-cm");
 const olderWriteAcf = document.getElementById("older-write-acf");
@@ -565,6 +569,16 @@ async function loadCovers() {
   }
 }
 
+async function refreshLibraryDiskInfo() {
+  if (!invoke || !libraryDiskInfo) return;
+  try {
+    const usage = await invoke("get_disk_usage", { path: null });
+    libraryDiskInfo.textContent = `${formatBytes(usage.free)} free of ${formatBytes(usage.total)}`;
+  } catch (err) {
+    libraryDiskInfo.textContent = "";
+  }
+}
+
 async function loadLibrary() {
   if (!invoke) {
     setStatus("Tauri runtime unavailable - run inside the desktop shell.", true);
@@ -576,6 +590,7 @@ async function loadLibrary() {
     games = await invoke("scan_library");
     populateFixGames();
     render();
+    refreshLibraryDiskInfo();
     if (typeof refreshHome === "function") refreshHome();
     if (games.length) {
       setStatus("");
@@ -2709,6 +2724,42 @@ function renderOlderResult(result) {
   }
 }
 
+function parseOlderManifestOverrides(raw) {
+  const overrides = {};
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const parts = trimmed.split(/[=,\s]+/).filter(Boolean);
+    if (parts.length < 2 || !/^\d+$/.test(parts[0]) || !/^\d+$/.test(parts[1])) {
+      throw new Error(`Invalid manifest override line: ${trimmed}`);
+    }
+    overrides[parts[0]] = parts[1];
+  }
+  return overrides;
+}
+
+async function handleOlderImportHtml() {
+  if (!invoke) return;
+  const path = olderHtmlPath.value.trim();
+  if (!path) {
+    showToast("Enter the path to a saved SteamDB depot HTML file");
+    return;
+  }
+  olderImportHtml.disabled = true;
+  try {
+    const overrides = await invoke("older_import_html", { path });
+    const entries = Object.entries(overrides || {}).sort(([a], [b]) => Number(a) - Number(b));
+    olderManifests.value = entries.map(([depot, manifest]) => `${depot}=${manifest}`).join("\n");
+    appendOlderLog(`[desktop] Imported ${entries.length} manifest override(s) from HTML`);
+    showToast(`Imported ${entries.length} manifest override(s)`);
+  } catch (err) {
+    appendOlderLog(`[error] ${err}`);
+    showToast(`HTML import failed: ${err}`);
+  } finally {
+    olderImportHtml.disabled = false;
+  }
+}
+
 async function handleOlderSubmit() {
   if (!invoke || olderRunning) return;
   const appId = olderAppId.value.trim();
@@ -2721,6 +2772,13 @@ async function handleOlderSubmit() {
     showToast("Build ID must be numeric");
     return;
   }
+  let manifestOverrides;
+  try {
+    manifestOverrides = parseOlderManifestOverrides(olderManifests.value);
+  } catch (err) {
+    showToast(String(err.message || err));
+    return;
+  }
   const request = {
     app_id: appId,
     build_id: buildId,
@@ -2729,6 +2787,7 @@ async function handleOlderSubmit() {
     download_content: olderDownloadContent.checked,
     use_cm: olderUseCm.checked,
     write_acf: olderWriteAcf.checked,
+    manifest_overrides: manifestOverrides,
   };
   olderRunning = true;
   olderSubmit.disabled = true;
@@ -3910,6 +3969,7 @@ async function init() {
     olderLibraryPath.value = libraryPathFromGameDir(option.dataset.path || "");
   });
   olderSubmit.addEventListener("click", handleOlderSubmit);
+  olderImportHtml.addEventListener("click", handleOlderImportHtml);
   olderOpenSteamdb.addEventListener("click", handleOlderOpenSteamdb);
   olderClearLog.addEventListener("click", () => {
     olderLog.textContent = "";

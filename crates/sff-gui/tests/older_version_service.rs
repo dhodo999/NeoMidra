@@ -95,6 +95,7 @@ fn request(write_acf: bool) -> OlderVersionRequest {
         download_content: true,
         use_cm: false,
         write_acf,
+        manifest_overrides: BTreeMap::new(),
     }
 }
 
@@ -314,4 +315,43 @@ fn older_version_service_respects_write_acf_platform_behavior() {
             Some("222")
         );
     }
+}
+
+#[test]
+fn older_version_service_uses_manifest_overrides_and_imports_html() {
+    let tmp = TempDir::new("overrides");
+    let steam = tmp.path().join("steam");
+    let data = tmp.path().join("data");
+    seed(&steam);
+    let service = OlderVersionService::new(&steam, &data);
+    let http = NoHttp;
+    let resolve = |_: &str| "Override Game".to_string();
+    let fetch_lua = |_: &str, _: &Path| None;
+    let pin_lookups = RefCell::new(0usize);
+    let fetch_pins = |_: &str| {
+        *pin_lookups.borrow_mut() += 1;
+        None
+    };
+    let download_content = |_: &OlderVersionContentRequest| true;
+    let no_log = |_: &str| {};
+    let deps = OlderVersionDeps::new(&http, &resolve, &fetch_lua, &fetch_pins, &download_content);
+    let mut req = request(false);
+    req.manifest_overrides
+        .insert("731".to_string(), "222".to_string());
+    let result = service.run_with(&req, &deps, &no_log).unwrap();
+    assert_eq!(*pin_lookups.borrow(), 0);
+    assert_eq!(result.pinned.get("731").map(String::as_str), Some("222"));
+    assert_eq!(result.manifest_count, 1);
+    assert!(result.removed > 0);
+
+    let html_path = tmp.path().join("depot.html");
+    write(
+        &html_path,
+        r#"<table><tr data-branch="public"><td><a href="/depot/731/history/?changeid=M:222">Manifest</a></td></tr></table>"#,
+    );
+    let imported = service.import_manifest_html(&html_path).unwrap();
+    assert_eq!(imported.get("731").map(String::as_str), Some("222"));
+    let bad = tmp.path().join("empty.html");
+    write(&bad, "<p>nothing</p>");
+    assert!(service.import_manifest_html(&bad).is_err());
 }

@@ -4133,6 +4133,7 @@ impl CliRuntime for DefaultRuntime {
             data_dir,
             fetch_lua: &fetch_lua,
             fetch_build_pins: &fetch_pins,
+            manifest_overrides: None,
             http: &http,
             hubcap_key: None,
             manifesthub_key: None,

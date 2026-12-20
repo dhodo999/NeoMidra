@@ -128,3 +128,12 @@ fn non_windows_drives_are_empty() {
     assert!(sff_core::disk_utils::iter_accessible_drives().is_empty());
     assert!(sff_core::disk_utils::find_steam_libraries_on_disk().is_empty());
 }
+
+#[test]
+fn disk_usage_reports_volume_totals_for_a_temp_path() {
+    let tmp = TempDir::new("disk-usage");
+    let usage = sff_core::disk_utils::disk_usage(tmp.path()).expect("usage for temp path");
+    assert!(usage.total > 0);
+    assert!(usage.free <= usage.total);
+    assert_eq!(usage.used, usage.total.saturating_sub(usage.free));
+}

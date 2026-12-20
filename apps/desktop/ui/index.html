@@ -150,6 +150,7 @@
         <span>Steam: <code id="steam-path">detecting...</code></span>
         <span>Data: <code id="data-dir">detecting...</code></span>
         <span id="count"></span>
+        <span id="library-disk-info"></span>
       </div>
       <div class="cloud-toolbar">
         <div id="status">Loading library...</div>
@@ -316,6 +317,19 @@
           </label>
           <label>Library path
             <input id="older-library-path" type="text" placeholder="Defaults to Steam root" autocomplete="off">
+          </label>
+        </div>
+        <div class="cloud-panel">
+          <h3 class="cloud-section-title">Advanced: manual manifest overrides</h3>
+          <p class="muted">Optional <code>depot_id=manifest_id</code> lines (one per depot). When filled, the build-pin lookup is skipped. Import a saved SteamDB depot HTML page to fill this automatically.</p>
+          <div class="cloud-toolbar">
+            <label>SteamDB HTML file
+              <input id="older-html-path" type="text" placeholder="Path to saved depot HTML" autocomplete="off" size="44">
+            </label>
+            <button id="older-import-html" type="button">Import HTML</button>
+          </div>
+          <label>Manifest overrides
+            <textarea id="older-manifests" rows="3" placeholder="731=2222222222222222222" spellcheck="false"></textarea>
           </label>
         </div>
         <div class="add-options">

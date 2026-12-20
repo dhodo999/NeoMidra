@@ -70,6 +70,7 @@ fn base_ctx<'a>(
         data_dir: data,
         fetch_lua,
         fetch_build_pins: fetch_pins,
+        manifest_overrides: None,
         http,
         hubcap_key: None,
         manifesthub_key: None,

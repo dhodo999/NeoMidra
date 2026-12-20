@@ -24,6 +24,7 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
 
 - Scans Steam libraries for installed games and managed Lua entries.
 - Shows cached/downloaded Steam header covers as data URLs.
+- Shows the Steam drive's free/total disk space in the header.
 - Opens the game folder and removes SteaMidra metadata or deletes a game.
 
 ### Store
@@ -52,6 +53,8 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
 - Options for content download, Steam CM credentials and ACF writing (Windows queues
   ACF updates instead of rewriting the manifest); streams `older-version-log` and
   summarizes pinned depots, removed lines, manifests, ACF and content status.
+- Manual manifest overrides (`depot=manifest` lines, or import a saved SteamDB depot
+  HTML file) bypass build-pin lookup.
 - Opens the app's SteamDB depots page to find build ids.
 
 ### Fix Game

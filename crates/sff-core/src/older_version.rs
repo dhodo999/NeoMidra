@@ -99,6 +99,8 @@ pub struct OlderVersionContext<'a> {
     pub fetch_lua: &'a dyn Fn(&str, &Path) -> Option<PathBuf>,
     /// Fetches depotbox build pins for a build id.
     pub fetch_build_pins: &'a dyn Fn(&str) -> Option<BuildPins>,
+    /// Manual `depot_id -> manifest_gid` overrides that bypass build pins.
+    pub manifest_overrides: Option<&'a BTreeMap<String, String>>,
     /// HTTP client for manifest downloads.
     pub http: &'a dyn HttpClient,
     /// Optional Hubcap API key.
@@ -192,10 +194,21 @@ pub fn download_older_version_auto(
         }
     }
 
-    log(&format!("Looking up build {build_id}"));
-    let build_pins = (ctx.fetch_build_pins)(build_id)
-        .filter(|pins| !pins.is_empty())
-        .ok_or_else(|| "Build not found. Check the Build ID.".to_string())?;
+    let build_pins = match ctx.manifest_overrides {
+        Some(overrides) if !overrides.is_empty() => {
+            log(&format!(
+                "Using {} manual manifest override(s)",
+                overrides.len()
+            ));
+            overrides.clone()
+        }
+        _ => {
+            log(&format!("Looking up build {build_id}"));
+            (ctx.fetch_build_pins)(build_id)
+                .filter(|pins| !pins.is_empty())
+                .ok_or_else(|| "Build not found. Check the Build ID.".to_string())?
+        }
+    };
 
     let lua_text = std::fs::read_to_string(&lua_path)
         .map_err(|_| "Could not parse the game's Lua.".to_string())?;

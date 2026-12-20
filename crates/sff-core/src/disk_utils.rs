@@ -33,6 +33,47 @@ const CANDIDATE_SUBDIRS: [&str; 5] = [
     "Program Files/Steam",
 ];
 
+/// Disk usage totals for the volume containing a path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DiskUsage {
+    /// Total volume capacity in bytes.
+    pub total: u64,
+    /// Used space in bytes.
+    pub used: u64,
+    /// Available space in bytes.
+    pub free: u64,
+}
+
+/// Returns disk usage for the filesystem hosting `path`.
+pub fn disk_usage(path: &Path) -> Option<DiskUsage> {
+    use sysinfo::Disks;
+
+    let disks = Disks::new_with_refreshed_list().ok()?;
+    let target = path.to_string_lossy().replace('/', "\\");
+    let target_lower = target.to_lowercase();
+    let mut best: Option<(usize, &sysinfo::Disk)> = None;
+    for disk in &disks {
+        let point = disk.mount_point().to_string_lossy().replace('/', "\\");
+        let point_lower = point.to_lowercase();
+        if target_lower.starts_with(&point_lower)
+            && best.is_none_or(|(len, _)| point_lower.len() > len)
+        {
+            best = Some((point_lower.len(), disk));
+        }
+    }
+    let (_, disk) = best?;
+    let total = disk.total_space();
+    let free = disk.available_space();
+    if total == 0 {
+        return None;
+    }
+    Some(DiskUsage {
+        total,
+        used: total.saturating_sub(free),
+        free,
+    })
+}
+
 /// Classification of one drive letter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DriveStatus {
