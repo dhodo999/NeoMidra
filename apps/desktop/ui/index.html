@@ -130,6 +130,42 @@
       text-align: center; padding: 60px 20px; color: var(--muted);
       border: 1px dashed var(--border); border-radius: 14px;
     }
+    .tabs { display: flex; gap: 6px; margin-right: 6px; }
+    .tab.active { background: var(--panel-2); border-color: var(--accent); color: #fff; }
+    .settings-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+    .settings-head h2 { margin: 0 0 4px; font-size: 18px; }
+    .muted { color: var(--muted); font-size: 13px; margin: 0; }
+    .settings-list { display: flex; flex-direction: column; gap: 10px; }
+    .setting-row {
+      display: grid;
+      grid-template-columns: minmax(190px, 1.1fr) minmax(220px, 1.6fr) auto;
+      gap: 12px;
+      align-items: center;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--panel);
+    }
+    .setting-label { font-size: 13px; font-weight: 600; word-break: break-word; }
+    .setting-key { display: block; color: var(--muted); font-size: 11px; font-weight: 400; margin-top: 2px; }
+    .setting-heading { display: flex; align-items: center; }
+    .setting-control { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .setting-control input[type="text"], .setting-control input[type="password"] {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      outline: none;
+      font-size: 13px;
+    }
+    .setting-control input:focus { border-color: var(--accent); }
+    .setting-control input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent); }
+    .setting-row .tag {
+      font-size: 10px; text-transform: uppercase; letter-spacing: 0.4px;
+      color: var(--muted); margin-left: 8px;
+    }
     .toast {
       position: fixed; bottom: 22px; right: 22px;
       background: var(--panel-2); border: 1px solid var(--border);
@@ -151,19 +187,34 @@
       </div>
     </div>
     <div class="toolbar">
+      <div class="tabs">
+        <button id="tab-library" class="tab active">Library</button>
+        <button id="tab-settings" class="tab">Settings</button>
+      </div>
       <input id="search" type="search" placeholder="Search games..." autocomplete="off">
       <button id="refresh" class="primary">Refresh</button>
     </div>
   </header>
 
   <main>
-    <div class="meta">
-      <span>Steam: <code id="steam-path">detecting...</code></span>
-      <span>Data: <code id="data-dir">detecting...</code></span>
-      <span id="count"></span>
-    </div>
-    <div id="status">Loading library...</div>
-    <div id="grid" class="grid"></div>
+    <section id="view-library">
+      <div class="meta">
+        <span>Steam: <code id="steam-path">detecting...</code></span>
+        <span>Data: <code id="data-dir">detecting...</code></span>
+        <span id="count"></span>
+      </div>
+      <div id="status">Loading library...</div>
+      <div id="grid" class="grid"></div>
+    </section>
+    <section id="view-settings" hidden>
+      <div class="settings-head">
+        <div>
+          <h2>Settings</h2>
+          <p class="muted">Preferences are stored in <code>settings.bin</code> under the data directory.</p>
+        </div>
+      </div>
+      <div id="settings-list" class="settings-list"></div>
+    </section>
   </main>
 
   <div id="toast" class="toast"></div>

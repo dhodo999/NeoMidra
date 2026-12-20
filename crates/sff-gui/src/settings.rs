@@ -1,0 +1,182 @@
+// SteaMidra - Steam game setup and manifest tool (SFF)
+// Copyright (c) 2025-2026 Midrag (https://github.com/Midrags)
+//
+// This file is part of SteaMidra.
+//
+// SteaMidra is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// SteaMidra is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with SteaMidra.  If not, see <https://www.gnu.org/licenses/>.
+
+//! Desktop settings service over the core `settings.bin` store.
+
+use std::path::{Path, PathBuf};
+
+use sff_core::settings::{SettingsStore as CoreSettingsStore, json_to_value, value_to_json};
+use sff_core::settings_keys::{SETTINGS, SettingKind, find};
+
+/// One setting row for the desktop settings UI.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SettingField {
+    /// Storage key inside `settings.bin`.
+    pub key: String,
+    /// Display label.
+    pub label: String,
+    /// True for encrypted/secret settings.
+    pub secret: bool,
+    /// Value shape: `bool`, `str` or `dict`.
+    pub kind: String,
+    /// Current string value; secrets are masked as `[ENCRYPTED]`.
+    pub value: String,
+}
+
+/// Reads and writes preferences under `<data_dir>/settings.bin`.
+#[derive(Debug, Clone)]
+pub struct SettingsService {
+    data_dir: PathBuf,
+}
+
+impl SettingsService {
+    /// Creates a settings service for `data_dir`.
+    pub fn new(data_dir: impl Into<PathBuf>) -> SettingsService {
+        SettingsService {
+            data_dir: data_dir.into(),
+        }
+    }
+
+    /// Data directory holding `settings.bin`.
+    pub fn data_dir(&self) -> &Path {
+        &self.data_dir
+    }
+
+    fn store(&self) -> CoreSettingsStore {
+        CoreSettingsStore::new(
+            self.data_dir.join("settings.bin"),
+            self.data_dir.join(".sff_encryption_key"),
+        )
+    }
+
+    /// Lists every known setting with its current value.
+    pub fn list_settings(&self) -> Result<Vec<SettingField>, String> {
+        let store = self.store();
+        let mut fields = Vec::with_capacity(SETTINGS.len());
+        for def in SETTINGS {
+            let value = if def.secret {
+                match store
+                    .get(def.key)
+                    .map_err(|err| format!("failed to read setting {}: {err}", def.key))?
+                {
+                    Some(_) => "[ENCRYPTED]".to_string(),
+                    None => String::new(),
+                }
+            } else if def.kind == SettingKind::Map {
+                String::new()
+            } else {
+                format_stored_value(
+                    store
+                        .get(def.key)
+                        .map_err(|err| format!("failed to read setting {}: {err}", def.key))?
+                        .as_ref(),
+                )
+            };
+            fields.push(SettingField {
+                key: def.key.to_string(),
+                label: def.label.to_string(),
+                secret: def.secret,
+                kind: kind_name(def.kind).to_string(),
+                value,
+            });
+        }
+        Ok(fields)
+    }
+
+    /// Reads one setting value, decrypting secrets.
+    pub fn get_value(&self, key: &str) -> Result<String, String> {
+        let def = find(key).ok_or_else(|| format!("unknown setting: {key}"))?;
+        let store = self.store();
+        if def.secret {
+            let value = store
+                .get_hidden(key)
+                .map_err(|err| format!("failed to read secret setting {key}: {err}"))?;
+            return Ok(value.unwrap_or_default());
+        }
+        let value = store
+            .get(key)
+            .map_err(|err| format!("failed to read setting {key}: {err}"))?;
+        Ok(format_stored_value(value.as_ref()))
+    }
+
+    /// Writes one setting value from its string representation.
+    pub fn set_value(&self, key: &str, raw: &str) -> Result<(), String> {
+        let def = find(key).ok_or_else(|| format!("unknown setting: {key}"))?;
+        let store = self.store();
+        if def.secret {
+            return store
+                .set_hidden(key, raw)
+                .map_err(|err| format!("failed to save secret setting {key}: {err}"));
+        }
+        match def.kind {
+            SettingKind::Bool => {
+                let flag = parse_bool(raw)
+                    .ok_or_else(|| format!("invalid boolean value for {key}: {raw}"))?;
+                let value = json_to_value(&serde_json::Value::Bool(flag))
+                    .ok_or_else(|| format!("invalid boolean value for {key}: {raw}"))?;
+                store
+                    .set(key, value)
+                    .map_err(|err| format!("failed to save setting {key}: {err}"))
+            }
+            SettingKind::Str => {
+                let value = json_to_value(&serde_json::Value::String(raw.to_string()))
+                    .ok_or_else(|| format!("invalid string value for {key}"))?;
+                store
+                    .set(key, value)
+                    .map_err(|err| format!("failed to save setting {key}: {err}"))
+            }
+            SettingKind::Map => Err(format!(
+                "setting {key} is a map and cannot be edited as text"
+            )),
+        }
+    }
+}
+
+fn format_stored_value(value: Option<&rmpv::Value>) -> String {
+    let Some(value) = value else {
+        return String::new();
+    };
+    match value_to_json(value) {
+        Some(serde_json::Value::Bool(flag)) => {
+            if flag {
+                "True".to_string()
+            } else {
+                "False".to_string()
+            }
+        }
+        Some(serde_json::Value::String(text)) => text,
+        Some(serde_json::Value::Object(_)) | None => String::new(),
+        Some(other) => other.to_string(),
+    }
+}
+
+fn parse_bool(raw: &str) -> Option<bool> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "true" | "1" | "yes" | "on" => Some(true),
+        "false" | "0" | "no" | "off" => Some(false),
+        _ => None,
+    }
+}
+
+fn kind_name(kind: SettingKind) -> &'static str {
+    match kind {
+        SettingKind::Bool => "bool",
+        SettingKind::Str => "str",
+        SettingKind::Map => "dict",
+    }
+}

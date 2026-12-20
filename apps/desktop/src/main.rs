@@ -24,14 +24,19 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::path::{Path, PathBuf};
+use std::sync::RwLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use sff_core::http::{HttpClient, ReqwestClient};
-use sff_gui::{LibraryGame, LibraryService, RemoveMode, RemoveResult};
+use sff_gui::{
+    LibraryGame, LibraryService, RemoveMode, RemoveResult, SettingField, SettingsService,
+};
 use tauri::State;
 
 struct AppState {
-    service: LibraryService,
+    service: RwLock<LibraryService>,
+    settings: SettingsService,
+    data_dir: PathBuf,
 }
 
 #[derive(serde::Serialize)]
@@ -98,18 +103,27 @@ fn detect_data_dir() -> PathBuf {
     PathBuf::from(".")
 }
 
+fn service_snapshot(state: &State<'_, AppState>) -> Result<LibraryService, String> {
+    state
+        .service
+        .read()
+        .map(|guard| guard.clone())
+        .map_err(|_| "app state lock poisoned".to_string())
+}
+
 #[tauri::command]
-fn app_info(state: State<'_, AppState>) -> AppInfo {
-    AppInfo {
-        steam_path: state.service.steam_path.display().to_string(),
-        data_dir: state.service.data_dir.display().to_string(),
+fn app_info(state: State<'_, AppState>) -> Result<AppInfo, String> {
+    let service = service_snapshot(&state)?;
+    Ok(AppInfo {
+        steam_path: service.steam_path.display().to_string(),
+        data_dir: state.data_dir.display().to_string(),
         version: env!("CARGO_PKG_VERSION").to_string(),
-    }
+    })
 }
 
 #[tauri::command]
 async fn scan_library(state: State<'_, AppState>) -> Result<Vec<LibraryGame>, String> {
-    let service = state.service.clone();
+    let service = service_snapshot(&state)?;
     tauri::async_runtime::spawn_blocking(move || service.scan())
         .await
         .map_err(|err| format!("library scan failed: {err}"))
@@ -121,7 +135,7 @@ async fn get_cover(
     app_id: String,
     download: bool,
 ) -> Result<Option<String>, String> {
-    let service = state.service.clone();
+    let service = service_snapshot(&state)?;
     tauri::async_runtime::spawn_blocking(move || {
         let client = if download {
             ReqwestClient::new().ok()
@@ -142,7 +156,7 @@ async fn remove_game(
     game_path: String,
     mode: String,
 ) -> Result<RemoveResult, String> {
-    let service = state.service.clone();
+    let service = service_snapshot(&state)?;
     let remove_mode = RemoveMode::parse(&mode);
     tauri::async_runtime::spawn_blocking(move || {
         service.remove_game(&app_id, &game_path, remove_mode)
@@ -166,18 +180,62 @@ fn open_folder(path: String) -> Result<(), String> {
         .map_err(|err| format!("could not open folder: {err}"))
 }
 
+#[tauri::command]
+fn list_settings(state: State<'_, AppState>) -> Result<Vec<SettingField>, String> {
+    state.settings.list_settings()
+}
+
+#[tauri::command]
+fn get_setting(state: State<'_, AppState>, key: String) -> Result<String, String> {
+    state.settings.get_value(&key)
+}
+
+#[tauri::command]
+fn set_setting(state: State<'_, AppState>, key: String, value: String) -> Result<(), String> {
+    if key == "steam_path" {
+        let trimmed = value.trim();
+        if trimmed.is_empty() || !Path::new(trimmed).is_dir() {
+            return Err(format!("Steam path does not exist: {trimmed}"));
+        }
+        state.settings.set_value(&key, trimmed)?;
+        let mut guard = state
+            .service
+            .write()
+            .map_err(|_| "app state lock poisoned".to_string())?;
+        guard.steam_path = PathBuf::from(trimmed);
+        return Ok(());
+    }
+    state.settings.set_value(&key, &value)
+}
+
 fn main() {
-    let steam_path = detect_steam_path();
     let data_dir = detect_data_dir();
-    let service = LibraryService::new(steam_path, data_dir);
+    let settings = SettingsService::new(&data_dir);
+    let stored_steam = settings
+        .get_value("steam_path")
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .filter(|path| path.is_dir());
+    let steam_path = stored_steam.unwrap_or_else(detect_steam_path);
+    let service = LibraryService::new(steam_path, data_dir.clone());
+    let state = AppState {
+        service: RwLock::new(service),
+        settings,
+        data_dir,
+    };
     let result = tauri::Builder::default()
-        .manage(AppState { service })
+        .manage(state)
         .invoke_handler(tauri::generate_handler![
             app_info,
             scan_library,
             get_cover,
             remove_game,
-            open_folder
+            open_folder,
+            list_settings,
+            get_setting,
+            set_setting
         ])
         .run(tauri::generate_context!());
     if let Err(err) = result {

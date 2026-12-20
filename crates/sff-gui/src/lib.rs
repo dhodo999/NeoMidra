@@ -16,7 +16,11 @@
 // You should have received a copy of the GNU General Public License
 // along with SteaMidra.  If not, see <https://www.gnu.org/licenses/>.
 
-//! GUI-facing library service shared by the Tauri desktop shell and its tests.
+//! GUI-facing services shared by the Tauri desktop shell and its tests.
+
+mod settings;
+
+pub use settings::{SettingField, SettingsService};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;

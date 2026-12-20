@@ -1,4 +1,4 @@
-// SteaMidra desktop library view logic.
+// SteaMidra desktop library + settings view logic.
 const invoke = window.__TAURI__ && window.__TAURI__.core
   ? window.__TAURI__.core.invoke
   : null;
@@ -12,8 +12,15 @@ const steamPathEl = document.getElementById("steam-path");
 const dataDirEl = document.getElementById("data-dir");
 const countEl = document.getElementById("count");
 const versionEl = document.getElementById("version");
+const tabLibrary = document.getElementById("tab-library");
+const tabSettings = document.getElementById("tab-settings");
+const viewLibrary = document.getElementById("view-library");
+const viewSettings = document.getElementById("view-settings");
+const settingsList = document.getElementById("settings-list");
 
 let games = [];
+let settingsFields = [];
+let currentView = "library";
 let toastTimer = null;
 
 function setStatus(message, isError = false) {
@@ -27,6 +34,17 @@ function showToast(message) {
   toastEl.classList.add("show");
   if (toastTimer) clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toastEl.classList.remove("show"), 4200);
+}
+
+function switchView(view) {
+  currentView = view;
+  viewLibrary.hidden = view !== "library";
+  viewSettings.hidden = view !== "settings";
+  tabLibrary.classList.toggle("active", view === "library");
+  tabSettings.classList.toggle("active", view === "settings");
+  searchEl.style.display = view === "library" ? "" : "none";
+  refreshBtn.style.display = view === "library" ? "" : "none";
+  if (view === "settings") loadSettings();
 }
 
 function visibleGames() {
@@ -170,6 +188,117 @@ async function loadLibrary() {
   }
 }
 
+async function refreshInfo() {
+  if (!invoke) return;
+  try {
+    const info = await invoke("app_info");
+    steamPathEl.textContent = info.steam_path || "(not detected)";
+    dataDirEl.textContent = info.data_dir || "(unknown)";
+    versionEl.textContent = `Rust desktop shell v${info.version}`;
+  } catch (err) {
+    console.debug("app_info failed", err);
+  }
+}
+
+async function loadSettings() {
+  if (!invoke) return;
+  settingsList.replaceChildren();
+  const loading = document.createElement("p");
+  loading.className = "muted";
+  loading.textContent = "Loading settings...";
+  settingsList.appendChild(loading);
+  try {
+    settingsFields = await invoke("list_settings");
+    settingsFields.sort((a, b) => {
+      if (a.key === "steam_path") return -1;
+      if (b.key === "steam_path") return 1;
+      return 0;
+    });
+    renderSettings();
+  } catch (err) {
+    settingsList.replaceChildren();
+    const error = document.createElement("p");
+    error.className = "muted";
+    error.textContent = `Failed to load settings: ${err}`;
+    settingsList.appendChild(error);
+  }
+}
+
+function renderSettings() {
+  settingsList.replaceChildren();
+  for (const field of settingsFields) {
+    const row = document.createElement("div");
+    row.className = "setting-row";
+
+    const label = document.createElement("div");
+    label.className = "setting-label";
+    const heading = document.createElement("div");
+    heading.className = "setting-heading";
+    heading.textContent = field.label || field.key;
+    if (field.secret) {
+      const tag = document.createElement("span");
+      tag.className = "tag";
+      tag.textContent = "encrypted";
+      heading.appendChild(tag);
+    }
+    label.appendChild(heading);
+    const key = document.createElement("span");
+    key.className = "setting-key";
+    key.textContent = field.key;
+    label.appendChild(key);
+    row.appendChild(label);
+
+    const control = document.createElement("div");
+    control.className = "setting-control";
+    let input;
+    if (field.kind === "bool") {
+      input = document.createElement("input");
+      input.type = "checkbox";
+      input.checked = field.value === "True";
+    } else {
+      input = document.createElement("input");
+      input.type = field.secret ? "password" : "text";
+      if (field.secret && field.value === "[ENCRYPTED]") {
+        input.placeholder = "Saved (encrypted) - type to replace";
+        input.value = "";
+      } else {
+        input.value = field.value || "";
+      }
+      input.disabled = field.kind === "dict";
+      if (field.kind === "dict") input.placeholder = "(map value)";
+    }
+    control.appendChild(input);
+    row.appendChild(control);
+
+    const save = makeButton("Save", "primary", async () => {
+      const value = field.kind === "bool"
+        ? (input.checked ? "true" : "false")
+        : input.value;
+      save.disabled = true;
+      try {
+        await invoke("set_setting", { key: field.key, value });
+        field.value = field.kind === "bool"
+          ? (input.checked ? "True" : "False")
+          : (field.secret ? "[ENCRYPTED]" : value);
+        showToast(`Saved ${field.label || field.key}`);
+        if (field.key === "steam_path") {
+          await refreshInfo();
+          await loadLibrary();
+        } else if (field.secret) {
+          input.value = "";
+          input.placeholder = "Saved (encrypted) - type to replace";
+        }
+      } catch (err) {
+        showToast(`Save failed: ${err}`);
+      } finally {
+        save.disabled = false;
+      }
+    });
+    row.appendChild(save);
+    settingsList.appendChild(row);
+  }
+}
+
 async function openFolder(game) {
   try {
     await invoke("open_folder", { path: game.path });
@@ -200,19 +329,14 @@ async function removeGame(game, mode) {
 async function init() {
   searchEl.addEventListener("input", render);
   refreshBtn.addEventListener("click", loadLibrary);
+  tabLibrary.addEventListener("click", () => switchView("library"));
+  tabSettings.addEventListener("click", () => switchView("settings"));
   if (!invoke) {
     await loadLibrary();
     return;
   }
-  try {
-    const info = await invoke("app_info");
-    steamPathEl.textContent = info.steam_path || "(not detected)";
-    dataDirEl.textContent = info.data_dir || "(unknown)";
-    versionEl.textContent = `Rust desktop shell v${info.version}`;
-  } catch (err) {
-    console.debug("app_info failed", err);
-  }
-  await loadLibrary();
+  await refreshInfo();
+  if (currentView === "library") await loadLibrary();
 }
 
 init();

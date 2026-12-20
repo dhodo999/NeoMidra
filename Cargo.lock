@@ -2951,6 +2951,7 @@ name = "sff-gui"
 version = "6.10.1"
 dependencies = [
  "base64 0.23.1",
+ "rmpv",
  "serde",
  "serde_json",
  "sff-core",
