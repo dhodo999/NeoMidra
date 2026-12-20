@@ -10,6 +10,14 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
 - Shows cached/downloaded Steam header covers as data URLs.
 - Opens the game folder and removes SteaMidra metadata or deletes a game.
 
+### Add Game
+
+- Local Lua/ZIP or Freelua/Ryuu/Hubcap/DepotBox source, optional build ID/output root.
+- Streams `add-game-log` and `download-progress` events; `Cancel download`
+  signals cancellation between depots.
+- Optionally downloads content with the native CDN downloader and Steam CM
+  credentials (degrades to no-CM on connection failure).
+
 ### Settings
 
 - Lists `settings.bin` preferences through `sff-gui::SettingsService`.

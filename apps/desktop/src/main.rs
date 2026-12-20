@@ -23,20 +23,32 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::RwLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use sff_core::http::{HttpClient, ReqwestClient};
 use sff_gui::{
-    LibraryGame, LibraryService, RemoveMode, RemoveResult, SettingField, SettingsService,
+    AddGameRequest, AddGameResult, AddGameService, LibraryGame, LibraryService, RemoveMode,
+    RemoveResult, SettingField, SettingsService,
 };
-use tauri::State;
+use tauri::{AppHandle, Emitter, State};
 
 struct AppState {
     service: RwLock<LibraryService>,
     settings: SettingsService,
     data_dir: PathBuf,
+    cancel_flags: Mutex<HashMap<String, Arc<AtomicBool>>>,
+}
+
+#[derive(serde::Serialize, Clone)]
+struct DownloadProgressEvent {
+    app_id: String,
+    current: u64,
+    total: u64,
+    percent: u32,
 }
 
 #[derive(serde::Serialize)]
@@ -181,6 +193,93 @@ fn open_folder(path: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+async fn add_game(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    request: AddGameRequest,
+) -> Result<AddGameResult, String> {
+    let service = service_snapshot(&state)?;
+    let app_id = request.app_id.trim().to_string();
+    if app_id.is_empty() || !app_id.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(format!("invalid app id: {app_id}"));
+    }
+    let add_service = AddGameService::new(&service.steam_path, &state.data_dir);
+    let cancel = Arc::new(AtomicBool::new(false));
+    state
+        .cancel_flags
+        .lock()
+        .map_err(|_| "cancel state lock poisoned".to_string())?
+        .insert(app_id.clone(), Arc::clone(&cancel));
+    let job_app_id = app_id.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let http = ReqwestClient::new()
+            .map_err(|err| format!("could not initialize HTTP client: {err}"))?;
+        let log_app = app.clone();
+        let log = move |line: &str| {
+            let _ = log_app.emit("add-game-log", line.to_string());
+        };
+        let progress_app = app.clone();
+        let progress_app_id = job_app_id.clone();
+        let progress = move |current: u64, total: u64| {
+            let percent = current
+                .saturating_mul(100)
+                .checked_div(total)
+                .unwrap_or(100)
+                .min(100) as u32;
+            let _ = progress_app.emit(
+                "download-progress",
+                DownloadProgressEvent {
+                    app_id: progress_app_id.clone(),
+                    current,
+                    total,
+                    percent,
+                },
+            );
+        };
+        let mut result = add_service.add_game_with(&request, &http, &log)?;
+        if request.download_content {
+            if result.plan_path.is_none() {
+                return Err(format!(
+                    "no download plan was produced for app {}",
+                    result.app_id
+                ));
+            }
+            let cancel_ref = &cancel;
+            let cancel_fn = || cancel_ref.load(Ordering::Relaxed);
+            let output_root = request.output_root.as_deref().map(Path::new);
+            let download = add_service.download_game_with(
+                &request.app_id,
+                output_root,
+                request.use_cm,
+                &cancel_fn,
+                &progress,
+                &log,
+            )?;
+            result.download = Some(download);
+        }
+        Ok(result)
+    })
+    .await
+    .map_err(|err| format!("add game failed: {err}"))?;
+    if let Ok(mut flags) = state.cancel_flags.lock() {
+        flags.remove(&app_id);
+    }
+    result
+}
+
+#[tauri::command]
+fn cancel_download(state: State<'_, AppState>, app_id: String) -> bool {
+    let Ok(flags) = state.cancel_flags.lock() else {
+        return false;
+    };
+    let Some(flag) = flags.get(&app_id) else {
+        return false;
+    };
+    flag.store(true, Ordering::Relaxed);
+    true
+}
+
+#[tauri::command]
 fn list_settings(state: State<'_, AppState>) -> Result<Vec<SettingField>, String> {
     state.settings.list_settings()
 }
@@ -224,6 +323,7 @@ fn main() {
         service: RwLock::new(service),
         settings,
         data_dir,
+        cancel_flags: Mutex::new(HashMap::new()),
     };
     let result = tauri::Builder::default()
         .manage(state)
@@ -233,6 +333,8 @@ fn main() {
             get_cover,
             remove_game,
             open_folder,
+            add_game,
+            cancel_download,
             list_settings,
             get_setting,
             set_setting

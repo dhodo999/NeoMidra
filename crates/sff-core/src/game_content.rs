@@ -35,6 +35,8 @@ pub enum ContentDownloadError {
     InvalidPlan(String),
     /// Filesystem error.
     Io(io::Error),
+    /// Download was canceled before the next depot started.
+    Canceled,
 }
 
 impl fmt::Display for ContentDownloadError {
@@ -47,6 +49,7 @@ impl fmt::Display for ContentDownloadError {
                 write!(f, "invalid download plan: {reason}")
             }
             ContentDownloadError::Io(err) => write!(f, "i/o error: {err}"),
+            ContentDownloadError::Canceled => write!(f, "download canceled"),
         }
     }
 }
@@ -100,6 +103,30 @@ pub fn download_plan_content_with(
     downloader: &dyn DepotContentDownloader,
     log: &dyn Fn(&str),
 ) -> Result<ContentDownloadReport, ContentDownloadError> {
+    download_plan_content_with_hooks(
+        plan,
+        output_root,
+        app_id,
+        downloader,
+        &|| false,
+        &|_, _| {},
+        log,
+    )
+}
+
+/// Downloads every depot in `plan` with optional cancellation and progress hooks.
+///
+/// `cancel` is checked before each depot; `progress` receives
+/// `(completed_depots, total_depots)` after each successful or failed depot.
+pub fn download_plan_content_with_hooks(
+    plan: &DownloadPlan,
+    output_root: &Path,
+    app_id: &str,
+    downloader: &dyn DepotContentDownloader,
+    cancel: &dyn Fn() -> bool,
+    progress: &dyn Fn(u64, u64),
+    log: &dyn Fn(&str),
+) -> Result<ContentDownloadReport, ContentDownloadError> {
     let app_id = app_id.trim();
     if app_id.is_empty() || !app_id.bytes().all(|byte| byte.is_ascii_digit()) {
         return Err(ContentDownloadError::InvalidAppId(app_id.to_string()));
@@ -110,12 +137,20 @@ pub fn download_plan_content_with(
     let fallback_app_id = app_id
         .parse::<u64>()
         .map_err(|_| ContentDownloadError::InvalidAppId(app_id.to_string()))?;
+    if cancel() {
+        return Err(ContentDownloadError::Canceled);
+    }
     let output_dir = resolve_output(output_root, app_id, plan);
     std::fs::create_dir_all(&output_dir)?;
     let mut downloaded_bytes = 0u64;
     let mut completed_depots = 0usize;
     let mut failed_depots = Vec::new();
+    let total_depots = plan.depots.len() as u64;
+    let mut finished_depots = 0u64;
     for depot in &plan.depots {
+        if cancel() {
+            return Err(ContentDownloadError::Canceled);
+        }
         let request = DepotContentRequest {
             app_id: depot.app_id.unwrap_or(fallback_app_id),
             depot,
@@ -135,6 +170,8 @@ pub fn download_plan_content_with(
                 log(&format!("[content] Depot {} failed: {err}", depot.depot_id));
             }
         }
+        finished_depots = finished_depots.saturating_add(1);
+        progress(finished_depots, total_depots);
     }
     Ok(ContentDownloadReport {
         output_dir,

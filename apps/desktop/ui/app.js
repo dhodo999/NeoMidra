@@ -13,15 +13,40 @@ const dataDirEl = document.getElementById("data-dir");
 const countEl = document.getElementById("count");
 const versionEl = document.getElementById("version");
 const tabLibrary = document.getElementById("tab-library");
+const tabAdd = document.getElementById("tab-add");
 const tabSettings = document.getElementById("tab-settings");
 const viewLibrary = document.getElementById("view-library");
+const viewAdd = document.getElementById("view-add");
 const viewSettings = document.getElementById("view-settings");
 const settingsList = document.getElementById("settings-list");
+const addForm = document.getElementById("add-form");
+const addAppId = document.getElementById("add-app-id");
+const addName = document.getElementById("add-name");
+const addSource = document.getElementById("add-source");
+const addLocalField = document.getElementById("add-local-field");
+const addLocalPath = document.getElementById("add-local-path");
+const addKeyField = document.getElementById("add-key-field");
+const addKey = document.getElementById("add-key");
+const addPremiumField = document.getElementById("add-ryuu-premium-field");
+const addPremium = document.getElementById("add-premium");
+const addBuildId = document.getElementById("add-build-id");
+const addOutputRoot = document.getElementById("add-output-root");
+const addDownloadContent = document.getElementById("add-download-content");
+const addUseCm = document.getElementById("add-use-cm");
+const addPinManifests = document.getElementById("add-pin-manifests");
+const addWriteAcf = document.getElementById("add-write-acf");
+const addSubmit = document.getElementById("add-submit");
+const addCancel = document.getElementById("add-cancel");
+const addClearLog = document.getElementById("add-clear-log");
+const addProgressText = document.getElementById("add-progress-text");
+const addProgressBar = document.getElementById("add-progress-bar");
+const addLog = document.getElementById("add-log");
 
 let games = [];
 let settingsFields = [];
 let currentView = "library";
 let toastTimer = null;
+let activeAddAppId = null;
 
 function setStatus(message, isError = false) {
   statusEl.textContent = message;
@@ -39,8 +64,10 @@ function showToast(message) {
 function switchView(view) {
   currentView = view;
   viewLibrary.hidden = view !== "library";
+  viewAdd.hidden = view !== "add";
   viewSettings.hidden = view !== "settings";
   tabLibrary.classList.toggle("active", view === "library");
+  tabAdd.classList.toggle("active", view === "add");
   tabSettings.classList.toggle("active", view === "settings");
   searchEl.style.display = view === "library" ? "" : "none";
   refreshBtn.style.display = view === "library" ? "" : "none";
@@ -299,6 +326,145 @@ function renderSettings() {
   }
 }
 
+function appendAddLog(line) {
+  const text = String(line ?? "");
+  const prefix = addLog.textContent && !addLog.textContent.endsWith("\n") ? "\n" : "";
+  addLog.textContent += prefix + text + "\n";
+  addLog.scrollTop = addLog.scrollHeight;
+}
+
+function updateSourceFields() {
+  const kind = addSource.value;
+  addLocalField.hidden = kind !== "local";
+  addKeyField.hidden = kind === "local" || kind === "freelua";
+  addPremiumField.hidden = kind !== "ryuu";
+}
+
+function resetAddProgress() {
+  addProgressBar.style.width = "0%";
+  addProgressText.textContent = "Idle";
+}
+
+async function handleAddSubmit(event) {
+  event.preventDefault();
+  if (!invoke) {
+    showToast("Tauri runtime unavailable");
+    return;
+  }
+  const appId = addAppId.value.trim();
+  if (!/^\d+$/.test(appId)) {
+    showToast("App ID must be numeric");
+    return;
+  }
+  const kind = addSource.value;
+  let source;
+  if (kind === "local") {
+    const path = addLocalPath.value.trim();
+    if (!path) {
+      showToast("Enter the local .lua or .zip path");
+      return;
+    }
+    source = { kind: "local", path };
+  } else if (kind === "freelua") {
+    source = { kind: "freelua" };
+  } else if (kind === "ryuu") {
+    const key = addKey.value.trim();
+    if (!key) {
+      showToast("Enter the Ryuu key");
+      return;
+    }
+    source = {
+      kind: "ryuu",
+      key,
+      premium: addPremium.checked,
+      branch: null,
+      file_type: null,
+    };
+  } else {
+    const key = addKey.value.trim();
+    if (!key) {
+      showToast(`Enter the ${kind} API key`);
+      return;
+    }
+    source = { kind, key };
+  }
+  const request = {
+    app_id: appId,
+    game_name: addName.value.trim() || null,
+    source,
+    library_path: null,
+    build_id: addBuildId.value.trim() || null,
+    manifest_overrides: {},
+    pin_manifests: addPinManifests.checked,
+    write_acf: addWriteAcf.checked,
+    use_hubcap: false,
+    hubcap_key: kind === "hubcap" ? addKey.value.trim() : null,
+    manifesthub_key: null,
+    download_content: addDownloadContent.checked,
+    use_cm: addUseCm.checked,
+    output_root: addOutputRoot.value.trim() || null,
+  };
+  activeAddAppId = appId;
+  addSubmit.disabled = true;
+  addCancel.disabled = !request.download_content;
+  addLog.textContent = "";
+  resetAddProgress();
+  addProgressText.textContent = request.download_content
+    ? "Starting..."
+    : "Adding metadata...";
+  appendAddLog(`[desktop] Starting Add Game for ${appId}`);
+  try {
+    const result = await invoke("add_game", { request });
+    appendAddLog(`[desktop] Done: ${result.game_name || result.app_id}`);
+    if (result.download) {
+      appendAddLog(
+        `[desktop] Download finished: ${result.download.completed_depots}/${result.download.total_depots} depot(s), ${result.download.downloaded_bytes} bytes`
+      );
+      addProgressBar.style.width = "100%";
+      addProgressText.textContent = "Download complete";
+    } else {
+      addProgressText.textContent = "Add complete";
+    }
+    showToast(`Added ${result.game_name || result.app_id}`);
+    await loadLibrary();
+  } catch (err) {
+    appendAddLog(`[error] ${err}`);
+    addProgressText.textContent = "Failed";
+    showToast(`Add game failed: ${err}`);
+  } finally {
+    activeAddAppId = null;
+    addSubmit.disabled = false;
+    addCancel.disabled = true;
+  }
+}
+
+async function handleAddCancel() {
+  if (!invoke || !activeAddAppId) return;
+  addCancel.disabled = true;
+  appendAddLog("[desktop] Cancellation requested...");
+  try {
+    const signaled = await invoke("cancel_download", { appId: activeAddAppId });
+    appendAddLog(
+      signaled ? "[desktop] Cancel signaled" : "[desktop] No active download to cancel"
+    );
+  } catch (err) {
+    appendAddLog(`[error] Cancel failed: ${err}`);
+  }
+}
+
+async function initAddEvents() {
+  if (!window.__TAURI__ || !window.__TAURI__.event) return;
+  await window.__TAURI__.event.listen("add-game-log", (event) => {
+    appendAddLog(event.payload);
+  });
+  await window.__TAURI__.event.listen("download-progress", (event) => {
+    const data = event.payload || {};
+    const percent = Number(data.percent || 0);
+    addProgressBar.style.width = `${percent}%`;
+    addProgressText.textContent = `${percent}% (${data.current}/${data.total} depots)`;
+  });
+}
+
 async function openFolder(game) {
   try {
     await invoke("open_folder", { path: game.path });
@@ -330,11 +496,20 @@ async function init() {
   searchEl.addEventListener("input", render);
   refreshBtn.addEventListener("click", loadLibrary);
   tabLibrary.addEventListener("click", () => switchView("library"));
+  tabAdd.addEventListener("click", () => switchView("add"));
   tabSettings.addEventListener("click", () => switchView("settings"));
+  addSource.addEventListener("change", updateSourceFields);
+  addForm.addEventListener("submit", handleAddSubmit);
+  addCancel.addEventListener("click", handleAddCancel);
+  addClearLog.addEventListener("click", () => {
+    addLog.textContent = "";
+  });
+  updateSourceFields();
   if (!invoke) {
     await loadLibrary();
     return;
   }
+  await initAddEvents();
   await refreshInfo();
   if (currentView === "library") await loadLibrary();
 }

@@ -166,6 +166,47 @@
       font-size: 10px; text-transform: uppercase; letter-spacing: 0.4px;
       color: var(--muted); margin-left: 8px;
     }
+    .add-form { display: flex; flex-direction: column; gap: 16px; }
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 12px;
+    }
+    .form-grid label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #cbd5e1; }
+    .form-grid input, .form-grid select {
+      padding: 9px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--text);
+      outline: none;
+      font-size: 13px;
+    }
+    .form-grid input:focus, .form-grid select:focus { border-color: var(--accent); }
+    .required { color: #f87171; }
+    .check-line { display: flex; align-items: center; gap: 8px; padding: 8px 0; font-size: 13px; }
+    .add-options { display: flex; flex-wrap: wrap; gap: 16px; font-size: 13px; color: #cbd5e1; }
+    .add-options label { display: flex; align-items: center; gap: 7px; }
+    .tasks { display: flex; flex-direction: column; gap: 12px; }
+    .progress-wrap { display: flex; flex-direction: column; gap: 6px; }
+    .progress-label { color: var(--muted); font-size: 12px; }
+    .progress-track { height: 8px; border-radius: 999px; background: var(--panel); border: 1px solid var(--border); overflow: hidden; }
+    .progress-bar { height: 100%; width: 0%; background: linear-gradient(90deg, #2563eb, #7c3aed); transition: width 160ms ease; }
+    .log-box {
+      margin: 0;
+      min-height: 180px;
+      max-height: 320px;
+      overflow: auto;
+      padding: 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #0b0e13;
+      color: #cbd5e1;
+      font-size: 12px;
+      line-height: 1.45;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
     .toast {
       position: fixed; bottom: 22px; right: 22px;
       background: var(--panel-2); border: 1px solid var(--border);
@@ -189,6 +230,7 @@
     <div class="toolbar">
       <div class="tabs">
         <button id="tab-library" class="tab active">Library</button>
+        <button id="tab-add" class="tab">Add Game</button>
         <button id="tab-settings" class="tab">Settings</button>
       </div>
       <input id="search" type="search" placeholder="Search games..." autocomplete="off">
@@ -205,6 +247,66 @@
       </div>
       <div id="status">Loading library...</div>
       <div id="grid" class="grid"></div>
+    </section>
+    <section id="view-add" hidden>
+      <div class="settings-head">
+        <div>
+          <h2>Add Game</h2>
+          <p class="muted">Install Lua/manifests and optionally download game content.</p>
+        </div>
+      </div>
+      <form id="add-form" class="add-form">
+        <div class="form-grid">
+          <label>App ID <span class="required">*</span>
+            <input id="add-app-id" type="text" required placeholder="e.g. 730" autocomplete="off">
+          </label>
+          <label>Game name
+            <input id="add-name" type="text" placeholder="Optional display name" autocomplete="off">
+          </label>
+          <label>Lua source
+            <select id="add-source">
+              <option value="local">Local .lua / .zip file</option>
+              <option value="freelua">FreeLua provider ladder</option>
+              <option value="hubcap">Hubcap (API key)</option>
+              <option value="depotbox">DepotBox (API key)</option>
+              <option value="ryuu">Ryuu (reseller key)</option>
+            </select>
+          </label>
+          <label id="add-local-field">File path
+            <input id="add-local-path" type="text" placeholder="C:\path	o\game.lua or .zip" autocomplete="off">
+          </label>
+          <label id="add-key-field" hidden>API / reseller key
+            <input id="add-key" type="password" placeholder="Key" autocomplete="off">
+          </label>
+          <label id="add-ryuu-premium-field" hidden>Ryuu premium
+            <span class="check-line"><input id="add-premium" type="checkbox"> Use premium endpoint order</span>
+          </label>
+          <label>Build ID
+            <input id="add-build-id" type="text" placeholder="Optional build id" autocomplete="off">
+          </label>
+          <label>Output folder
+            <input id="add-output-root" type="text" placeholder="Optional content output root" autocomplete="off">
+          </label>
+        </div>
+        <div class="add-options">
+          <label><input id="add-download-content" type="checkbox" checked> Download content after adding</label>
+          <label><input id="add-use-cm" type="checkbox" checked> Use Steam CM credentials</label>
+          <label><input id="add-pin-manifests" type="checkbox" checked> Pin resolved manifests</label>
+          <label><input id="add-write-acf" type="checkbox" checked> Write ACF manifest</label>
+        </div>
+        <div class="tasks">
+          <div class="progress-wrap">
+            <div class="progress-label"><span id="add-progress-text">Idle</span></div>
+            <div class="progress-track"><div id="add-progress-bar" class="progress-bar"></div></div>
+          </div>
+          <pre id="add-log" class="log-box">Ready.</pre>
+          <div class="actions">
+            <button id="add-submit" type="submit" class="primary">Add Game</button>
+            <button id="add-cancel" type="button" class="danger" disabled>Cancel download</button>
+            <button id="add-clear-log" type="button">Clear log</button>
+          </div>
+        </div>
+      </form>
     </section>
     <section id="view-settings" hidden>
       <div class="settings-head">

@@ -18,8 +18,10 @@
 
 //! GUI-facing services shared by the Tauri desktop shell and its tests.
 
+mod add_game;
 mod settings;
 
+pub use add_game::{AddGameRequest, AddGameResult, AddGameService, AddGameSource, DownloadResult};
 pub use settings::{SettingField, SettingsService};
 
 use std::collections::{BTreeMap, BTreeSet};
