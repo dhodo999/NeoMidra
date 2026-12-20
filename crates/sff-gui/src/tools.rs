@@ -39,9 +39,10 @@ use sff_core::process_runner::{ProcessRequest, run_process};
 use sff_core::processes::is_proc_running;
 use sff_core::settings::SettingsStore;
 use sff_core::slssteam::{
-    HashFixContext, HeadcrabContext, bashrc_has_broken_prompt_guard, detect_steam_type,
-    fix_hash_mismatch_with, flatpak_steam_dir, get_installed_version, is_installed, is_steamos,
-    migrate_existing_games, setup_via_headcrab, steam_is_running_with,
+    HashFixContext, HeadcrabContext, JupiterContext, bashrc_has_broken_prompt_guard,
+    detect_steam_type, fix_hash_mismatch_with, flatpak_steam_dir, get_installed_version,
+    is_installed, is_steamos, migrate_existing_games, patch_steam_jupiter, setup_via_headcrab,
+    steam_is_running_with,
 };
 use sff_core::uplay_unlockers::{self, UplayVariant};
 
@@ -343,6 +344,44 @@ impl ToolsService {
     /// Repairs backslash-named flat files below the Steam root.
     pub fn linux_repair_flat_files(&self, log: &dyn Fn(&str)) -> RepairSummary {
         self.linux_repair_flat_files_with(now_seconds(), cfg!(windows), log)
+    }
+
+    /// Patches steam-jupiter for SteamOS Gaming Mode via SLSsteam.
+    pub fn linux_patch_gaming_mode(&self, log: &dyn Fn(&str)) -> Result<(), String> {
+        if !cfg!(target_os = "linux") {
+            return Err("Gaming Mode patch is only available on Linux.".to_string());
+        }
+        let home = home_dir();
+        let jupiter = Path::new("/usr/bin/steam-jupiter");
+        if !is_steamos(true, jupiter, Path::new("/etc/os-release")) {
+            return Err("This tool is only for SteamOS / Steam Deck.".to_string());
+        }
+        let temp_dir =
+            std::env::temp_dir().join(format!("steamidra_gamemode_{}", std::process::id()));
+        std::fs::create_dir_all(&temp_dir).map_err(|err| err.to_string())?;
+        let run_sudo = |args: &[String]| -> Result<(), String> {
+            let request = ProcessRequest::new("sudo").args(args);
+            let output = run_process(&request).map_err(|err| err.to_string())?;
+            if output.timed_out || output.exit_code != Some(0) {
+                return Err(output.stderr.trim().to_string());
+            }
+            Ok(())
+        };
+        let ctx = JupiterContext {
+            is_linux: true,
+            home: &home,
+            jupiter_path: jupiter,
+            temp_dir: &temp_dir,
+            run_sudo: &run_sudo,
+            print_fn: log,
+        };
+        let ok = patch_steam_jupiter(&ctx);
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        if ok {
+            Ok(())
+        } else {
+            Err("Could not patch SteamOS Gaming Mode.".to_string())
+        }
     }
 
     /// Runs SLSsteam setup through headcrab, migrates existing games and

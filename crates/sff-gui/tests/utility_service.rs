@@ -1,0 +1,284 @@
+// SteaMidra - Steam game setup and manifest tool (SFF)
+// Copyright (c) 2025-2026 Midrag (https://github.com/Midrags)
+//
+// This file is part of SteaMidra.
+//
+// SteaMidra is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// SteaMidra is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with SteaMidra.  If not, see <https://www.gnu.org/licenses/>.
+
+//! GUI utility actions tests.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use sff_core::http::{HttpClient, HttpError, HttpRequest, HttpResponse};
+use sff_core::lua_provider::PROVIDER_URLS;
+use sff_gui::{RestartHooks, UtilityService};
+
+static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+struct TempDir {
+    path: PathBuf,
+}
+
+impl TempDir {
+    fn new(label: &str) -> TempDir {
+        let id = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let path = std::env::temp_dir().join(format!(
+            "sff-gui-utility-{label}-{}-{id}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path).unwrap();
+        TempDir { path }
+    }
+
+    fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+struct FakeHttp {
+    routes: HashMap<String, (u16, String)>,
+}
+
+impl FakeHttp {
+    fn new() -> FakeHttp {
+        FakeHttp {
+            routes: HashMap::new(),
+        }
+    }
+
+    fn route(mut self, url: &str, status: u16, body: impl Into<String>) -> FakeHttp {
+        self.routes.insert(url.to_string(), (status, body.into()));
+        self
+    }
+}
+
+impl HttpClient for FakeHttp {
+    fn send(&self, request: &HttpRequest) -> Result<HttpResponse, HttpError> {
+        match self.routes.get(&request.url) {
+            Some((status, body)) => Ok(HttpResponse {
+                status: *status,
+                headers: Vec::new(),
+                body: body.clone().into_bytes(),
+            }),
+            None => Err(HttpError::Request(format!("offline: {}", request.url))),
+        }
+    }
+}
+
+#[test]
+fn utility_service_builds_steam_urls_and_restarts_steam() {
+    assert_eq!(
+        UtilityService::steam_uri("launch", "730").unwrap(),
+        "steam://rungameid/730"
+    );
+    assert_eq!(
+        UtilityService::steam_uri("install", "108600").unwrap(),
+        "steam://install/108600"
+    );
+    assert!(UtilityService::steam_uri("launch", "abc").is_err());
+    assert!(UtilityService::steam_uri("bogus", "730").is_err());
+
+    let tmp = TempDir::new("restart");
+    let service = UtilityService::new(tmp.path(), tmp.path().join("data"));
+    let running = RefCell::new(true);
+    let killed = RefCell::new(0usize);
+    let launched = RefCell::new(0usize);
+    let logs = RefCell::new(Vec::new());
+    let log = |line: &str| logs.borrow_mut().push(line.to_string());
+    let outcome = service.restart_steam_with(&RestartHooks {
+        is_running: &|| *running.borrow(),
+        kill: &|| *killed.borrow_mut() += 1,
+        wait_stopped: &|| {
+            *running.borrow_mut() = false;
+            true
+        },
+        launch: &|| {
+            *launched.borrow_mut() += 1;
+            (true, "Steam restarted".to_string())
+        },
+        log: &log,
+    });
+    assert!(outcome.ok);
+    assert_eq!(outcome.message, "Steam restarted");
+    assert_eq!(*killed.borrow(), 1);
+    assert_eq!(*launched.borrow(), 1);
+    assert!(logs.borrow().iter().any(|line| line == "Stopping Steam..."));
+
+    let stuck = service.restart_steam_with(&RestartHooks {
+        is_running: &|| true,
+        kill: &|| {},
+        wait_stopped: &|| false,
+        launch: &|| (true, "never".to_string()),
+        log: &|_| {},
+    });
+    assert!(!stuck.ok);
+    assert!(stuck.message.contains("did not close"));
+}
+
+#[test]
+fn utility_service_handles_recent_files_and_provider_actions() {
+    let tmp = TempDir::new("provider");
+    let steam = tmp.path().join("steam");
+    let data = tmp.path().join("data");
+    fs::create_dir_all(&steam).unwrap();
+    let service = UtilityService::new(&steam, &data);
+
+    let lua = tmp.path().join("source.lua");
+    fs::write(&lua, "addappid(730)\n").unwrap();
+    assert!(service.recent_files().is_empty());
+    assert!(service.add_recent_file(&lua));
+    assert_eq!(service.recent_files(), vec![lua.display().to_string()]);
+    assert!(service.clear_recent_files());
+    assert!(service.recent_files().is_empty());
+
+    let saved = data.join("saved_lua");
+    fs::create_dir_all(&saved).unwrap();
+    let key = "a".repeat(64);
+    fs::write(
+        saved.join("730.lua"),
+        format!("addappid(730)\naddappid(731, 0, \"{key}\")\naddappid(999, 0, \"bad\")\n"),
+    )
+    .unwrap();
+    let preview = service.provider_preview();
+    assert_eq!(preview.valid, 1);
+
+    let submit_http =
+        FakeHttp::new().route(sff_core::lua_provider::SUBMIT_URL, 200, r#"{"id":"sub-1"}"#);
+    let submitted = service.provider_submit(&submit_http, &|_| {});
+    assert!(submitted.ok, "{}", submitted.message);
+    assert!(submitted.message.contains("1 accepted"));
+    let after = service.provider_preview();
+    assert_eq!(after.valid, 0);
+    assert_eq!(after.already_submitted, 1);
+    assert!(service.provider_reset().ok);
+    assert_eq!(service.provider_preview().valid, 1);
+
+    let update_http = FakeHttp::new().route(
+        PROVIDER_URLS[0],
+        200,
+        format!(r#"{{"731":{{"key":"{key}","name":"Depot","kind":"depot"}}}}"#),
+    );
+    let updated = service.provider_update(&update_http, 1000, &|_| {});
+    assert!(updated.ok, "{}", updated.message);
+    assert!(updated.message.contains("1 entries"));
+    assert!(data.join("provider_cache/fallback_depotkeys.json").exists());
+    let failed = service.provider_update(&FakeHttp::new(), 2000, &|_| {});
+    assert!(!failed.ok);
+    assert!(failed.message.contains("failed"));
+}
+
+#[test]
+fn utility_service_manages_applist_steam_updates_keys_and_let_updates() {
+    let tmp = TempDir::new("actions");
+    let steam = tmp.path().join("steam");
+    let data = tmp.path().join("data");
+    fs::create_dir_all(&steam).unwrap();
+    let service = UtilityService::new(&steam, &data);
+
+    assert!(service.applist_ids().is_empty());
+    let added = service.add_applist_ids("730, 440 570 bad");
+    assert_eq!(added.added, 3);
+    assert_eq!(added.ids, vec![440, 570, 730]);
+    assert_eq!(service.applist_ids(), vec![440, 570, 730]);
+
+    assert_eq!(service.steam_updates_state(), "unknown");
+    let state = service.set_steam_updates(true).unwrap();
+    assert_eq!(state, "blocked");
+    assert_eq!(service.steam_updates_state(), "blocked");
+    let state = service.set_steam_updates(false).unwrap();
+    assert_eq!(state, "unblocked");
+
+    let config_dir = steam.join("config");
+    fs::create_dir_all(&config_dir).unwrap();
+    fs::write(
+        config_dir.join("config.vdf"),
+        r#""InstallConfigStore"
+{
+	"Software"
+	{
+		"Valve"
+		{
+			"Steam"
+			{
+				"depots"
+				{
+					"730"
+					{
+						"DecryptionKey"		"abc123"
+					}
+					"440"
+					{
+						"DecryptionKey"		"def456"
+					}
+				}
+			}
+		}
+	}
+}
+"#,
+    )
+    .unwrap();
+    let keys = service.list_vdf_depot_keys(None).unwrap();
+    assert_eq!(keys.len(), 2);
+    assert_eq!(keys[0].depot_id, "440");
+    assert_eq!(keys[0].decryption_key, "def456");
+    assert_eq!(keys[1].depot_id, "730");
+    assert_eq!(keys[1].decryption_key, "abc123");
+    assert!(
+        service
+            .list_vdf_depot_keys(Some(&steam.join("missing.vdf")))
+            .is_err()
+    );
+
+    assert!(!service.let_updates_enabled(730));
+    let enabled = service.set_let_updates(730, true);
+    assert!(enabled.ok);
+    assert!(service.let_updates_enabled(730));
+    assert!(
+        steam
+            .join("config/stplug-in/730/00_LetUpdate_override.lua")
+            .exists()
+    );
+    let disabled = service.set_let_updates(730, false);
+    assert!(disabled.ok);
+    assert!(!service.let_updates_enabled(730));
+    assert!(
+        !steam
+            .join("config/stplug-in/730/00_LetUpdate_override.lua")
+            .exists()
+    );
+
+    let exe = Path::new("C:/SteaMidra/steamidra.exe");
+    let install = UtilityService::context_menu_install_commands(exe);
+    assert_eq!(install.len(), 3);
+    assert!(install[0].contains(&"HKCU\\SOFTWARE\\Classes\\*\\shell\\SteaMidra".to_string()));
+    assert!(install[1].contains(&"C:/SteaMidra/steamidra.exe".to_string()));
+    assert!(install[2].iter().any(|arg| arg.contains("-f \"%V\"")));
+    let uninstall = UtilityService::context_menu_uninstall_commands();
+    assert_eq!(uninstall.len(), 2);
+    assert!(uninstall[0].contains(&"HKCU\\SOFTWARE\\Classes\\*\\shell\\SFF".to_string()));
+}

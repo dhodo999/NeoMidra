@@ -35,17 +35,17 @@ use sff_core::http::{HttpClient, ReqwestClient};
 use sff_core::steam_client::CmClient;
 use sff_core::steam_cm::SteamCmClient;
 use sff_gui::{
-    AddGameRequest, AddGameResult, AddGameService, AppUpdateStatus, CloudBackupResult,
-    CloudSavesService, CloudStatus, CrackFixRequest, CrackFixResult, DlcRow, DlcStatus,
-    DlcUnlockerRequest, DriveStatus, DrmReport, FixGameRequest, FixGameResult, FixService,
-    INSTANCE_PORT, LanguageOption, LaunchRequest, LibraryGame, LibraryService, LinuxStatus,
-    LocaleBundle, LocaleService, LumaCoreService, LumacoreResult, LumacoreStatus,
-    MultiplayerFixRequest, OlderVersionRequest, OlderVersionResult, OlderVersionService,
-    OnlineFixResult, QueueItemView, QueueRunResult, QueueService, QueueView, RemoveMode,
-    RemoveResult, RestoreResult, SettingField, SettingsService, ShellService, SteamAccount,
-    StorePage, StoreRequest, StoreService, StoreStatus, TcpInstanceTransport, ToolsService,
-    UriStatus, forward_instance_message, open_in_browser, parse_launch_args,
-    serve_instance_messages_with_uri,
+    ActionOutcome, AddGameRequest, AddGameResult, AddGameService, AppListResult, AppUpdateStatus,
+    BatchImportReport, CloudBackupResult, CloudSavesService, CloudStatus, CrackFixRequest,
+    CrackFixResult, DlcRow, DlcStatus, DlcUnlockerRequest, DriveStatus, DrmReport, FixGameRequest,
+    FixGameResult, FixService, INSTANCE_PORT, LanguageOption, LaunchRequest, LibraryGame,
+    LibraryService, LinuxStatus, LocaleBundle, LocaleService, LumaCoreService, LumacoreResult,
+    LumacoreStatus, MultiplayerFixRequest, OlderVersionRequest, OlderVersionResult,
+    OlderVersionService, OnlineFixResult, ProviderPreview, QueueItemView, QueueRunResult,
+    QueueService, QueueView, RemoveMode, RemoveResult, RestoreResult, SettingField,
+    SettingsService, ShellService, SteamAccount, StorePage, StoreRequest, StoreService,
+    StoreStatus, TcpInstanceTransport, ToolsService, UriStatus, UtilityService, VdfDepotKey,
+    forward_instance_message, open_in_browser, parse_launch_args, serve_instance_messages_with_uri,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -212,6 +212,14 @@ fn tools_service_snapshot(state: &State<'_, AppState>) -> Result<ToolsService, S
 fn lumacore_service_snapshot(state: &State<'_, AppState>) -> Result<LumaCoreService, String> {
     let service = service_snapshot(state)?;
     Ok(LumaCoreService::new(
+        service.steam_path,
+        state.data_dir.clone(),
+    ))
+}
+
+fn utility_service_snapshot(state: &State<'_, AppState>) -> Result<UtilityService, String> {
+    let service = service_snapshot(state)?;
+    Ok(UtilityService::new(
         service.steam_path,
         state.data_dir.clone(),
     ))
@@ -1253,6 +1261,238 @@ fn deliver_launch_request(app: &AppHandle, request: LaunchRequest) {
     focus_main_window(app);
 }
 
+#[tauri::command]
+fn open_steam_url(kind: String, app_id: String) -> Result<String, String> {
+    let url = UtilityService::steam_uri(&kind, &app_id)?;
+    open_in_browser(&url)?;
+    Ok(url)
+}
+
+#[tauri::command]
+fn applist_ids(state: State<'_, AppState>) -> Result<Vec<i64>, String> {
+    Ok(utility_service_snapshot(&state)?.applist_ids())
+}
+
+#[tauri::command]
+fn applist_add(state: State<'_, AppState>, raw: String) -> Result<AppListResult, String> {
+    Ok(utility_service_snapshot(&state)?.add_applist_ids(&raw))
+}
+
+#[tauri::command]
+fn steam_updates_status(state: State<'_, AppState>) -> Result<String, String> {
+    Ok(utility_service_snapshot(&state)?.steam_updates_state())
+}
+
+#[tauri::command]
+fn steam_updates_set(state: State<'_, AppState>, blocked: bool) -> Result<String, String> {
+    utility_service_snapshot(&state)?.set_steam_updates(blocked)
+}
+
+#[tauri::command]
+fn vdf_depot_keys(
+    state: State<'_, AppState>,
+    path: Option<String>,
+) -> Result<Vec<VdfDepotKey>, String> {
+    let service = utility_service_snapshot(&state)?;
+    service.list_vdf_depot_keys(path.as_deref().map(Path::new))
+}
+
+#[tauri::command]
+fn let_updates_status(state: State<'_, AppState>, app_id: i64) -> Result<bool, String> {
+    Ok(utility_service_snapshot(&state)?.let_updates_enabled(app_id))
+}
+
+#[tauri::command]
+fn let_updates_set(
+    state: State<'_, AppState>,
+    app_id: i64,
+    enabled: bool,
+) -> Result<ActionOutcome, String> {
+    Ok(utility_service_snapshot(&state)?.set_let_updates(app_id, enabled))
+}
+
+#[tauri::command]
+async fn restart_steam(
+    state: State<'_, AppState>,
+    app: AppHandle,
+) -> Result<ActionOutcome, String> {
+    let service = utility_service_snapshot(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let log_app = app.clone();
+        let log = move |line: &str| {
+            let _ = log_app.emit("utility-log", line.to_string());
+        };
+        Ok(service.restart_steam(&log))
+    })
+    .await
+    .map_err(|err| format!("restart steam failed: {err}"))?
+}
+
+#[tauri::command]
+fn provider_preview(state: State<'_, AppState>) -> Result<ProviderPreview, String> {
+    Ok(utility_service_snapshot(&state)?.provider_preview())
+}
+
+#[tauri::command]
+async fn provider_update(
+    state: State<'_, AppState>,
+    app: AppHandle,
+) -> Result<ActionOutcome, String> {
+    let service = utility_service_snapshot(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let http = ReqwestClient::new()
+            .map_err(|err| format!("could not initialize HTTP client: {err}"))?;
+        let log_app = app.clone();
+        let log = move |line: &str| {
+            let _ = log_app.emit("utility-log", line.to_string());
+        };
+        Ok(service.provider_update(&http, unix_now_secs(), &log))
+    })
+    .await
+    .map_err(|err| format!("provider update failed: {err}"))?
+}
+
+#[tauri::command]
+async fn provider_submit(
+    state: State<'_, AppState>,
+    app: AppHandle,
+) -> Result<ActionOutcome, String> {
+    let service = utility_service_snapshot(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let http = ReqwestClient::new()
+            .map_err(|err| format!("could not initialize HTTP client: {err}"))?;
+        let log_app = app.clone();
+        let log = move |line: &str| {
+            let _ = log_app.emit("utility-log", line.to_string());
+        };
+        Ok(service.provider_submit(&http, &log))
+    })
+    .await
+    .map_err(|err| format!("provider submit failed: {err}"))?
+}
+
+#[tauri::command]
+fn provider_reset(state: State<'_, AppState>) -> Result<ActionOutcome, String> {
+    Ok(utility_service_snapshot(&state)?.provider_reset())
+}
+
+#[tauri::command]
+fn recent_files(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    Ok(utility_service_snapshot(&state)?.recent_files())
+}
+
+#[tauri::command]
+fn recent_files_clear(state: State<'_, AppState>) -> Result<bool, String> {
+    Ok(utility_service_snapshot(&state)?.clear_recent_files())
+}
+
+#[tauri::command]
+fn batch_scan_folder(path: String) -> Vec<String> {
+    AddGameService::scan_import_folder(Path::new(&path))
+        .into_iter()
+        .map(|file| file.display().to_string())
+        .collect()
+}
+
+#[tauri::command]
+async fn batch_import(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    files: Vec<String>,
+) -> Result<BatchImportReport, String> {
+    let service = service_snapshot(&state)?;
+    let add_service = AddGameService::new(&service.steam_path, &state.data_dir);
+    let paths: Vec<PathBuf> = files.into_iter().map(PathBuf::from).collect();
+    tauri::async_runtime::spawn_blocking(move || {
+        let http = ReqwestClient::new()
+            .map_err(|err| format!("could not initialize HTTP client: {err}"))?;
+        let log_app = app.clone();
+        let log = move |line: &str| {
+            let _ = log_app.emit("batch-log", line.to_string());
+        };
+        Ok(add_service.batch_import_files(&paths, &http, &log))
+    })
+    .await
+    .map_err(|err| format!("batch import failed: {err}"))?
+}
+
+#[tauri::command]
+fn create_start_menu_entry(
+    state: State<'_, AppState>,
+    app_id: String,
+    game_name: String,
+) -> Result<ActionOutcome, String> {
+    Ok(utility_service_snapshot(&state)?.create_start_menu_entry(&app_id, &game_name))
+}
+
+#[tauri::command]
+fn context_menu_install(state: State<'_, AppState>) -> Result<ActionOutcome, String> {
+    let exe = std::env::current_exe().map_err(|err| err.to_string())?;
+    let result = utility_service_snapshot(&state)?.install_context_menu(&exe);
+    Ok(ActionOutcome {
+        ok: result.is_ok(),
+        message: result.unwrap_or_else(|err| err),
+    })
+}
+
+#[tauri::command]
+fn context_menu_uninstall(state: State<'_, AppState>) -> Result<ActionOutcome, String> {
+    let result = utility_service_snapshot(&state)?.uninstall_context_menu();
+    Ok(ActionOutcome {
+        ok: result.is_ok(),
+        message: result.unwrap_or_else(|err| err),
+    })
+}
+
+#[tauri::command]
+fn settings_export(
+    state: State<'_, AppState>,
+    path: Option<String>,
+    include_sensitive: Option<bool>,
+) -> Result<ActionOutcome, String> {
+    let target = path
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| state.data_dir.join("settings_export.json"));
+    let target = if target.extension().is_none() {
+        target.with_extension("json")
+    } else {
+        target
+    };
+    let message = state
+        .settings
+        .export_settings(&target, include_sensitive.unwrap_or(false))?;
+    Ok(ActionOutcome { ok: true, message })
+}
+
+#[tauri::command]
+fn settings_import(state: State<'_, AppState>, path: String) -> Result<ActionOutcome, String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Err("Settings import path is required".to_string());
+    }
+    let message = state.settings.import_settings(Path::new(trimmed))?;
+    Ok(ActionOutcome { ok: true, message })
+}
+
+#[tauri::command]
+async fn tools_linux_patch_gaming_mode(
+    state: State<'_, AppState>,
+    app: AppHandle,
+) -> Result<(), String> {
+    let service = tools_service_snapshot(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let log_app = app.clone();
+        let log = move |line: &str| {
+            let _ = log_app.emit("tools-log", line.to_string());
+        };
+        service.linux_patch_gaming_mode(&log)
+    })
+    .await
+    .map_err(|err| format!("gaming mode patch failed: {err}"))?
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let initial_request = parse_launch_args(&args);
@@ -1367,6 +1607,9 @@ fn main() {
             tools_linux_set_updates,
             tools_linux_fix_permissions,
             tools_linux_repair_flat_files,
+            tools_linux_patch_gaming_mode,
+            settings_export,
+            settings_import,
             cloud_status,
             cloud_accounts,
             cloud_scan_locations,
@@ -1389,6 +1632,26 @@ fn main() {
             store_refresh_metadata,
             store_connect,
             store_disconnect,
+            open_steam_url,
+            applist_ids,
+            applist_add,
+            steam_updates_status,
+            steam_updates_set,
+            vdf_depot_keys,
+            let_updates_status,
+            let_updates_set,
+            restart_steam,
+            provider_preview,
+            provider_update,
+            provider_submit,
+            provider_reset,
+            recent_files,
+            recent_files_clear,
+            batch_scan_folder,
+            batch_import,
+            create_start_menu_entry,
+            context_menu_install,
+            context_menu_uninstall,
             take_launch_request,
             i18n_languages,
             i18n_bundle,

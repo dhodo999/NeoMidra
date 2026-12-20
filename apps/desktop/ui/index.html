@@ -268,6 +268,25 @@
           </div>
         </div>
       </form>
+      <div class="cloud-panel">
+        <h3 class="cloud-section-title">Recent &amp; Bulk Import</h3>
+        <div class="cloud-toolbar">
+          <label>Recent files
+            <select id="add-recent-select"><option value="">No recent files</option></select>
+          </label>
+          <button id="add-recent-refresh" type="button">Refresh</button>
+          <button id="add-recent-clear" type="button">Clear</button>
+        </div>
+        <div class="cloud-toolbar">
+          <label>Bulk folder
+            <input id="batch-folder" type="text" placeholder="Folder with .lua, .zip, .rar, .7z or .manifest files" autocomplete="off" size="44">
+          </label>
+          <button id="batch-scan" type="button">Scan folder</button>
+          <button id="batch-import" type="button" class="primary" disabled>Import scanned files</button>
+        </div>
+        <div id="batch-list" class="dlc-box">No files scanned.</div>
+        <pre id="batch-log" class="log-box">Ready.</pre>
+      </div>
     </section>
     <section id="view-older" hidden>
       <div class="settings-head">
@@ -548,9 +567,52 @@
           <button id="tools-linux-unblock-updates" type="button">Unblock Steam updates</button>
           <button id="tools-linux-permissions" type="button">Fix permissions</button>
           <button id="tools-linux-flat-repair" type="button">Repair flat files</button>
+          <button id="tools-linux-gaming-mode" type="button">Patch Gaming Mode</button>
           <button id="tools-clear-log" type="button">Clear log</button>
         </div>
         <pre id="tools-log" class="log-box">Ready.</pre>
+
+        <h3 class="cloud-section-title">Utility Actions</h3>
+        <div class="cloud-toolbar">
+          <label>AppList IDs
+            <input id="tools-applist-input" type="text" placeholder="Comma or space separated ids" autocomplete="off" size="26">
+          </label>
+          <button id="tools-applist-add" type="button">Add to AppList</button>
+          <button id="tools-applist-refresh" type="button">Refresh AppList</button>
+          <span id="tools-applist-status" class="queue-summary">Loading...</span>
+        </div>
+        <div class="cloud-toolbar">
+          <label>Steam updates <span id="tools-updates-status" class="queue-summary">...</span></label>
+          <button id="tools-updates-block" type="button">Block updates</button>
+          <button id="tools-updates-unblock" type="button">Unblock updates</button>
+        </div>
+        <div class="cloud-toolbar">
+          <label>LetUpdate App ID
+            <input id="tools-letupdates-appid" type="text" placeholder="e.g. 730" autocomplete="off">
+          </label>
+          <button id="tools-letupdates-check" type="button">Check</button>
+          <button id="tools-letupdates-enable" type="button">Enable override</button>
+          <button id="tools-letupdates-disable" type="button">Disable override</button>
+          <span id="tools-letupdates-status" class="queue-summary">...</span>
+        </div>
+        <div class="cloud-toolbar">
+          <label>config.vdf path
+            <input id="tools-vdf-path" type="text" placeholder="Optional path (defaults to Steam config.vdf)" autocomplete="off" size="44">
+          </label>
+          <button id="tools-vdf-extract" type="button">Extract depot keys</button>
+        </div>
+        <pre id="tools-vdf-out" class="log-box">No depot keys extracted.</pre>
+        <div class="actions">
+          <button id="tools-restart-steam" type="button">Restart Steam</button>
+          <button id="tools-context-install" type="button">Install Explorer context menu</button>
+          <button id="tools-context-uninstall" type="button">Uninstall context menu</button>
+          <button id="tools-provider-update" type="button">Update provider cache</button>
+          <button id="tools-provider-submit" type="button">Submit provider keys</button>
+          <button id="tools-provider-reset" type="button">Reset submitted keys</button>
+          <button id="tools-utility-clear-log" type="button">Clear utility log</button>
+        </div>
+        <div id="tools-provider-status" class="dlc-box">Provider preview not loaded.</div>
+        <pre id="utility-log" class="log-box">Ready.</pre>
       </div>
     </section>
 
@@ -587,6 +649,22 @@
             </div>
           </div>
           <div id="settings-panel-general" class="settings-panel" hidden>
+            <div class="cloud-panel">
+              <h3 class="cloud-section-title">Settings Transfer</h3>
+              <div class="cloud-toolbar">
+                <label>Export path
+                  <input id="settings-export-path" type="text" placeholder="Defaults to <data dir>/settings_export.json" autocomplete="off" size="42">
+                </label>
+                <button id="settings-export" type="button">Export Settings</button>
+              </div>
+              <div class="cloud-toolbar">
+                <label>Import path
+                  <input id="settings-import-path" type="text" placeholder="Path to settings_export.json" autocomplete="off" size="42">
+                </label>
+                <button id="settings-import" type="button" class="primary">Import Settings</button>
+              </div>
+              <pre id="settings-transfer-status" class="log-box">Export or import settings JSON (secrets are excluded from exports).</pre>
+            </div>
             <div id="settings-list" class="settings-list"></div>
           </div>
           <div id="settings-panel-about" class="settings-panel" hidden>

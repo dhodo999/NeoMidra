@@ -25,6 +25,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use sff_core::add_game::{
     AddGameContext, AddGameLuaSource, AddGameOptions, add_game_with as core_add_game_with,
 };
+use sff_core::archive::extract_archive_with_tools;
 use sff_core::cdn_session::SteamCdnSession;
 use sff_core::download_plan::{DownloadPlan, plan_path};
 use sff_core::game_content::{
@@ -32,6 +33,10 @@ use sff_core::game_content::{
     download_plan_content_with_hooks,
 };
 use sff_core::http::{HttpClient, ReqwestClient};
+use sff_core::integrity::verify_manifest_magic;
+use sff_core::online_fix::which as which_tool;
+use sff_core::process_runner::{ProcessRequest, run_process};
+use sff_core::recent_files::RecentFiles;
 use sff_core::steam_cm::{CachedCmCredentials, SteamCmClient};
 
 /// Where the desktop Add Game form gets the Lua from.
@@ -73,6 +78,17 @@ pub enum AddGameSource {
 
 fn default_true() -> bool {
     true
+}
+
+fn is_importable_file(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            matches!(
+                ext.to_ascii_lowercase().as_str(),
+                "lua" | "zip" | "rar" | "7z" | "manifest"
+            )
+        })
 }
 
 /// Add Game request sent from the desktop UI.
@@ -118,6 +134,37 @@ pub struct AddGameRequest {
     /// Output root override for downloaded content.
     #[serde(default)]
     pub output_root: Option<String>,
+}
+
+/// One successfully imported bulk file.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct BatchImportSuccess {
+    /// Source file path.
+    pub file: String,
+    /// Installed app id.
+    pub app_id: String,
+    /// Game name when known.
+    pub game_name: String,
+}
+
+/// One failed bulk file.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct BatchImportFailure {
+    /// Source file path.
+    pub file: String,
+    /// Error reason.
+    pub error: String,
+}
+
+/// Summary of a bulk import batch.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct BatchImportReport {
+    /// Total files attempted.
+    pub total: usize,
+    /// Successful files.
+    pub succeeded: Vec<BatchImportSuccess>,
+    /// Failed files.
+    pub failed: Vec<BatchImportFailure>,
 }
 
 /// Result of the metadata portion of Add Game.
@@ -266,6 +313,220 @@ impl AddGameService {
             library_added: report.library_added,
             download: None,
         })
+    }
+
+    /// Walks a folder and returns importable Lua/archive/manifest files sorted.
+    pub fn scan_import_folder(folder: &Path) -> Vec<PathBuf> {
+        fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+            let Ok(entries) = std::fs::read_dir(dir) else {
+                return;
+            };
+            let mut paths: Vec<PathBuf> = entries
+                .filter_map(Result::ok)
+                .map(|entry| entry.path())
+                .collect();
+            paths.sort();
+            for path in paths {
+                if path.is_dir() {
+                    walk(&path, out);
+                } else if is_importable_file(&path) {
+                    out.push(path);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        if folder.is_dir() {
+            walk(folder, &mut out);
+        }
+        out
+    }
+
+    /// Imports local Lua, archive and manifest files in one batch.
+    pub fn batch_import_files(
+        &self,
+        files: &[PathBuf],
+        http: &dyn HttpClient,
+        log: &dyn Fn(&str),
+    ) -> BatchImportReport {
+        let mut succeeded = Vec::new();
+        let mut failed = Vec::new();
+        let recent = RecentFiles::open(self.data_dir.join("recent_files.json"))
+            .unwrap_or_else(|_| RecentFiles::empty(self.data_dir.join("recent_files.json")));
+        let total = files.len();
+        for (index, file) in files.iter().enumerate() {
+            let name = file
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("?");
+            log(&format!("[{}/{}] Processing: {name}", index + 1, total));
+            if !file.exists() {
+                let error = "File not found".to_string();
+                log(&format!("File not found: {}", file.display()));
+                failed.push(BatchImportFailure {
+                    file: file.display().to_string(),
+                    error,
+                });
+                continue;
+            }
+            match self.import_single_file(file, http, log) {
+                Ok((app_id, game_name)) => {
+                    log(&format!("Successfully processed: {name} (app {app_id})"));
+                    let _ = recent.add(file);
+                    succeeded.push(BatchImportSuccess {
+                        file: file.display().to_string(),
+                        app_id,
+                        game_name,
+                    });
+                }
+                Err(error) => {
+                    log(&format!("Error processing {name}: {error}"));
+                    failed.push(BatchImportFailure {
+                        file: file.display().to_string(),
+                        error,
+                    });
+                }
+            }
+        }
+        log(&format!(
+            "Batch complete: {} succeeded, {} failed",
+            succeeded.len(),
+            failed.len()
+        ));
+        BatchImportReport {
+            total,
+            succeeded,
+            failed,
+        }
+    }
+
+    fn import_single_file(
+        &self,
+        file: &Path,
+        http: &dyn HttpClient,
+        log: &dyn Fn(&str),
+    ) -> Result<(String, String), String> {
+        let ext = file
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        match ext.as_str() {
+            "lua" | "zip" => self.import_lua_file(file, http, log),
+            "rar" | "7z" => {
+                let temp = self.extract_archive_to_temp(file, log)?;
+                let result = self.import_extracted_dir(&temp, http, log);
+                let _ = std::fs::remove_dir_all(&temp);
+                result
+            }
+            "manifest" => self.import_manifest_file(file, log),
+            other => Err(format!("unsupported file type: .{other}")),
+        }
+    }
+
+    fn import_lua_file(
+        &self,
+        file: &Path,
+        http: &dyn HttpClient,
+        log: &dyn Fn(&str),
+    ) -> Result<(String, String), String> {
+        let options = AddGameOptions {
+            steam_path: self.steam_path.clone(),
+            app_id: None,
+            data_dir: self.data_dir.clone(),
+            library_path: None,
+            lua_source: AddGameLuaSource::Local(file.to_path_buf()),
+            game_name: None,
+            build_id: None,
+            manifest_overrides: BTreeMap::new(),
+            decrypt_manifests: false,
+            pin_manifests: true,
+            write_acf: true,
+            use_hubcap: false,
+            hubcap_key: None,
+            manifesthub_key: None,
+            now_secs: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|duration| duration.as_secs())
+                .unwrap_or(0),
+        };
+        let report = core_add_game_with(&options, &AddGameContext { http, log })
+            .map_err(|err| err.to_string())?;
+        Ok((report.app_id, report.game_name))
+    }
+
+    fn extract_archive_to_temp(&self, file: &Path, log: &dyn Fn(&str)) -> Result<PathBuf, String> {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let dest =
+            std::env::temp_dir().join(format!("steamidra_batch_{}_{}", std::process::id(), stamp));
+        std::fs::create_dir_all(&dest).map_err(|err| err.to_string())?;
+        let which = |name: &str| which_tool(name);
+        let run = |args: &[String]| -> Result<bool, String> {
+            let Some((program, rest)) = args.split_first() else {
+                return Err("empty archiver command".to_string());
+            };
+            let request = ProcessRequest::new(program.clone()).args(rest);
+            let output = run_process(&request).map_err(|err| err.to_string())?;
+            Ok(!output.timed_out && output.exit_code == Some(0))
+        };
+        extract_archive_with_tools(file, &dest, None, &which, &run, log)
+            .map_err(|err| err.to_string())?;
+        Ok(dest)
+    }
+
+    fn import_extracted_dir(
+        &self,
+        dir: &Path,
+        http: &dyn HttpClient,
+        log: &dyn Fn(&str),
+    ) -> Result<(String, String), String> {
+        let files = Self::scan_import_folder(dir);
+        let file = files
+            .iter()
+            .find(|path| {
+                path.extension()
+                    .and_then(|ext| ext.to_str())
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("lua"))
+            })
+            .or_else(|| files.first())
+            .ok_or_else(|| "no .lua file found in archive".to_string())?;
+        self.import_single_file(file, http, log)
+    }
+
+    fn import_manifest_file(
+        &self,
+        file: &Path,
+        log: &dyn Fn(&str),
+    ) -> Result<(String, String), String> {
+        let name = file
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| "invalid manifest filename".to_string())?;
+        let stem = name
+            .strip_suffix(".manifest")
+            .or_else(|| name.strip_suffix(".MANIFEST"))
+            .ok_or_else(|| "manifest filename must end with .manifest".to_string())?;
+        let Some((depot, manifest)) = stem.split_once('_') else {
+            return Err("manifest filename must be <depot>_<id>.manifest".to_string());
+        };
+        if depot.is_empty()
+            || !depot.chars().all(|ch| ch.is_ascii_digit())
+            || manifest.is_empty()
+            || !manifest.chars().all(|ch| ch.is_ascii_hexdigit())
+        {
+            return Err("manifest filename must be <depot>_<id>.manifest".to_string());
+        }
+        if !verify_manifest_magic(file) {
+            return Err("manifest magic header is invalid".to_string());
+        }
+        let depotcache = self.steam_path.join("depotcache");
+        std::fs::create_dir_all(&depotcache).map_err(|err| err.to_string())?;
+        let dest = depotcache.join(name);
+        std::fs::copy(file, &dest).map_err(|err| err.to_string())?;
+        log(&format!("Staged manifest in depotcache: {name}"));
+        Ok((depot.to_string(), String::new()))
     }
 
     /// Downloads the persisted plan for `app_id` through `downloader`.

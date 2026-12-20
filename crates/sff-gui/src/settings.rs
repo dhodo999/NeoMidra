@@ -114,6 +114,42 @@ impl SettingsService {
         Ok(format_stored_value(value.as_ref()))
     }
 
+    /// Exports settings as a versioned JSON file.
+    pub fn export_settings(&self, path: &Path, include_sensitive: bool) -> Result<String, String> {
+        let report = self
+            .store()
+            .export_settings(path, include_sensitive)
+            .map_err(|err| format!("failed to export settings: {err}"))?;
+        let warnings = if report.warnings.is_empty() {
+            String::new()
+        } else {
+            format!(" ({} warning(s))", report.warnings.len())
+        };
+        Ok(format!(
+            "Exported {} setting(s) to {}{warnings}",
+            report.exported,
+            path.display()
+        ))
+    }
+
+    /// Imports settings from an exported JSON file.
+    pub fn import_settings(&self, path: &Path) -> Result<String, String> {
+        let report = self
+            .store()
+            .import_settings(path)
+            .map_err(|err| format!("failed to import settings: {err}"))?;
+        if report.errors.is_empty() {
+            Ok(format!("Imported {} setting(s)", report.imported))
+        } else {
+            Ok(format!(
+                "Imported {} setting(s) with {} warning(s): {}",
+                report.imported,
+                report.errors.len(),
+                report.errors.join("; ")
+            ))
+        }
+    }
+
     /// Writes one setting value from its string representation.
     pub fn set_value(&self, key: &str, raw: &str) -> Result<(), String> {
         let def = find(key).ok_or_else(|| format!("unknown setting: {key}"))?;

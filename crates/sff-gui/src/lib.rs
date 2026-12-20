@@ -29,8 +29,12 @@ mod settings;
 mod shell;
 mod store;
 mod tools;
+mod utility;
 
-pub use add_game::{AddGameRequest, AddGameResult, AddGameService, AddGameSource, DownloadResult};
+pub use add_game::{
+    AddGameRequest, AddGameResult, AddGameService, AddGameSource, BatchImportFailure,
+    BatchImportReport, BatchImportSuccess, DownloadResult,
+};
 pub use cloud_saves::{
     CloudBackupResult, CloudGame, CloudSavesService, CloudStatus, DriveStatus, SaveScanOptions,
     SteamAccount,
@@ -53,6 +57,9 @@ pub use shell::{
 };
 pub use store::{StoreGame, StorePage, StoreRequest, StoreService, StoreStatus};
 pub use tools::{DlcStatus, DlcUnlockerRequest, LinuxStatus, LinuxStatusOptions, ToolsService};
+pub use utility::{
+    ActionOutcome, AppListResult, ProviderPreview, RestartHooks, UtilityService, VdfDepotKey,
+};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;

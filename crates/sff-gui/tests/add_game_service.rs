@@ -269,3 +269,52 @@ fn download_game_streams_progress_and_honors_cancel() {
     assert!(cancel_root.join("Test Game").join("731.bin").exists());
     assert!(!cancel_root.join("Test Game").join("732.bin").exists());
 }
+
+#[test]
+fn add_game_service_scans_and_batch_imports_files() {
+    let tmp = TempDir::new("batch");
+    let steam = tmp.path().join("steam");
+    let data = tmp.path().join("data");
+    seed_steam(&steam);
+    let folder = tmp.path().join("import");
+    let lua = folder.join("nested").join("source.lua");
+    write(
+        &lua,
+        &format!("addappid(730)\naddappid(731, 0, \"{KEY}\")\n"),
+    );
+    write(&folder.join("ignore.txt"), "not imported");
+    let manifest = folder.join("732_556.manifest");
+    fs::write(&manifest, [0x27, 0x44, 0x56, 0x01, 0, 0, 0, 0]).unwrap();
+
+    let scanned = AddGameService::scan_import_folder(&folder);
+    assert_eq!(scanned, vec![manifest.clone(), lua.clone()]);
+
+    let service = AddGameService::new(&steam, &data);
+    let logs = RefCell::new(Vec::new());
+    let log = |line: &str| logs.borrow_mut().push(line.to_string());
+    let report = service.batch_import_files(&scanned, &NoHttp, &log);
+    assert_eq!(report.total, 2);
+    assert_eq!(report.failed.len(), 0, "failed: {:?}", report.failed);
+    assert_eq!(report.succeeded.len(), 2);
+    assert_eq!(report.succeeded[0].app_id, "732");
+    assert_eq!(report.succeeded[1].app_id, "730");
+    assert!(steam.join("depotcache").join("732_556.manifest").exists());
+    assert!(data.join("saved_lua").join("730.lua").exists());
+    assert!(
+        data.join("recent_files.json").exists(),
+        "batch import should record recent files"
+    );
+
+    let unsupported = tmp.path().join("bad.txt");
+    fs::write(&unsupported, "x").unwrap();
+    let mixed = service.batch_import_files(
+        &[tmp.path().join("missing.lua"), unsupported],
+        &NoHttp,
+        &log,
+    );
+    assert_eq!(mixed.total, 2);
+    assert!(mixed.succeeded.is_empty());
+    assert_eq!(mixed.failed.len(), 2);
+    assert!(mixed.failed[0].error.contains("File not found"));
+    assert!(mixed.failed[1].error.contains("unsupported file type"));
+}

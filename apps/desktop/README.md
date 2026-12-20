@@ -87,7 +87,14 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
   installed CreamAPI/SmokeAPI/Uplay R1/R2 state, installs (resolving/downloading
   release DLLs) and uninstalls with active-unlocker settings persistence.
 - Linux tools: SLSsteam status, headcrab setup, SLSsteam hash repair, Steam update
-  block/unblock, executable permission fix and flat-file repair; streams `tools-log`.
+  block/unblock, executable permission fix, flat-file repair and SteamOS Gaming Mode
+  patching; streams `tools-log`.
+- Utility actions: LumaCore AppList id management, Steam update blocking, per-game
+  LetUpdate overrides, config.vdf depot-key extraction, Steam restart, Start Menu and
+  Explorer context-menu registration, recent files, and provider cache
+  update/submit/reset; streams `utility-log`.
+- Add Game has Recent Files and Bulk Import panels: folder scan plus batch import of
+  `.lua`, `.zip`, `.rar`, `.7z` and `.manifest` files with streamed `batch-log`.
 
 ### Shell integration & updates
 
@@ -114,6 +121,7 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
 
 - Lists `settings.bin` preferences through `sff-gui::SettingsService`.
 - Masks encrypted secrets in the list, decrypts on demand, validates booleans.
+- Export/import versioned settings JSON (secrets excluded from exports by default).
 - Saving a valid Steam path updates the live library service. Data directory is
   shown read-only (override with `SFF_DATA_DIR`).
 

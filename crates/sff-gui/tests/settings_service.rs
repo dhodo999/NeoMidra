@@ -99,3 +99,31 @@ fn settings_service_round_trips_preferences_and_masks_secrets() {
     let err = service.set_value("advanced_mode", "maybe").unwrap_err();
     assert!(err.contains("invalid boolean"), "err: {err}");
 }
+
+#[test]
+fn settings_service_exports_and_imports_json() {
+    let tmp = TempDir::new("export");
+    let service = SettingsService::new(tmp.path());
+    service.set_value("steam_path", "H:/Steam").unwrap();
+    service.set_value("advanced_mode", "true").unwrap();
+    service.set_value("morrenus_key", "secret").unwrap();
+    let export_path = tmp.path().join("export.json");
+    let message = service.export_settings(&export_path, false).unwrap();
+    assert!(message.contains("Exported"));
+    let text = fs::read_to_string(&export_path).unwrap();
+    assert!(text.contains("steam_path"));
+    assert!(!text.contains("morrenus_key"));
+
+    let target_tmp = TempDir::new("import");
+    let target = SettingsService::new(target_tmp.path());
+    let message = target.import_settings(&export_path).unwrap();
+    assert!(message.contains("Imported"));
+    assert_eq!(target.get_value("steam_path").unwrap(), "H:/Steam");
+    assert_eq!(target.get_value("advanced_mode").unwrap(), "True");
+    assert_eq!(target.get_value("morrenus_key").unwrap(), "");
+
+    let bad = tmp.path().join("bad.json");
+    fs::write(&bad, "{}").unwrap();
+    let err = target.import_settings(&bad).unwrap_err();
+    assert!(err.contains("failed to import"), "err: {err}");
+}

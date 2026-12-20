@@ -43,6 +43,11 @@ const settingsTabs = document.getElementById("settings-tabs");
 const settingsPanelTheme = document.getElementById("settings-panel-theme");
 const settingsPanelGeneral = document.getElementById("settings-panel-general");
 const settingsPanelAbout = document.getElementById("settings-panel-about");
+const settingsExportPath = document.getElementById("settings-export-path");
+const settingsExport = document.getElementById("settings-export");
+const settingsImportPath = document.getElementById("settings-import-path");
+const settingsImport = document.getElementById("settings-import");
+const settingsTransferStatus = document.getElementById("settings-transfer-status");
 const themeFilters = document.getElementById("theme-filters");
 const themeGrid = document.getElementById("theme-grid");
 const themeBackgroundInput = document.getElementById("theme-background-input");
@@ -97,6 +102,14 @@ const addClearLog = document.getElementById("add-clear-log");
 const addProgressText = document.getElementById("add-progress-text");
 const addProgressBar = document.getElementById("add-progress-bar");
 const addLog = document.getElementById("add-log");
+const addRecentSelect = document.getElementById("add-recent-select");
+const addRecentRefresh = document.getElementById("add-recent-refresh");
+const addRecentClear = document.getElementById("add-recent-clear");
+const batchFolder = document.getElementById("batch-folder");
+const batchScan = document.getElementById("batch-scan");
+const batchImport = document.getElementById("batch-import");
+const batchList = document.getElementById("batch-list");
+const batchLog = document.getElementById("batch-log");
 const fixGameSelect = document.getElementById("fix-game-select");
 const fixAppId = document.getElementById("fix-app-id");
 const fixGameName = document.getElementById("fix-game-name");
@@ -214,8 +227,33 @@ const toolsLinuxBlockUpdates = document.getElementById("tools-linux-block-update
 const toolsLinuxUnblockUpdates = document.getElementById("tools-linux-unblock-updates");
 const toolsLinuxPermissions = document.getElementById("tools-linux-permissions");
 const toolsLinuxFlatRepair = document.getElementById("tools-linux-flat-repair");
+const toolsLinuxGamingMode = document.getElementById("tools-linux-gaming-mode");
 const toolsClearLog = document.getElementById("tools-clear-log");
 const toolsLog = document.getElementById("tools-log");
+const toolsApplistInput = document.getElementById("tools-applist-input");
+const toolsApplistAdd = document.getElementById("tools-applist-add");
+const toolsApplistRefresh = document.getElementById("tools-applist-refresh");
+const toolsApplistStatus = document.getElementById("tools-applist-status");
+const toolsUpdatesStatus = document.getElementById("tools-updates-status");
+const toolsUpdatesBlock = document.getElementById("tools-updates-block");
+const toolsUpdatesUnblock = document.getElementById("tools-updates-unblock");
+const toolsLetupdatesAppid = document.getElementById("tools-letupdates-appid");
+const toolsLetupdatesCheck = document.getElementById("tools-letupdates-check");
+const toolsLetupdatesEnable = document.getElementById("tools-letupdates-enable");
+const toolsLetupdatesDisable = document.getElementById("tools-letupdates-disable");
+const toolsLetupdatesStatus = document.getElementById("tools-letupdates-status");
+const toolsVdfPath = document.getElementById("tools-vdf-path");
+const toolsVdfExtract = document.getElementById("tools-vdf-extract");
+const toolsVdfOut = document.getElementById("tools-vdf-out");
+const toolsRestartSteam = document.getElementById("tools-restart-steam");
+const toolsContextInstall = document.getElementById("tools-context-install");
+const toolsContextUninstall = document.getElementById("tools-context-uninstall");
+const toolsProviderUpdate = document.getElementById("tools-provider-update");
+const toolsProviderSubmit = document.getElementById("tools-provider-submit");
+const toolsProviderReset = document.getElementById("tools-provider-reset");
+const toolsProviderStatus = document.getElementById("tools-provider-status");
+const toolsUtilityClearLog = document.getElementById("tools-utility-clear-log");
+const utilityLog = document.getElementById("utility-log");
 const updateBadge = document.getElementById("update-badge");
 const shellVersion = document.getElementById("shell-version");
 const updateCheck = document.getElementById("update-check");
@@ -279,6 +317,8 @@ let shellBusy = false;
 let lumacoreBusy = false;
 let lumacoreStatus = null;
 let homeSelectedGame = null;
+let batchFiles = [];
+let utilityBusy = false;
 let i18nLanguageOptions = [];
 const i18nState = {
   translations: {},
@@ -439,6 +479,18 @@ function render() {
 
     const actions = document.createElement("div");
     actions.className = "actions";
+    actions.appendChild(
+      makeButton(
+        game.installed ? "Play via Steam" : "Install in Steam",
+        "primary",
+        () => openSteamUrl(game.installed ? "rungameid" : "install", game.app_id, game.name)
+      )
+    );
+    if (game.installed) {
+      actions.appendChild(
+        makeButton("Start Menu entry", "", () => createStartMenuEntry(game))
+      );
+    }
     if (game.path) {
       actions.appendChild(
         makeButton("Open folder", "", () => openFolder(game))
@@ -1133,6 +1185,46 @@ function renderSettingsPanels() {
   });
 }
 
+async function handleSettingsExport() {
+  if (!invoke) return;
+  const path = settingsExportPath.value.trim();
+  settingsExport.disabled = true;
+  try {
+    const result = await invoke("settings_export", {
+      path: path || null,
+      includeSensitive: false,
+    });
+    settingsTransferStatus.textContent = result.message;
+    showToast(result.message);
+  } catch (err) {
+    settingsTransferStatus.textContent = `Export failed: ${err}`;
+    showToast(`Export failed: ${err}`);
+  } finally {
+    settingsExport.disabled = false;
+  }
+}
+
+async function handleSettingsImport() {
+  if (!invoke) return;
+  const path = settingsImportPath.value.trim();
+  if (!path) {
+    showToast("Enter the settings JSON path to import");
+    return;
+  }
+  settingsImport.disabled = true;
+  try {
+    const result = await invoke("settings_import", { path });
+    settingsTransferStatus.textContent = result.message;
+    showToast(result.message);
+    await loadSettings();
+  } catch (err) {
+    settingsTransferStatus.textContent = `Import failed: ${err}`;
+    showToast(`Import failed: ${err}`);
+  } finally {
+    settingsImport.disabled = false;
+  }
+}
+
 async function loadSettings() {
   if (!invoke) return;
   settingsList.replaceChildren();
@@ -1403,6 +1495,7 @@ async function handleAddSubmit(event) {
       showToast(`Added ${result.game_name || result.app_id}`);
     }
     await loadLibrary();
+    if (kind === "local") await refreshRecentFiles();
   } catch (err) {
     appendAddLog(`[error] ${err}`);
     addProgressText.textContent = "Failed";
@@ -1428,10 +1521,129 @@ async function handleAddCancel() {
   }
 }
 
+async function openSteamUrl(kind, appId, gameName) {
+  if (!invoke) return;
+  try {
+    const url = await invoke("open_steam_url", {
+      kind,
+      appId: String(appId),
+    });
+    recordGlobalLog(`[steam] Opened ${url}`, "library");
+  } catch (err) {
+    showToast(`Could not open Steam: ${err}`);
+  }
+}
+
+async function createStartMenuEntry(game) {
+  if (!invoke) return;
+  try {
+    const result = await invoke("create_start_menu_entry", {
+      appId: String(game.app_id),
+      gameName: game.name || `App ${game.app_id}`,
+    });
+    appendToolsLog(`[start-menu] ${result.message}`);
+    showToast(result.message || "Start Menu entry created");
+  } catch (err) {
+    showToast(`Start Menu shortcut failed: ${err}`);
+  }
+}
+
+function appendBatchLog(line) {
+  const text = String(line ?? "");
+  const prefix = batchLog.textContent && !batchLog.textContent.endsWith("\n") ? "\n" : "";
+  batchLog.textContent += prefix + text + "\n";
+  batchLog.scrollTop = batchLog.scrollHeight;
+  recordGlobalLog(text, "add");
+}
+
+async function refreshRecentFiles() {
+  if (!invoke) return;
+  try {
+    const files = await invoke("recent_files");
+    addRecentSelect.replaceChildren();
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = files.length ? "Select a recent file" : "No recent files";
+    addRecentSelect.appendChild(placeholder);
+    for (const file of files) {
+      const option = document.createElement("option");
+      option.value = file;
+      option.textContent = file;
+      addRecentSelect.appendChild(option);
+    }
+  } catch (err) {
+    console.debug("recent files failed", err);
+  }
+}
+
+function renderBatchFiles(files) {
+  batchFiles = files;
+  batchList.replaceChildren();
+  if (!files.length) {
+    batchList.textContent = "No importable files found.";
+    batchImport.disabled = true;
+    return;
+  }
+  for (const file of files) {
+    const row = document.createElement("div");
+    row.className = "dlc-row";
+    const text = document.createElement("span");
+    text.className = "dlc-id";
+    text.textContent = file;
+    row.appendChild(text);
+    batchList.appendChild(row);
+  }
+  batchImport.disabled = false;
+}
+
+async function handleBatchScan() {
+  if (!invoke) return;
+  const folder = batchFolder.value.trim();
+  if (!folder) {
+    showToast("Enter a folder to scan");
+    return;
+  }
+  try {
+    const files = await invoke("batch_scan_folder", { path: folder });
+    renderBatchFiles(files || []);
+    appendBatchLog(`[batch] Found ${(files || []).length} importable file(s)`);
+  } catch (err) {
+    appendBatchLog(`[error] Scan failed: ${err}`);
+    showToast(`Scan failed: ${err}`);
+  }
+}
+
+async function handleBatchImport() {
+  if (!invoke || !batchFiles.length) return;
+  batchImport.disabled = true;
+  batchScan.disabled = true;
+  appendBatchLog(`[batch] Importing ${batchFiles.length} file(s)...`);
+  try {
+    const report = await invoke("batch_import", { files: batchFiles });
+    appendBatchLog(
+      `[batch] Done: ${report.succeeded.length} succeeded, ${report.failed.length} failed (total ${report.total})`
+    );
+    showToast(
+      `Bulk import finished: ${report.succeeded.length} succeeded, ${report.failed.length} failed`
+    );
+    await loadLibrary();
+    await refreshRecentFiles();
+  } catch (err) {
+    appendBatchLog(`[error] Import failed: ${err}`);
+    showToast(`Bulk import failed: ${err}`);
+  } finally {
+    batchImport.disabled = batchFiles.length === 0;
+    batchScan.disabled = false;
+  }
+}
+
 async function initAddEvents() {
   if (!window.__TAURI__ || !window.__TAURI__.event) return;
   await window.__TAURI__.event.listen("add-game-log", (event) => {
     appendAddLog(event.payload);
+  });
+  await window.__TAURI__.event.listen("batch-log", (event) => {
+    appendBatchLog(event.payload);
   });
   await window.__TAURI__.event.listen("download-progress", (event) => {
     const data = event.payload || {};
@@ -2903,6 +3115,7 @@ async function handleToolsLinuxSetUpdates(blocked) {
 async function initToolsView() {
   populateToolsGames();
   await loadToolsLinuxStatus();
+  await loadToolsUtilityStatus();
   if (toolsAppId.value.trim() && toolsGameDir.value.trim()) {
     await refreshToolsDlcStatus();
   }
@@ -2913,6 +3126,134 @@ async function initToolsEvents() {
   await window.__TAURI__.event.listen("tools-log", (event) => {
     appendToolsLog(event.payload);
   });
+  await window.__TAURI__.event.listen("utility-log", (event) => {
+    appendUtilityLog(event.payload);
+  });
+}
+
+function appendUtilityLog(line) {
+  const text = String(line ?? "");
+  const prefix = utilityLog.textContent && !utilityLog.textContent.endsWith("\n") ? "\n" : "";
+  utilityLog.textContent += prefix + text + "\n";
+  utilityLog.scrollTop = utilityLog.scrollHeight;
+  recordGlobalLog(text, "tools");
+}
+
+async function loadToolsUtilityStatus() {
+  if (!invoke) return;
+  try {
+    const ids = await invoke("applist_ids");
+    toolsApplistStatus.textContent = `AppList: ${ids.length} id(s)`;
+    const updates = await invoke("steam_updates_status");
+    toolsUpdatesStatus.textContent = updates;
+    const preview = await invoke("provider_preview");
+    toolsProviderStatus.textContent = `Provider keys — valid: ${preview.valid}, invalid: ${preview.invalid}, duplicates: ${preview.duplicates}, already submitted: ${preview.already_submitted}`;
+  } catch (err) {
+    toolsProviderStatus.textContent = `Utility status failed: ${err}`;
+  }
+}
+
+async function runUtilityAction(label, command, args = {}) {
+  if (!invoke || utilityBusy) return null;
+  utilityBusy = true;
+  appendUtilityLog(`[desktop] ${label}...`);
+  try {
+    const result = await invoke(command, args);
+    if (result && typeof result === "object" && "message" in result) {
+      appendUtilityLog(`[desktop] ${result.message}`);
+      showToast(result.message || `${label} finished`);
+    } else if (result !== null && result !== undefined) {
+      appendUtilityLog(`[desktop] ${label} finished: ${result}`);
+      showToast(`${label} finished`);
+    } else {
+      appendUtilityLog(`[desktop] ${label} finished`);
+    }
+    return result;
+  } catch (err) {
+    appendUtilityLog(`[error] ${err}`);
+    showToast(`${label} failed: ${err}`);
+    return null;
+  } finally {
+    utilityBusy = false;
+    await loadToolsUtilityStatus();
+  }
+}
+
+async function handleToolsApplistAdd() {
+  const raw = toolsApplistInput.value.trim();
+  if (!raw) {
+    showToast("Enter app IDs first");
+    return;
+  }
+  const result = await runUtilityAction("Add AppList IDs", "applist_add", { raw });
+  if (result) {
+    toolsApplistInput.value = "";
+    toolsApplistStatus.textContent = `AppList: ${result.ids.length} id(s), ${result.added} added`;
+  }
+}
+
+async function handleToolsLetUpdates(enable) {
+  if (!invoke || utilityBusy) return;
+  const raw = toolsLetupdatesAppid.value.trim();
+  if (!/^\d+$/.test(raw)) {
+    showToast("Enter a numeric App ID");
+    return;
+  }
+  utilityBusy = true;
+  try {
+    if (enable === null) {
+      const enabled = await invoke("let_updates_status", { appId: Number(raw) });
+      toolsLetupdatesStatus.textContent = enabled ? "Override enabled" : "Override disabled";
+      appendUtilityLog(`[let-updates] App ${raw}: ${enabled ? "enabled" : "disabled"}`);
+    } else {
+      const result = await invoke("let_updates_set", {
+        appId: Number(raw),
+        enabled: enable,
+      });
+      toolsLetupdatesStatus.textContent = enable ? "Override enabled" : "Override disabled";
+      appendUtilityLog(`[let-updates] ${result.message}`);
+      showToast(result.message);
+    }
+  } catch (err) {
+    appendUtilityLog(`[error] ${err}`);
+    showToast(`LetUpdate action failed: ${err}`);
+  } finally {
+    utilityBusy = false;
+  }
+}
+
+async function handleToolsVdfExtract() {
+  if (!invoke || utilityBusy) return;
+  utilityBusy = true;
+  const path = toolsVdfPath.value.trim();
+  try {
+    const keys = await invoke("vdf_depot_keys", { path: path || null });
+    toolsVdfOut.textContent = keys.length
+      ? keys.map((item) => `${item.depot_id}: ${item.decryption_key}`).join("\n")
+      : "No depot keys found in config.vdf.";
+    showToast(`Extracted ${keys.length} depot key(s)`);
+  } catch (err) {
+    toolsVdfOut.textContent = `Extract failed: ${err}`;
+    showToast(`Depot key extraction failed: ${err}`);
+  } finally {
+    utilityBusy = false;
+  }
+}
+
+async function handleToolsSteamUpdates(blocked) {
+  if (!invoke || utilityBusy) return;
+  utilityBusy = true;
+  try {
+    const state = await invoke("steam_updates_set", { blocked });
+    toolsUpdatesStatus.textContent = state;
+    appendUtilityLog(`[steam] Steam updates: ${state}`);
+    showToast(`Steam updates: ${state}`);
+  } catch (err) {
+    appendUtilityLog(`[error] ${err}`);
+    showToast(`Steam updates toggle failed: ${err}`);
+  } finally {
+    utilityBusy = false;
+  }
 }
 
 function renderUpdateStatus(status, quiet) {
@@ -3137,6 +3478,24 @@ async function init() {
   addClearLog.addEventListener("click", () => {
     addLog.textContent = "";
   });
+  addRecentRefresh.addEventListener("click", refreshRecentFiles);
+  addRecentClear.addEventListener("click", async () => {
+    try {
+      await invoke("recent_files_clear");
+      await refreshRecentFiles();
+      showToast("Recent files cleared");
+    } catch (err) {
+      showToast(`Could not clear recent files: ${err}`);
+    }
+  });
+  addRecentSelect.addEventListener("change", () => {
+    if (!addRecentSelect.value) return;
+    addSource.value = "local";
+    updateSourceFields();
+    addLocalPath.value = addRecentSelect.value;
+  });
+  batchScan.addEventListener("click", handleBatchScan);
+  batchImport.addEventListener("click", handleBatchImport);
   fixGameSelect.addEventListener("change", () => {
     const option = fixGameSelect.selectedOptions[0];
     if (!option || !option.value) return;
@@ -3221,8 +3580,26 @@ async function init() {
   toolsLinuxUnblockUpdates.addEventListener("click", () => handleToolsLinuxSetUpdates(false));
   toolsLinuxPermissions.addEventListener("click", handleToolsLinuxPermissions);
   toolsLinuxFlatRepair.addEventListener("click", () => runToolsAction("Flat-file repair", "tools_linux_repair_flat_files"));
+  toolsLinuxGamingMode.addEventListener("click", () => runToolsAction("Gaming Mode patch", "tools_linux_patch_gaming_mode"));
   toolsClearLog.addEventListener("click", () => {
     toolsLog.textContent = "";
+  });
+  toolsApplistAdd.addEventListener("click", handleToolsApplistAdd);
+  toolsApplistRefresh.addEventListener("click", loadToolsUtilityStatus);
+  toolsUpdatesBlock.addEventListener("click", () => handleToolsSteamUpdates(true));
+  toolsUpdatesUnblock.addEventListener("click", () => handleToolsSteamUpdates(false));
+  toolsLetupdatesCheck.addEventListener("click", () => handleToolsLetUpdates(null));
+  toolsLetupdatesEnable.addEventListener("click", () => handleToolsLetUpdates(true));
+  toolsLetupdatesDisable.addEventListener("click", () => handleToolsLetUpdates(false));
+  toolsVdfExtract.addEventListener("click", handleToolsVdfExtract);
+  toolsRestartSteam.addEventListener("click", () => runUtilityAction("Restart Steam", "restart_steam"));
+  toolsContextInstall.addEventListener("click", () => runUtilityAction("Install context menu", "context_menu_install"));
+  toolsContextUninstall.addEventListener("click", () => runUtilityAction("Uninstall context menu", "context_menu_uninstall"));
+  toolsProviderUpdate.addEventListener("click", () => runUtilityAction("Update provider cache", "provider_update"));
+  toolsProviderSubmit.addEventListener("click", () => runUtilityAction("Submit provider keys", "provider_submit"));
+  toolsProviderReset.addEventListener("click", () => runUtilityAction("Reset submitted keys", "provider_reset"));
+  toolsUtilityClearLog.addEventListener("click", () => {
+    utilityLog.textContent = "";
   });
   homeGameSearch.addEventListener("input", renderHomeGames);
   homeRefreshGames.addEventListener("click", loadLibrary);
@@ -3272,6 +3649,8 @@ async function init() {
   });
   themeApply.addEventListener("click", handleThemeApply);
   themeClear.addEventListener("click", handleThemeClear);
+  settingsExport.addEventListener("click", handleSettingsExport);
+  settingsImport.addEventListener("click", handleSettingsImport);
   updateSourceFields();
   updateFixGseFields();
   if (!invoke) {
@@ -3291,6 +3670,7 @@ async function init() {
   await initI18n();
   await refreshInfo();
   await loadLibrary();
+  await refreshRecentFiles();
   await takePendingLaunchRequest();
   await maybeAutoCheckUpdate();
 }
