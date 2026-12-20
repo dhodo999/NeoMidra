@@ -19,9 +19,14 @@
 //! GUI-facing services shared by the Tauri desktop shell and its tests.
 
 mod add_game;
+mod fix_game;
 mod settings;
 
 pub use add_game::{AddGameRequest, AddGameResult, AddGameService, AddGameSource, DownloadResult};
+pub use fix_game::{
+    CrackFixRequest, CrackFixResult, DlcRow, DrmReport, FixGameRequest, FixGameResult, FixService,
+    MultiplayerFixRequest, RestoreResult, check_drm_message, default_fix_backend, open_in_browser,
+};
 pub use settings::{SettingField, SettingsService};
 
 use std::collections::{BTreeMap, BTreeSet};

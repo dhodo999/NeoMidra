@@ -18,6 +18,16 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
 - Optionally downloads content with the native CDN downloader and Steam CM
   credentials (degrades to no-CM on connection failure).
 
+### Fix Game
+
+- Picks an installed game (or manual app id/folder) and runs the core Fix Game pipeline
+  with emulation mode, GSE auth and pipeline toggles.
+- Restore/Undo, DRM check, DLC check (rendered rows with local/depot/unreleased tags),
+  Online-Fix Multiplayer Fix and Crack Fix actions.
+- Streams `fix-log` events while running. Third-party tools (GSE, Steamless) are discovered
+  under `SFF_ROOT`, the current/repo root, or the executable parent; set `SFF_DATA_DIR` to
+  override the data/cache location.
+
 ### Settings
 
 - Lists `settings.bin` preferences through `sff-gui::SettingsService`.

@@ -14,9 +14,11 @@ const countEl = document.getElementById("count");
 const versionEl = document.getElementById("version");
 const tabLibrary = document.getElementById("tab-library");
 const tabAdd = document.getElementById("tab-add");
+const tabFix = document.getElementById("tab-fix");
 const tabSettings = document.getElementById("tab-settings");
 const viewLibrary = document.getElementById("view-library");
 const viewAdd = document.getElementById("view-add");
+const viewFix = document.getElementById("view-fix");
 const viewSettings = document.getElementById("view-settings");
 const settingsList = document.getElementById("settings-list");
 const addForm = document.getElementById("add-form");
@@ -41,6 +43,46 @@ const addClearLog = document.getElementById("add-clear-log");
 const addProgressText = document.getElementById("add-progress-text");
 const addProgressBar = document.getElementById("add-progress-bar");
 const addLog = document.getElementById("add-log");
+const fixGameSelect = document.getElementById("fix-game-select");
+const fixAppId = document.getElementById("fix-app-id");
+const fixGameName = document.getElementById("fix-game-name");
+const fixGameDir = document.getElementById("fix-game-dir");
+const fixEmuMode = document.getElementById("fix-emu-mode");
+const fixPlayerName = document.getElementById("fix-player-name");
+const fixLanguage = document.getElementById("fix-language");
+const fixSteamId = document.getElementById("fix-steam-id");
+const fixGseAuth = document.getElementById("fix-gse-auth");
+const fixGseUserField = document.getElementById("fix-gse-user-field");
+const fixGseUsername = document.getElementById("fix-gse-username");
+const fixGsePassField = document.getElementById("fix-gse-pass-field");
+const fixGsePassword = document.getElementById("fix-gse-password");
+const fixSkipDrm = document.getElementById("fix-skip-drm");
+const fixSkipSteamstub = document.getElementById("fix-skip-steamstub");
+const fixSteamlessExp = document.getElementById("fix-steamless-exp");
+const fixSkipGoldberg = document.getElementById("fix-skip-goldberg");
+const fixLaunchBat = document.getElementById("fix-launch-bat");
+const fixSimpleSettings = document.getElementById("fix-simple-settings");
+const fixLinuxNative = document.getElementById("fix-linux-native");
+const fixSubmit = document.getElementById("fix-submit");
+const fixRestore = document.getElementById("fix-restore");
+const fixCheckDrm = document.getElementById("fix-check-drm");
+const fixCheckDlc = document.getElementById("fix-check-dlc");
+const fixMultiplayer = document.getElementById("fix-multiplayer");
+const fixCrackGameIndex = document.getElementById("fix-crack-game-index");
+const fixCrackFixIndex = document.getElementById("fix-crack-fix-index");
+const fixCrackSubmit = document.getElementById("fix-crack-submit");
+const fixClearLog = document.getElementById("fix-clear-log");
+const fixStatus = document.getElementById("fix-status");
+const fixLog = document.getElementById("fix-log");
+const fixDlcBox = document.getElementById("fix-dlc-box");
+const fixActionButtons = [
+  fixSubmit,
+  fixRestore,
+  fixCheckDrm,
+  fixCheckDlc,
+  fixMultiplayer,
+  fixCrackSubmit,
+];
 
 let games = [];
 let settingsFields = [];
@@ -65,13 +107,16 @@ function switchView(view) {
   currentView = view;
   viewLibrary.hidden = view !== "library";
   viewAdd.hidden = view !== "add";
+  viewFix.hidden = view !== "fix";
   viewSettings.hidden = view !== "settings";
   tabLibrary.classList.toggle("active", view === "library");
   tabAdd.classList.toggle("active", view === "add");
+  tabFix.classList.toggle("active", view === "fix");
   tabSettings.classList.toggle("active", view === "settings");
   searchEl.style.display = view === "library" ? "" : "none";
   refreshBtn.style.display = view === "library" ? "" : "none";
   if (view === "settings") loadSettings();
+  if (view === "fix") populateFixGames();
 }
 
 function visibleGames() {
@@ -201,6 +246,7 @@ async function loadLibrary() {
   setStatus("Scanning Steam libraries...");
   try {
     games = await invoke("scan_library");
+    populateFixGames();
     render();
     if (games.length) {
       setStatus("");
@@ -486,6 +532,231 @@ async function initAddEvents() {
   });
 }
 
+function populateFixGames() {
+  const current = fixGameSelect.value;
+  fixGameSelect.replaceChildren();
+  fixGameSelect.appendChild(new Option("Manual entry", ""));
+  for (const game of games) {
+    if (!game.installed || !game.path) continue;
+    const option = new Option(`${game.name} (${game.app_id})`, String(game.app_id));
+    option.dataset.path = game.path;
+    option.dataset.name = game.name || `App ${game.app_id}`;
+    fixGameSelect.appendChild(option);
+  }
+  if ([...fixGameSelect.options].some((option) => option.value === current)) {
+    fixGameSelect.value = current;
+  }
+}
+
+function updateFixGseFields() {
+  const login = fixGseAuth.value === "login";
+  fixGseUserField.hidden = !login;
+  fixGsePassField.hidden = !login;
+}
+
+function appendFixLog(line) {
+  const text = String(line ?? "");
+  const prefix = fixLog.textContent && !fixLog.textContent.endsWith("\n") ? "\n" : "";
+  fixLog.textContent += prefix + text + "\n";
+  fixLog.scrollTop = fixLog.scrollHeight;
+}
+
+function clearDlcResults() {
+  fixDlcBox.replaceChildren();
+  fixDlcBox.hidden = true;
+}
+
+function renderDlcRows(rows) {
+  clearDlcResults();
+  if (!rows.length) return;
+  for (const row of rows) {
+    const item = document.createElement("div");
+    item.className = "dlc-row";
+    const name = document.createElement("span");
+    name.className = "dlc-name";
+    name.textContent = row.name || `DLC ${row.id}`;
+    item.appendChild(name);
+    const id = document.createElement("span");
+    id.className = "dlc-id";
+    id.textContent = `ID ${row.id}`;
+    item.appendChild(id);
+    if (row.in_applist) {
+      const local = document.createElement("span");
+      local.className = "dlc-local";
+      local.textContent = "Local";
+      item.appendChild(local);
+    }
+    const kind = document.createElement("span");
+    kind.className = "dlc-kind";
+    kind.textContent = String(row.kind || "").replace("_", " ");
+    item.appendChild(kind);
+    fixDlcBox.appendChild(item);
+  }
+  fixDlcBox.hidden = false;
+}
+
+function fixTarget() {
+  const appId = fixAppId.value.trim();
+  const gameDir = fixGameDir.value.trim();
+  if (!/^\d+$/.test(appId)) {
+    showToast("App ID must be numeric");
+    return null;
+  }
+  if (!gameDir) {
+    showToast("Enter the game folder");
+    return null;
+  }
+  return { appId, gameDir };
+}
+
+async function runFixAction(label, action) {
+  if (!invoke) {
+    showToast("Tauri runtime unavailable");
+    return;
+  }
+  for (const button of fixActionButtons) button.disabled = true;
+  fixStatus.textContent = label;
+  try {
+    await action();
+  } catch (err) {
+    appendFixLog(`[error] ${err}`);
+    fixStatus.textContent = "Failed";
+    showToast(`${label} failed: ${err}`);
+  } finally {
+    for (const button of fixActionButtons) button.disabled = false;
+  }
+}
+
+async function handleFixSubmit() {
+  const target = fixTarget();
+  if (!target) return;
+  const request = {
+    app_id: target.appId,
+    game_dir: target.gameDir,
+    emu_mode: fixEmuMode.value,
+    language: fixLanguage.value.trim() || "english",
+    player_name: fixPlayerName.value.trim() || "Player",
+    steam_id: fixSteamId.value.trim() || "76561198001737783",
+    steam_web_api_key: null,
+    skip_drm_check: fixSkipDrm.checked,
+    skip_steamstub: fixSkipSteamstub.checked,
+    steamless_experimental: fixSteamlessExp.checked,
+    skip_goldberg_update: fixSkipGoldberg.checked,
+    create_launch_bat: fixLaunchBat.checked,
+    simple_settings: fixSimpleSettings.checked,
+    linux_native: fixLinuxNative.checked,
+    gse_auth_mode: fixGseAuth.value,
+    gse_username: fixGseUsername.value.trim(),
+    gse_password: fixGsePassword.value,
+    avatar_path: null,
+  };
+  await runFixAction("Running Fix Game...", async () => {
+    fixLog.textContent = "";
+    clearDlcResults();
+    appendFixLog(`[desktop] Fix Game for app ${target.appId}`);
+    const result = await invoke("fix_game", { request });
+    appendFixLog(`[desktop] ${result.message}`);
+    fixStatus.textContent = result.ok ? "Complete" : "Failed";
+    showToast(result.message);
+    if (result.ok) await loadLibrary();
+  });
+}
+
+async function handleRestore() {
+  const target = fixTarget();
+  if (!target) return;
+  if (!window.confirm(`Restore backups and remove launch scripts in ${target.gameDir}?`)) return;
+  await runFixAction("Restoring...", async () => {
+    fixLog.textContent = "";
+    clearDlcResults();
+    appendFixLog("[desktop] Restoring game folder...");
+    const result = await invoke("restore_fix", { gameDir: target.gameDir });
+    appendFixLog(`[desktop] ${result.message}`);
+    fixStatus.textContent = result.restored ? "Restored" : "Nothing to restore";
+    showToast(result.message);
+  });
+}
+
+async function handleCheckDrm() {
+  const appId = fixAppId.value.trim();
+  if (!/^\d+$/.test(appId)) {
+    showToast("App ID must be numeric");
+    return;
+  }
+  await runFixAction("Checking DRM...", async () => {
+    appendFixLog(`[desktop] Checking store DRM for app ${appId}`);
+    const report = await invoke("check_drm", { appId });
+    appendFixLog(`[desktop] DRM: ${report.result.toUpperCase()} — ${report.message}`);
+    fixStatus.textContent = `DRM: ${report.result}`;
+    showToast(report.message);
+  });
+}
+
+async function handleCheckDlc() {
+  const appId = fixAppId.value.trim();
+  if (!/^\d+$/.test(appId)) {
+    showToast("App ID must be numeric");
+    return;
+  }
+  await runFixAction("Checking DLCs...", async () => {
+    clearDlcResults();
+    appendFixLog(`[desktop] Checking DLCs for app ${appId}`);
+    const rows = await invoke("check_dlc", { appId, useCm: true });
+    renderDlcRows(rows);
+    appendFixLog(`[desktop] DLC check found ${rows.length} row(s)`);
+    fixStatus.textContent = `DLCs: ${rows.length}`;
+    showToast(`Found ${rows.length} DLC(s)`);
+  });
+}
+
+async function handleMultiplayerFix() {
+  const gameName = fixGameName.value.trim();
+  if (!gameName) {
+    showToast("Enter the game name");
+    return;
+  }
+  await runFixAction("Searching Online-Fix...", async () => {
+    fixLog.textContent = "";
+    clearDlcResults();
+    appendFixLog(`[desktop] Searching Online-Fix for ${gameName}`);
+    const ok = await invoke("multiplayer_fix", { request: { game_name: gameName } });
+    appendFixLog(ok ? "[desktop] Multiplayer Fix finished" : "[desktop] Multiplayer Fix failed");
+    fixStatus.textContent = ok ? "Done" : "Failed";
+  });
+}
+
+async function handleCrackFix() {
+  const target = fixTarget();
+  if (!target) return;
+  const gameName = fixGameName.value.trim();
+  if (!gameName) {
+    showToast("Enter the game name");
+    return;
+  }
+  if (!window.confirm(`Apply a Crack Fix to ${target.gameDir}?`)) return;
+  const request = {
+    game_name: gameName,
+    game_folder: target.gameDir,
+    game_index: Math.max(0, Number(fixCrackGameIndex.value || 0)),
+    fix_index: Math.max(0, Number(fixCrackFixIndex.value || 0)),
+  };
+  await runFixAction("Applying Crack Fix...", async () => {
+    clearDlcResults();
+    appendFixLog(`[desktop] Applying Crack Fix for ${gameName}`);
+    const result = await invoke("apply_crack_fix", { request });
+    appendFixLog(`[desktop] ${result.message}`);
+    fixStatus.textContent = result.ok ? "Crack Fix applied" : "Crack Fix failed";
+    showToast(result.message);
+  });
+}
+
+async function initFixEvents() {
+  if (!window.__TAURI__ || !window.__TAURI__.event) return;
+  await window.__TAURI__.event.listen("fix-log", (event) => {
+    appendFixLog(event.payload);
+  });
+}
+
 async function openFolder(game) {
   try {
     await invoke("open_folder", { path: game.path });
@@ -518,6 +789,7 @@ async function init() {
   refreshBtn.addEventListener("click", loadLibrary);
   tabLibrary.addEventListener("click", () => switchView("library"));
   tabAdd.addEventListener("click", () => switchView("add"));
+  tabFix.addEventListener("click", () => switchView("fix"));
   tabSettings.addEventListener("click", () => switchView("settings"));
   addSource.addEventListener("change", updateSourceFields);
   addForm.addEventListener("submit", handleAddSubmit);
@@ -525,12 +797,31 @@ async function init() {
   addClearLog.addEventListener("click", () => {
     addLog.textContent = "";
   });
+  fixGameSelect.addEventListener("change", () => {
+    const option = fixGameSelect.selectedOptions[0];
+    if (!option || !option.value) return;
+    fixAppId.value = option.value;
+    fixGameName.value = option.dataset.name || "";
+    fixGameDir.value = option.dataset.path || "";
+  });
+  fixGseAuth.addEventListener("change", updateFixGseFields);
+  fixSubmit.addEventListener("click", handleFixSubmit);
+  fixRestore.addEventListener("click", handleRestore);
+  fixCheckDrm.addEventListener("click", handleCheckDrm);
+  fixCheckDlc.addEventListener("click", handleCheckDlc);
+  fixMultiplayer.addEventListener("click", handleMultiplayerFix);
+  fixCrackSubmit.addEventListener("click", handleCrackFix);
+  fixClearLog.addEventListener("click", () => {
+    fixLog.textContent = "";
+  });
   updateSourceFields();
+  updateFixGseFields();
   if (!invoke) {
     await loadLibrary();
     return;
   }
   await initAddEvents();
+  await initFixEvents();
   await refreshInfo();
   if (currentView === "library") await loadLibrary();
 }

@@ -1,0 +1,702 @@
+// SteaMidra - Steam game setup and manifest tool (SFF)
+// Copyright (c) 2025-2026 Midrag (https://github.com/Midrags)
+//
+// This file is part of SteaMidra.
+//
+// SteaMidra is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// SteaMidra is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with SteaMidra.  If not, see <https://www.gnu.org/licenses/>.
+
+//! Desktop Fix Game, DRM, DLC and support-tool services.
+//!
+//! Wraps the core fix-game pipeline, Steam Store DRM probe, PICS DLC
+//! classification, restore flow, Online-Fix helper and Crack Fix downloader
+//! behind types that serialize cleanly to the Tauri UI.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use serde_json::Value;
+
+use sff_core::app_injector::luma_get_local_ids;
+use sff_core::archive::extract_archive_with_tools;
+use sff_core::cache::ApiCache;
+use sff_core::config_generator::gbe_saves_root_with;
+use sff_core::crack_fix::{CrackFixContext, apply_crack_fix_with};
+use sff_core::dlc::{DlcType, classify_dlcs};
+use sff_core::fix_game_cache::FixGameCache;
+use sff_core::fix_game_service::{
+    DefaultFixGameBackend, FixGameBackend, FixGameOptions, FixGameService as CoreFixGameService,
+    check_drm as core_check_drm, find_gse_exe_with, restore_game as core_restore_game,
+    restore_game_with as core_restore_game_with,
+};
+use sff_core::goldberg_applier::GoldbergApplier;
+use sff_core::http::HttpClient;
+use sff_core::online_fix::{
+    MultiplayerFixContext, apply_multiplayer_fix as core_multiplayer_fix, which,
+};
+use sff_core::pixeldrain::download_pixeldrain_with;
+use sff_core::process_runner::{ProcessRequest, run_process};
+use sff_core::resolve::AppInfoProvider;
+use sff_core::settings::SettingsStore;
+use sff_core::steam_client::{CmClient, SteamInfoProvider};
+use sff_core::steamstub::find_steamless_with;
+
+fn default_steam_id() -> String {
+    "76561198001737783".to_string()
+}
+
+/// Request for running the full Fix Game pipeline from the desktop UI.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct FixGameRequest {
+    /// Steam app id (digits).
+    pub app_id: String,
+    /// Game install directory.
+    pub game_dir: String,
+    /// Emulation mode (`regular`, `coldclient_simple`, ...).
+    pub emu_mode: String,
+    /// Game language reported by the emulator.
+    pub language: String,
+    /// Player display name.
+    pub player_name: String,
+    /// Steam64 id reported by the emulator.
+    pub steam_id: String,
+    /// Optional Steam Web API key override.
+    pub steam_web_api_key: Option<String>,
+    /// Skip Steam Store DRM detection.
+    pub skip_drm_check: bool,
+    /// Skip SteamStub unpacking.
+    pub skip_steamstub: bool,
+    /// Use Steamless experimental mode.
+    pub steamless_experimental: bool,
+    /// Skip Goldberg auto-update.
+    pub skip_goldberg_update: bool,
+    /// Create launch scripts in step 5.
+    pub create_launch_bat: bool,
+    /// Skip API calls in the config generator.
+    pub simple_settings: bool,
+    /// Native Linux build flag (false selects Proton/Wine on Linux).
+    pub linux_native: bool,
+    /// GSE auth mode (`anonymous` or `login`).
+    pub gse_auth_mode: String,
+    /// GSE login username.
+    pub gse_username: String,
+    /// GSE login password.
+    pub gse_password: String,
+    /// Optional custom avatar path.
+    pub avatar_path: Option<String>,
+}
+
+impl Default for FixGameRequest {
+    fn default() -> FixGameRequest {
+        FixGameRequest {
+            app_id: String::new(),
+            game_dir: String::new(),
+            emu_mode: "regular".to_string(),
+            language: "english".to_string(),
+            player_name: "Player".to_string(),
+            steam_id: default_steam_id(),
+            steam_web_api_key: None,
+            skip_drm_check: false,
+            skip_steamstub: false,
+            steamless_experimental: true,
+            skip_goldberg_update: false,
+            create_launch_bat: true,
+            simple_settings: false,
+            linux_native: false,
+            gse_auth_mode: "anonymous".to_string(),
+            gse_username: String::new(),
+            gse_password: String::new(),
+            avatar_path: None,
+        }
+    }
+}
+
+/// Outcome of a Fix Game pipeline run.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct FixGameResult {
+    /// True when every pipeline step succeeded.
+    pub ok: bool,
+    /// Steam app id.
+    pub app_id: i64,
+    /// Game directory that was fixed.
+    pub game_dir: String,
+    /// Emulation mode that ran.
+    pub emu_mode: String,
+    /// Human-readable summary.
+    pub message: String,
+}
+
+/// Structured DRM check result for the desktop UI.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct DrmReport {
+    /// Steam app id.
+    pub app_id: i64,
+    /// Core result code (`clean`, `drm_detected`, `denuvo`, `third_party`, `error`).
+    pub result: String,
+    /// User-facing explanation.
+    pub message: String,
+}
+
+/// Maps a DRM result code to its user-facing explanation.
+pub fn check_drm_message(result: &str) -> String {
+    match result {
+        "clean" => "No DRM detected".to_string(),
+        "drm_detected" => {
+            "DRM detected — coldclient mode will be forced during Fix Game".to_string()
+        }
+        "denuvo" => "Denuvo DRM detected — cannot be fixed with Goldberg".to_string(),
+        "third_party" => "Third-party account required — cannot be fixed with Goldberg".to_string(),
+        "error" => "DRM check failed — store lookup unavailable".to_string(),
+        _ => "Unknown DRM result".to_string(),
+    }
+}
+
+/// One DLC row returned by the DLC check.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct DlcRow {
+    /// DLC app id.
+    pub id: u64,
+    /// DLC name.
+    pub name: String,
+    /// Release state from PICS.
+    pub release_state: String,
+    /// `depot`, `not_depot` or `unreleased`.
+    pub kind: String,
+    /// True when the DLC is present in the local Lua app list.
+    pub in_applist: bool,
+}
+
+/// Outcome of restoring a fixed game.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RestoreResult {
+    /// True when something was actually reverted.
+    pub restored: bool,
+    /// Human-readable summary.
+    pub message: String,
+}
+
+/// Request for the Online-Fix / Multiplayer Fix helper.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct MultiplayerFixRequest {
+    /// Game display name.
+    pub game_name: String,
+}
+
+/// Request for applying a catalogue Crack Fix.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct CrackFixRequest {
+    /// Game display name used to search the catalogue.
+    pub game_name: String,
+    /// Destination game folder.
+    pub game_folder: String,
+    /// Zero-based catalogue row.
+    pub game_index: u32,
+    /// Zero-based fix row when a game has multiple sources.
+    pub fix_index: u32,
+}
+
+/// Outcome of a Crack Fix run.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct CrackFixResult {
+    /// True when the fix was downloaded and extracted.
+    pub ok: bool,
+    /// Human-readable summary.
+    pub message: String,
+}
+
+/// Desktop service wrapping core Fix Game, DRM, DLC and support helpers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FixService {
+    /// Steam root.
+    pub steam_path: PathBuf,
+    /// SteaMidra data directory.
+    pub data_dir: PathBuf,
+    /// Application root containing `third_party/`.
+    pub root: PathBuf,
+    /// Root folder for Goldberg `GSE Saves` data.
+    pub gbe_saves_root: PathBuf,
+}
+
+impl FixService {
+    /// Creates a service with the platform default GSE Saves root.
+    pub fn new(
+        steam_path: impl Into<PathBuf>,
+        data_dir: impl Into<PathBuf>,
+        root: impl Into<PathBuf>,
+    ) -> FixService {
+        FixService::with_gbe_saves_root(steam_path, data_dir, root, default_gbe_saves_root())
+    }
+
+    /// Creates a service with an explicit GSE Saves root (used by tests).
+    pub fn with_gbe_saves_root(
+        steam_path: impl Into<PathBuf>,
+        data_dir: impl Into<PathBuf>,
+        root: impl Into<PathBuf>,
+        gbe_saves_root: impl Into<PathBuf>,
+    ) -> FixService {
+        FixService {
+            steam_path: steam_path.into(),
+            data_dir: data_dir.into(),
+            root: root.into(),
+            gbe_saves_root: gbe_saves_root.into(),
+        }
+    }
+
+    /// Directory holding cached Goldberg files, app info and PICS data.
+    pub fn cache_dir(&self) -> PathBuf {
+        self.data_dir.join("fix_game_cache")
+    }
+
+    fn third_party_root(&self) -> PathBuf {
+        self.root.join("third_party")
+    }
+
+    fn settings_store(&self) -> SettingsStore {
+        SettingsStore::new(
+            self.data_dir.join("settings.bin"),
+            self.data_dir.join(".sff_encryption_key"),
+        )
+    }
+
+    /// Runs the full Fix Game pipeline using the default backend.
+    pub fn fix_game(
+        &self,
+        request: &FixGameRequest,
+        http: &dyn HttpClient,
+        log: &dyn Fn(&str),
+    ) -> Result<FixGameResult, String> {
+        let backend = default_fix_backend(&self.root);
+        self.fix_game_with(request, http, &backend, log)
+    }
+
+    /// Runs the full Fix Game pipeline with an injected backend.
+    pub fn fix_game_with(
+        &self,
+        request: &FixGameRequest,
+        http: &dyn HttpClient,
+        backend: &dyn FixGameBackend,
+        log: &dyn Fn(&str),
+    ) -> Result<FixGameResult, String> {
+        let app_id = parse_app_id(&request.app_id)?;
+        let game_dir_text = request.game_dir.trim();
+        let game_dir = PathBuf::from(game_dir_text);
+        if game_dir_text.is_empty() || !game_dir.is_dir() {
+            return Err(format!("game directory not found: {game_dir_text}"));
+        }
+        let _ = std::fs::create_dir_all(&self.data_dir);
+        let api_key = request
+            .steam_web_api_key
+            .as_deref()
+            .map(str::trim)
+            .filter(|key| !key.is_empty())
+            .map(str::to_string)
+            .or_else(|| {
+                self.settings_store()
+                    .get_hidden("steam_web_api_key")
+                    .ok()
+                    .flatten()
+                    .map(|key| key.trim().to_string())
+                    .filter(|key| !key.is_empty())
+            });
+        let mut options = FixGameOptions::new(app_id, &game_dir, &self.gbe_saves_root);
+        options.steam_web_api_key = api_key;
+        options.language = non_empty_or(&request.language, "english");
+        options.player_name = non_empty_or(&request.player_name, "Player");
+        options.steam_id = non_empty_or(&request.steam_id, &default_steam_id());
+        options.emu_mode = non_empty_or(&request.emu_mode, "regular");
+        options.skip_drm_check = request.skip_drm_check;
+        options.skip_steamstub = request.skip_steamstub;
+        options.steamless_experimental = request.steamless_experimental;
+        options.skip_goldberg_update = request.skip_goldberg_update;
+        options.create_launch_bat = request.create_launch_bat;
+        options.simple_settings = request.simple_settings;
+        options.linux_native = request.linux_native;
+        options.is_linux = !cfg!(windows);
+        options.gse_auth_mode = non_empty_or(&request.gse_auth_mode, "anonymous");
+        options.gse_username = request.gse_username.trim().to_string();
+        options.gse_password = request.gse_password.clone();
+        options.avatar_path = request
+            .avatar_path
+            .as_deref()
+            .map(str::trim)
+            .filter(|path| !path.is_empty())
+            .map(PathBuf::from);
+        let default_avatar = self.root.join("SFF.png");
+        options.default_avatar_path = default_avatar.exists().then_some(default_avatar);
+
+        let service = CoreFixGameService::new(&self.cache_dir(), &self.third_party_root());
+        let ok = service.fix_game_with(http, backend, &options, None, log);
+        let message = if ok {
+            "Fix Game completed".to_string()
+        } else {
+            "Fix Game failed — see log for details".to_string()
+        };
+        Ok(FixGameResult {
+            ok,
+            app_id,
+            game_dir: game_dir.display().to_string(),
+            emu_mode: options.emu_mode,
+            message,
+        })
+    }
+
+    /// Checks the Steam Store API for DRM notices on `app_id`.
+    pub fn check_drm(&self, app_id: i64, http: &dyn HttpClient, log: &dyn Fn(&str)) -> DrmReport {
+        let result = core_check_drm(http, app_id, log);
+        let code = result.as_str().to_string();
+        DrmReport {
+            app_id,
+            message: check_drm_message(&code),
+            result: code,
+        }
+    }
+
+    /// Classifies DLCs for `app_id` through a live app-info provider.
+    pub fn check_dlcs(
+        &self,
+        app_id: u64,
+        http: &dyn HttpClient,
+        cm: Option<&dyn CmClient>,
+        log: &dyn Fn(&str),
+    ) -> Vec<DlcRow> {
+        let _ = std::fs::create_dir_all(&self.data_dir);
+        let cache_path = self.data_dir.join("appinfo_cache.json");
+        let cache =
+            ApiCache::open(cache_path.clone()).unwrap_or_else(|_| ApiCache::empty(cache_path));
+        let provider = GuiAppInfoProvider {
+            info: SteamInfoProvider::new(Arc::new(cache)),
+            http,
+            cm,
+        };
+        self.check_dlcs_with_provider(app_id, &provider, log)
+    }
+
+    /// Classifies DLCs for `app_id` through an injected provider.
+    pub fn check_dlcs_with_provider(
+        &self,
+        app_id: u64,
+        provider: &dyn AppInfoProvider,
+        log: &dyn Fn(&str),
+    ) -> Vec<DlcRow> {
+        let local_ids: Vec<u64> = luma_get_local_ids(&self.steam_path)
+            .into_iter()
+            .filter_map(|id| u64::try_from(id).ok())
+            .collect();
+        let rows: Vec<DlcRow> = classify_dlcs(provider, app_id, &local_ids)
+            .into_iter()
+            .map(|dlc| DlcRow {
+                id: dlc.id,
+                name: dlc.name,
+                release_state: dlc.release_state,
+                kind: match dlc.kind {
+                    DlcType::Depot => "depot",
+                    DlcType::NotDepot => "not_depot",
+                    DlcType::Unreleased => "unreleased",
+                }
+                .to_string(),
+                in_applist: dlc.in_applist,
+            })
+            .collect();
+        log(&format!(
+            "[dlc] Found {} DLC(s) for app {app_id}",
+            rows.len()
+        ));
+        rows
+    }
+
+    /// Restores backups and launch scripts using the platform process killer.
+    pub fn restore_game(&self, game_dir: &Path, log: &dyn Fn(&str)) -> RestoreResult {
+        let (cache, applier) = self.cache_and_applier();
+        let (restored, message) = core_restore_game(&cache, &applier, game_dir, log);
+        RestoreResult { restored, message }
+    }
+
+    /// Restores backups and launch scripts with an injected process killer.
+    pub fn restore_game_with(
+        &self,
+        game_dir: &Path,
+        log: &dyn Fn(&str),
+        killer: &dyn Fn(&str) -> bool,
+    ) -> RestoreResult {
+        let (cache, applier) = self.cache_and_applier();
+        let (restored, message) = core_restore_game_with(&cache, &applier, game_dir, log, killer);
+        RestoreResult { restored, message }
+    }
+
+    fn cache_and_applier(&self) -> (FixGameCache, GoldbergApplier) {
+        let cache = FixGameCache::new(&self.cache_dir());
+        let applier = GoldbergApplier::new(cache.goldberg_dir(), &self.third_party_root());
+        (cache, applier)
+    }
+
+    /// Searches Online-Fix and opens the matching page in the browser.
+    pub fn apply_multiplayer_fix(
+        &self,
+        request: &MultiplayerFixRequest,
+        http: &dyn HttpClient,
+        open_browser: &dyn Fn(&str) -> Result<(), String>,
+        log: &dyn Fn(&str),
+    ) -> bool {
+        let _ = std::fs::create_dir_all(&self.data_dir);
+        let settings = self.settings_store();
+        let ctx = MultiplayerFixContext {
+            http,
+            settings: &settings,
+            open_browser,
+            print_fn: log,
+        };
+        core_multiplayer_fix(request.game_name.trim(), &ctx)
+    }
+
+    /// Downloads and extracts a catalogue Crack Fix using production I/O.
+    pub fn apply_crack_fix(
+        &self,
+        request: &CrackFixRequest,
+        http: &dyn HttpClient,
+        log: &dyn Fn(&str),
+    ) -> CrackFixResult {
+        let _ = std::fs::create_dir_all(&self.data_dir);
+        let cache_path = self.data_dir.join("pixeldrain_proxies.json");
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_secs())
+            .unwrap_or(0);
+        let download = |file_id: &str, temp_dir: &Path| -> Option<PathBuf> {
+            let browser = |url: &str| {
+                if let Err(err) = open_in_browser(url) {
+                    log(&format!("  [!] Could not open browser: {err}"));
+                }
+            };
+            download_pixeldrain_with(http, file_id, temp_dir, &cache_path, now, log, &browser)
+        };
+        let extract = |archive: &Path, target: &Path, _game: &str| -> bool {
+            log("Extracting archive...");
+            let which_fn = |name: &str| which(name);
+            let run = |argv: &[String]| -> Result<bool, String> {
+                let Some(program) = argv.first() else {
+                    return Err("empty archiver command".to_string());
+                };
+                let output = run_process(
+                    &ProcessRequest::new(program.clone())
+                        .args(&argv[1..])
+                        .timeout(Duration::from_secs(600)),
+                )
+                .map_err(|err| err.to_string())?;
+                if output.timed_out {
+                    return Err("archiver timed out".to_string());
+                }
+                Ok(output.success())
+            };
+            match extract_archive_with_tools(
+                archive,
+                target,
+                Some("cs.rin.ru"),
+                &which_fn,
+                &run,
+                log,
+            ) {
+                Ok(_) => {
+                    log("Extraction complete.");
+                    true
+                }
+                Err(err) => {
+                    log(&format!("Extraction failed: {err}"));
+                    false
+                }
+            }
+        };
+        self.apply_crack_fix_with_io(request, http, &download, &extract, log)
+    }
+
+    /// Runs Crack Fix orchestration with injected download/extract closures.
+    pub fn apply_crack_fix_with_io(
+        &self,
+        request: &CrackFixRequest,
+        http: &dyn HttpClient,
+        download: &dyn Fn(&str, &Path) -> Option<PathBuf>,
+        extract: &dyn Fn(&Path, &Path, &str) -> bool,
+        log: &dyn Fn(&str),
+    ) -> CrackFixResult {
+        let game_name = request.game_name.trim();
+        if game_name.is_empty() {
+            return CrackFixResult {
+                ok: false,
+                message: "Game name is required.".to_string(),
+            };
+        }
+        let folder_text = request.game_folder.trim();
+        let game_folder = PathBuf::from(folder_text);
+        if folder_text.is_empty() || !game_folder.is_dir() {
+            return CrackFixResult {
+                ok: false,
+                message: format!("Game folder not found: {folder_text}"),
+            };
+        }
+        let game_index = request.game_index as usize;
+        let fix_index = request.fix_index as usize;
+        let select_game = |labels: &[String]| -> Option<usize> {
+            if labels.is_empty() {
+                None
+            } else {
+                Some(game_index.min(labels.len() - 1))
+            }
+        };
+        let select_fix = |labels: &[String]| -> Option<usize> {
+            if labels.is_empty() {
+                None
+            } else {
+                Some(fix_index.min(labels.len() - 1))
+            }
+        };
+        let confirm = |prompt: &str| -> bool {
+            log(prompt);
+            true
+        };
+        let ctx = CrackFixContext {
+            http,
+            select_game: &select_game,
+            select_fix: &select_fix,
+            confirm: &confirm,
+            download,
+            extract,
+            print_fn: log,
+        };
+        let (ok, message) = apply_crack_fix_with(game_name, &game_folder, &ctx);
+        CrackFixResult { ok, message }
+    }
+}
+
+fn parse_app_id(raw: &str) -> Result<i64, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || !trimmed.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(format!("invalid app id: {trimmed}"));
+    }
+    let app_id = trimmed
+        .parse::<i64>()
+        .map_err(|_| format!("invalid app id: {trimmed}"))?;
+    if app_id <= 0 {
+        return Err(format!("invalid app id: {trimmed}"));
+    }
+    Ok(app_id)
+}
+
+fn non_empty_or(value: &str, fallback: &str) -> String {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        fallback.to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+/// Platform default GSE Saves root.
+pub fn default_gbe_saves_root() -> PathBuf {
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_default();
+    let appdata = std::env::var_os("APPDATA").map(PathBuf::from);
+    let xdg = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from);
+    gbe_saves_root_with(cfg!(windows), &home, appdata.as_deref(), xdg.as_deref())
+}
+
+/// Builds the default Fix Game backend with bundled GSE/Steamless discovery.
+pub fn default_fix_backend(root: &Path) -> DefaultFixGameBackend {
+    let appdata = std::env::var_os("APPDATA").map(PathBuf::from);
+    let gse_config_exe = find_gse_exe_with(None, root, appdata.as_deref(), cfg!(windows));
+    let gse_run_dir = appdata
+        .as_ref()
+        .map(|base| base.join("SteaMidra").join("gse_tool"));
+    let steamless_path = find_steamless_with(root, cfg!(windows), appdata.as_deref());
+    let dotnet_path = resolve_dotnet_path();
+    let wine_program = which("wine");
+    DefaultFixGameBackend {
+        gse_config_exe,
+        gse_run_dir,
+        steamless_path,
+        root: Some(root.to_path_buf()),
+        appdata,
+        dotnet_path,
+        wine_program,
+        is_windows: cfg!(windows),
+    }
+}
+
+#[cfg(windows)]
+fn resolve_dotnet_path() -> Option<PathBuf> {
+    None
+}
+
+#[cfg(not(windows))]
+fn resolve_dotnet_path() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME").map(PathBuf::from)?;
+    let user = sff_core::linux_tools::user_dotnet_path(false, None, &home);
+    let system = which("dotnet");
+    let probe = |path: &Path| -> bool {
+        let request = ProcessRequest::new(path.display().to_string())
+            .arg("--list-runtimes")
+            .timeout(Duration::from_secs(10));
+        run_process(&request)
+            .ok()
+            .is_some_and(|output| sff_core::linux_tools::probe_has_dotnet9(&output.stdout))
+    };
+    sff_core::linux_tools::find_dotnet_with(&user, system.as_deref(), &probe)
+}
+
+/// Opens `url` in the platform default browser.
+pub fn open_in_browser(url: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    let result = std::process::Command::new("cmd")
+        .args(["/C", "start", "", url])
+        .spawn();
+    #[cfg(target_os = "macos")]
+    let result = std::process::Command::new("open").arg(url).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let result = std::process::Command::new("xdg-open").arg(url).spawn();
+    result
+        .map(|_| ())
+        .map_err(|err| format!("could not open browser: {err}"))
+}
+
+struct GuiAppInfoProvider<'a> {
+    info: SteamInfoProvider,
+    http: &'a dyn HttpClient,
+    cm: Option<&'a dyn CmClient>,
+}
+
+impl AppInfoProvider for GuiAppInfoProvider<'_> {
+    fn apps_info(&self, app_ids: &[u64]) -> HashMap<u64, Value> {
+        let sleep = |seconds: u64| std::thread::sleep(Duration::from_secs(seconds));
+        let infos = self
+            .info
+            .get_app_info(self.http, self.cm, app_ids, false, &sleep);
+        infos.into_iter().collect()
+    }
+
+    fn app_info(&self, app_id: u64) -> Option<Value> {
+        let sleep = |seconds: u64| std::thread::sleep(Duration::from_secs(seconds));
+        let value = self
+            .info
+            .get_single_app_info(self.http, self.cm, app_id, false, &sleep);
+        if value.as_object().is_some_and(|object| !object.is_empty()) {
+            Some(value)
+        } else {
+            None
+        }
+    }
+}

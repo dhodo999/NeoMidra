@@ -188,6 +188,15 @@
     .add-options { display: flex; flex-wrap: wrap; gap: 16px; font-size: 13px; color: #cbd5e1; }
     .add-options label { display: flex; align-items: center; gap: 7px; }
     .tasks { display: flex; flex-direction: column; gap: 12px; }
+    .fix-subhead { margin-top: 4px; }
+    .fix-subhead h3 { margin: 0 0 4px; font-size: 15px; }
+    .fix-crack-grid { max-width: 520px; }
+    .dlc-box { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); }
+    .dlc-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; padding: 6px 8px; border-radius: 8px; background: var(--panel-2); }
+    .dlc-name { font-weight: 600; }
+    .dlc-id { color: var(--muted); font-size: 12px; }
+    .dlc-kind { margin-left: auto; font-size: 11px; text-transform: uppercase; letter-spacing: 0.4px; color: var(--muted); }
+    .dlc-local { color: #86efac; font-size: 11px; text-transform: uppercase; letter-spacing: 0.4px; }
     .progress-wrap { display: flex; flex-direction: column; gap: 6px; }
     .progress-label { color: var(--muted); font-size: 12px; }
     .progress-track { height: 8px; border-radius: 999px; background: var(--panel); border: 1px solid var(--border); overflow: hidden; }
@@ -231,6 +240,7 @@
       <div class="tabs">
         <button id="tab-library" class="tab active">Library</button>
         <button id="tab-add" class="tab">Add Game</button>
+        <button id="tab-fix" class="tab">Fix Game</button>
         <button id="tab-settings" class="tab">Settings</button>
       </div>
       <input id="search" type="search" placeholder="Search games..." autocomplete="off">
@@ -307,6 +317,99 @@
           </div>
         </div>
       </form>
+    </section>
+    <section id="view-fix" hidden>
+      <div class="settings-head">
+        <div>
+          <h2>Fix Game &amp; Emulation</h2>
+          <p class="muted">Apply Goldberg/ColdClient fixes, inspect DRM and DLCs, or restore backups.</p>
+        </div>
+      </div>
+      <div class="add-form">
+        <div class="form-grid">
+          <label>Library game
+            <select id="fix-game-select">
+              <option value="">Manual entry</option>
+            </select>
+          </label>
+          <label>App ID <span class="required">*</span>
+            <input id="fix-app-id" type="text" placeholder="e.g. 730" autocomplete="off">
+          </label>
+          <label>Game name
+            <input id="fix-game-name" type="text" placeholder="Used for Crack / Multiplayer Fix" autocomplete="off">
+          </label>
+          <label>Game folder <span class="required">*</span>
+            <input id="fix-game-dir" type="text" placeholder="C:\...\steamapps\common\Game" autocomplete="off">
+          </label>
+          <label>Emulation mode
+            <select id="fix-emu-mode">
+              <option value="regular">Regular (replace Steam API DLLs)</option>
+              <option value="coldclient_simple">ColdClient Simple</option>
+              <option value="coldclient_advanced">ColdClient Advanced (GSE)</option>
+              <option value="coldclient_loader">ColdClient Loader</option>
+              <option value="coldloader_dll">ColdLoader DLL</option>
+            </select>
+          </label>
+          <label>Player name
+            <input id="fix-player-name" type="text" value="Player" autocomplete="off">
+          </label>
+          <label>Language
+            <input id="fix-language" type="text" value="english" autocomplete="off">
+          </label>
+          <label>Steam ID
+            <input id="fix-steam-id" type="text" value="76561198001737783" autocomplete="off">
+          </label>
+          <label>GSE auth
+            <select id="fix-gse-auth">
+              <option value="anonymous">Anonymous</option>
+              <option value="login">Steam login</option>
+            </select>
+          </label>
+          <label id="fix-gse-user-field" hidden>GSE username
+            <input id="fix-gse-username" type="text" autocomplete="off">
+          </label>
+          <label id="fix-gse-pass-field" hidden>GSE password
+            <input id="fix-gse-password" type="password" autocomplete="off">
+          </label>
+        </div>
+        <div class="add-options">
+          <label><input id="fix-skip-drm" type="checkbox"> Skip DRM check</label>
+          <label><input id="fix-skip-steamstub" type="checkbox"> Skip SteamStub unpack</label>
+          <label><input id="fix-steamless-exp" type="checkbox" checked> Steamless experimental</label>
+          <label><input id="fix-skip-goldberg" type="checkbox"> Skip Goldberg update</label>
+          <label><input id="fix-launch-bat" type="checkbox" checked> Create launch script</label>
+          <label><input id="fix-simple-settings" type="checkbox"> Simple settings (skip API calls)</label>
+          <label><input id="fix-linux-native" type="checkbox"> Native Linux build</label>
+        </div>
+        <div class="actions">
+          <button id="fix-submit" type="button" class="primary">Fix Game</button>
+          <button id="fix-restore" type="button">Restore / Undo</button>
+          <button id="fix-check-drm" type="button">Check DRM</button>
+          <button id="fix-check-dlc" type="button">Check DLC</button>
+          <button id="fix-multiplayer" type="button">Multiplayer Fix</button>
+        </div>
+        <div class="fix-subhead">
+          <h3>Crack Fix</h3>
+          <p class="muted">Downloads a catalogue fix from pixeldrain into the game folder.</p>
+        </div>
+        <div class="form-grid fix-crack-grid">
+          <label>Catalogue row
+            <input id="fix-crack-game-index" type="number" min="0" value="0">
+          </label>
+          <label>Fix source row
+            <input id="fix-crack-fix-index" type="number" min="0" value="0">
+          </label>
+        </div>
+        <div class="actions">
+          <button id="fix-crack-submit" type="button">Apply Crack Fix</button>
+          <button id="fix-clear-log" type="button">Clear log</button>
+        </div>
+        <div class="tasks">
+          <div id="fix-status" class="progress-label">Idle</div>
+          <pre id="fix-log" class="log-box">Ready.</pre>
+          <div id="fix-dlc-box" class="dlc-box" hidden></div>
+        </div>
+      </div>
     </section>
     <section id="view-settings" hidden>
       <div class="settings-head">

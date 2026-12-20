@@ -31,9 +31,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use sff_core::game_content::PlanDownloadProgress;
 use sff_core::http::{HttpClient, ReqwestClient};
+use sff_core::steam_client::CmClient;
+use sff_core::steam_cm::SteamCmClient;
 use sff_gui::{
-    AddGameRequest, AddGameResult, AddGameService, LibraryGame, LibraryService, RemoveMode,
-    RemoveResult, SettingField, SettingsService,
+    AddGameRequest, AddGameResult, AddGameService, CrackFixRequest, CrackFixResult, DlcRow,
+    DrmReport, FixGameRequest, FixGameResult, FixService, LibraryGame, LibraryService,
+    MultiplayerFixRequest, RemoveMode, RemoveResult, RestoreResult, SettingField, SettingsService,
+    open_in_browser,
 };
 use tauri::{AppHandle, Emitter, State};
 
@@ -41,6 +45,7 @@ struct AppState {
     service: RwLock<LibraryService>,
     settings: SettingsService,
     data_dir: PathBuf,
+    root: PathBuf,
     cancel_flags: Mutex<HashMap<String, Arc<AtomicBool>>>,
 }
 
@@ -117,6 +122,40 @@ fn detect_data_dir() -> PathBuf {
         }
     }
     PathBuf::from(".")
+}
+
+fn detect_app_root() -> PathBuf {
+    if let Some(value) = std::env::var_os("SFF_ROOT") {
+        return PathBuf::from(value);
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        let mut cursor: Option<&Path> = Some(cwd.as_path());
+        while let Some(dir) = cursor {
+            if dir.join("third_party").exists() {
+                return dir.to_path_buf();
+            }
+            cursor = dir.parent();
+        }
+    }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        for candidate in [dir, dir.parent().unwrap_or(dir)] {
+            if candidate.join("third_party").exists() {
+                return candidate.to_path_buf();
+            }
+        }
+    }
+    std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+}
+
+fn fix_service_snapshot(state: &State<'_, AppState>) -> Result<FixService, String> {
+    let service = service_snapshot(state)?;
+    Ok(FixService::new(
+        service.steam_path,
+        state.data_dir.clone(),
+        state.root.clone(),
+    ))
 }
 
 fn service_snapshot(state: &State<'_, AppState>) -> Result<LibraryService, String> {
@@ -291,6 +330,163 @@ fn cancel_download(state: State<'_, AppState>, app_id: String) -> bool {
 }
 
 #[tauri::command]
+async fn fix_game(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    request: FixGameRequest,
+) -> Result<FixGameResult, String> {
+    let service = fix_service_snapshot(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let http = ReqwestClient::new()
+            .map_err(|err| format!("could not initialize HTTP client: {err}"))?;
+        let log_app = app.clone();
+        let log = move |line: &str| {
+            let _ = log_app.emit("fix-log", line.to_string());
+        };
+        service.fix_game(&request, &http, &log)
+    })
+    .await
+    .map_err(|err| format!("fix game failed: {err}"))?
+}
+
+#[tauri::command]
+async fn restore_fix(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    game_dir: String,
+) -> Result<RestoreResult, String> {
+    let service = fix_service_snapshot(&state)?;
+    let path = PathBuf::from(game_dir.trim());
+    if game_dir.trim().is_empty() || !path.is_dir() {
+        return Err(format!("game directory not found: {}", game_dir.trim()));
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let log_app = app.clone();
+        let log = move |line: &str| {
+            let _ = log_app.emit("fix-log", line.to_string());
+        };
+        Ok(service.restore_game(&path, &log))
+    })
+    .await
+    .map_err(|err| format!("restore failed: {err}"))?
+}
+
+#[tauri::command]
+async fn check_drm(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    app_id: String,
+) -> Result<DrmReport, String> {
+    let trimmed = app_id.trim();
+    let id = trimmed
+        .parse::<i64>()
+        .ok()
+        .filter(|id| *id > 0)
+        .ok_or_else(|| format!("invalid app id: {trimmed}"))?;
+    let service = fix_service_snapshot(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let http = ReqwestClient::new()
+            .map_err(|err| format!("could not initialize HTTP client: {err}"))?;
+        let log_app = app.clone();
+        let log = move |line: &str| {
+            let _ = log_app.emit("fix-log", line.to_string());
+        };
+        Ok(service.check_drm(id, &http, &log))
+    })
+    .await
+    .map_err(|err| format!("DRM check failed: {err}"))?
+}
+
+#[tauri::command]
+async fn check_dlc(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    app_id: String,
+    use_cm: bool,
+) -> Result<Vec<DlcRow>, String> {
+    let trimmed = app_id.trim();
+    let id = trimmed
+        .parse::<u64>()
+        .ok()
+        .filter(|id| *id > 0)
+        .ok_or_else(|| format!("invalid app id: {trimmed}"))?;
+    let service = fix_service_snapshot(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let http = ReqwestClient::new()
+            .map_err(|err| format!("could not initialize HTTP client: {err}"))?;
+        let log_app = app.clone();
+        let log = move |line: &str| {
+            let _ = log_app.emit("fix-log", line.to_string());
+        };
+        let cm = if use_cm {
+            match SteamCmClient::connect(std::time::Duration::from_secs(15)) {
+                Ok(client) => {
+                    log("[dlc] Steam CM connected");
+                    Some(client)
+                }
+                Err(err) => {
+                    log(&format!(
+                        "[dlc] Steam CM unavailable ({err}); using HTTP appinfo"
+                    ));
+                    None
+                }
+            }
+        } else {
+            log("[dlc] Steam CM disabled");
+            None
+        };
+        let cm_ref: Option<&dyn CmClient> = cm.as_ref().map(|client| client as &dyn CmClient);
+        Ok(service.check_dlcs(id, &http, cm_ref, &log))
+    })
+    .await
+    .map_err(|err| format!("DLC check failed: {err}"))?
+}
+
+#[tauri::command]
+async fn apply_crack_fix(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    request: CrackFixRequest,
+) -> Result<CrackFixResult, String> {
+    let service = fix_service_snapshot(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let http = ReqwestClient::new()
+            .map_err(|err| format!("could not initialize HTTP client: {err}"))?;
+        let log_app = app.clone();
+        let log = move |line: &str| {
+            let _ = log_app.emit("fix-log", line.to_string());
+        };
+        Ok(service.apply_crack_fix(&request, &http, &log))
+    })
+    .await
+    .map_err(|err| format!("crack fix failed: {err}"))?
+}
+
+#[tauri::command]
+async fn multiplayer_fix(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    request: MultiplayerFixRequest,
+) -> Result<bool, String> {
+    if request.game_name.trim().is_empty() {
+        return Err("game name is required".to_string());
+    }
+    let service = fix_service_snapshot(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let http = ReqwestClient::new()
+            .map_err(|err| format!("could not initialize HTTP client: {err}"))?;
+        let log_app = app.clone();
+        let log = move |line: &str| {
+            let _ = log_app.emit("fix-log", line.to_string());
+        };
+        let open_browser = |url: &str| open_in_browser(url);
+        Ok(service.apply_multiplayer_fix(&request, &http, &open_browser, &log))
+    })
+    .await
+    .map_err(|err| format!("multiplayer fix failed: {err}"))?
+}
+
+#[tauri::command]
 fn list_settings(state: State<'_, AppState>) -> Result<Vec<SettingField>, String> {
     state.settings.list_settings()
 }
@@ -334,6 +530,7 @@ fn main() {
         service: RwLock::new(service),
         settings,
         data_dir,
+        root: detect_app_root(),
         cancel_flags: Mutex::new(HashMap::new()),
     };
     let result = tauri::Builder::default()
@@ -346,6 +543,12 @@ fn main() {
             open_folder,
             add_game,
             cancel_download,
+            fix_game,
+            restore_fix,
+            check_drm,
+            check_dlc,
+            apply_crack_fix,
+            multiplayer_fix,
             list_settings,
             get_setting,
             set_setting

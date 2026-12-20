@@ -1,0 +1,539 @@
+// SteaMidra - Steam game setup and manifest tool (SFF)
+// Copyright (c) 2025-2026 Midrag (https://github.com/Midrags)
+//
+// This file is part of SteaMidra.
+//
+// SteaMidra is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// SteaMidra is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with SteaMidra.  If not, see <https://www.gnu.org/licenses/>.
+
+//! GUI fix-game, DRM, DLC and support-tool service tests.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use serde_json::{Value, json};
+use sff_core::crack_fix::CRACK_JSON_URL;
+use sff_core::fix_game_service::{EmuMode, FixGameBackend, STEAM_STORE_API};
+use sff_core::goldberg_applier::GoldbergApplier;
+use sff_core::goldberg_updater::GoldbergUpdater;
+use sff_core::http::{HttpClient, HttpError, HttpRequest, HttpResponse};
+use sff_core::online_fix::{ONLINE_FIX_BASE_URL, direct_search_url};
+use sff_core::resolve::AppInfoProvider;
+use sff_gui::{
+    CrackFixRequest, FixGameRequest, FixService, MultiplayerFixRequest, check_drm_message,
+};
+
+static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+struct TempDir {
+    path: PathBuf,
+}
+
+impl TempDir {
+    fn new(label: &str) -> TempDir {
+        let id = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let path =
+            std::env::temp_dir().join(format!("sff-gui-fix-{label}-{}-{id}", std::process::id()));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path).unwrap();
+        TempDir { path }
+    }
+
+    fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+fn write(path: &Path, bytes: &[u8]) {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).unwrap();
+    }
+    fs::write(path, bytes).unwrap();
+}
+
+struct FakeHttp {
+    routes: HashMap<String, (u16, String)>,
+    requests: Mutex<Vec<String>>,
+}
+
+impl FakeHttp {
+    fn new() -> FakeHttp {
+        FakeHttp {
+            routes: HashMap::new(),
+            requests: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn route(mut self, url: &str, status: u16, body: impl Into<String>) -> FakeHttp {
+        self.routes.insert(url.to_string(), (status, body.into()));
+        self
+    }
+}
+
+impl HttpClient for FakeHttp {
+    fn send(&self, request: &HttpRequest) -> Result<HttpResponse, HttpError> {
+        self.requests.lock().unwrap().push(request.url.clone());
+        match self.routes.get(&request.url) {
+            Some((status, body)) => Ok(HttpResponse {
+                status: *status,
+                headers: Vec::new(),
+                body: body.clone().into_bytes(),
+            }),
+            None => Err(HttpError::Request(format!("offline: {}", request.url))),
+        }
+    }
+}
+
+struct NoHttp;
+
+impl HttpClient for NoHttp {
+    fn send(&self, request: &HttpRequest) -> Result<HttpResponse, HttpError> {
+        Err(HttpError::Request(format!("offline: {}", request.url)))
+    }
+}
+
+#[derive(Default)]
+struct RecordingBackend {
+    calls: RefCell<Vec<String>>,
+    applied_modes: RefCell<Vec<String>>,
+}
+
+impl FixGameBackend for RecordingBackend {
+    fn update_goldberg(
+        &self,
+        _updater: &GoldbergUpdater,
+        _http: &dyn HttpClient,
+        _third_party_root: &Path,
+        _linux_native: bool,
+        _log: &dyn Fn(&str),
+    ) -> bool {
+        self.calls.borrow_mut().push("update_goldberg".to_string());
+        true
+    }
+
+    fn generate_gse_config(
+        &self,
+        _app_id: i64,
+        _game_dir: &Path,
+        _auth_mode: &str,
+        _username: &str,
+        _password: &str,
+        _log: &dyn Fn(&str),
+    ) -> bool {
+        self.calls
+            .borrow_mut()
+            .push("generate_gse_config".to_string());
+        true
+    }
+
+    fn unpack_steamstub(
+        &self,
+        _cache: &sff_core::fix_game_cache::FixGameCache,
+        _game_dir: &Path,
+        _experimental: bool,
+        _log: &dyn Fn(&str),
+    ) -> Option<usize> {
+        self.calls.borrow_mut().push("unpack_steamstub".to_string());
+        Some(0)
+    }
+
+    fn close_processes(&self, _game_dir: &Path, _log: &dyn Fn(&str)) {
+        self.calls.borrow_mut().push("close_processes".to_string());
+    }
+
+    fn apply_emulator(
+        &self,
+        _applier: &GoldbergApplier,
+        _game_dir: &Path,
+        _app_id: i64,
+        mode: EmuMode,
+        _linux_native: bool,
+        _log: &dyn Fn(&str),
+    ) -> (bool, String) {
+        self.calls.borrow_mut().push("apply_emulator".to_string());
+        self.applied_modes
+            .borrow_mut()
+            .push(mode.as_str().to_string());
+        (true, "Goldberg applied by fake backend".to_string())
+    }
+}
+
+struct FakeProvider {
+    parent: Value,
+    apps: HashMap<u64, Value>,
+}
+
+impl AppInfoProvider for FakeProvider {
+    fn apps_info(&self, app_ids: &[u64]) -> HashMap<u64, Value> {
+        app_ids
+            .iter()
+            .filter_map(|id| self.apps.get(id).map(|value| (*id, value.clone())))
+            .collect()
+    }
+
+    fn app_info(&self, app_id: u64) -> Option<Value> {
+        if app_id == 730 {
+            Some(self.parent.clone())
+        } else {
+            self.apps.get(&app_id).cloned()
+        }
+    }
+}
+
+fn service(tmp: &TempDir) -> FixService {
+    FixService::with_gbe_saves_root(
+        tmp.path().join("steam"),
+        tmp.path().join("data"),
+        tmp.path().join("root"),
+        tmp.path().join("gse"),
+    )
+}
+
+#[test]
+fn fix_game_with_runs_pipeline_and_applies_request_options() {
+    let tmp = TempDir::new("pipeline");
+    let game_dir = tmp.path().join("game");
+    fs::create_dir_all(&game_dir).unwrap();
+    write(&game_dir.join("steam_api64.dll"), b"stub");
+    let service = service(&tmp);
+    let request = FixGameRequest {
+        app_id: "730".to_string(),
+        game_dir: game_dir.display().to_string(),
+        player_name: "Tester".to_string(),
+        language: "french".to_string(),
+        skip_drm_check: true,
+        ..FixGameRequest::default()
+    };
+    let backend = RecordingBackend::default();
+    let logs = RefCell::new(Vec::new());
+    let log = |line: &str| logs.borrow_mut().push(line.to_string());
+    let result = service
+        .fix_game_with(&request, &NoHttp, &backend, &log)
+        .unwrap();
+    assert!(result.ok);
+    assert_eq!(result.app_id, 730);
+    assert_eq!(result.emu_mode, "regular");
+    assert_eq!(result.message, "Fix Game completed");
+    let calls = backend.calls.borrow().clone();
+    assert!(
+        calls.contains(&"update_goldberg".to_string()),
+        "calls: {calls:?}"
+    );
+    assert!(
+        calls.contains(&"apply_emulator".to_string()),
+        "calls: {calls:?}"
+    );
+    assert_eq!(
+        backend.applied_modes.borrow().clone(),
+        vec!["regular".to_string()]
+    );
+    assert_eq!(
+        fs::read_to_string(game_dir.join("steam_appid.txt")).unwrap(),
+        "730"
+    );
+    let configs = fs::read_to_string(tmp.path().join("gse/settings/configs.user.ini")).unwrap();
+    assert!(configs.contains("account_name=Tester"));
+    assert!(configs.contains("language=french"));
+    assert!(service.cache_dir().exists());
+    let logs = logs.borrow().clone();
+    assert!(logs.iter().any(|line| line.contains("Fix Game Pipeline")));
+    assert!(!logs.is_empty());
+}
+
+#[test]
+fn fix_game_validates_app_id_and_game_directory() {
+    let tmp = TempDir::new("validate");
+    let service = service(&tmp);
+    let backend = RecordingBackend::default();
+    let log = |_line: &str| {};
+
+    let bad_id = FixGameRequest {
+        app_id: "abc".to_string(),
+        game_dir: tmp.path().display().to_string(),
+        ..FixGameRequest::default()
+    };
+    let err = service
+        .fix_game_with(&bad_id, &NoHttp, &backend, &log)
+        .unwrap_err();
+    assert!(err.contains("invalid app id"), "err: {err}");
+
+    let missing = FixGameRequest {
+        app_id: "730".to_string(),
+        game_dir: tmp.path().join("missing").display().to_string(),
+        ..FixGameRequest::default()
+    };
+    let err = service
+        .fix_game_with(&missing, &NoHttp, &backend, &log)
+        .unwrap_err();
+    assert!(err.contains("game directory not found"), "err: {err}");
+
+    let unknown_mode = FixGameRequest {
+        app_id: "730".to_string(),
+        game_dir: tmp.path().display().to_string(),
+        emu_mode: "bogus".to_string(),
+        skip_drm_check: true,
+        ..FixGameRequest::default()
+    };
+    let result = service
+        .fix_game_with(&unknown_mode, &NoHttp, &backend, &log)
+        .unwrap();
+    assert!(!result.ok);
+    assert!(
+        result.message.contains("failed"),
+        "message: {}",
+        result.message
+    );
+}
+
+#[test]
+fn check_drm_returns_structured_report_and_logs() {
+    let tmp = TempDir::new("drm");
+    let service = service(&tmp);
+    let url = format!("{STEAM_STORE_API}/appdetails?appids=730");
+    let http = FakeHttp::new().route(
+        &url,
+        200,
+        json!({"730":{"success":true,"data":{"drm_notice":"Denuvo Anti-Tamper"}}}).to_string(),
+    );
+    let logs = RefCell::new(Vec::new());
+    let log = |line: &str| logs.borrow_mut().push(line.to_string());
+    let report = service.check_drm(730, &http, &log);
+    assert_eq!(report.app_id, 730);
+    assert_eq!(report.result, "denuvo");
+    assert!(report.message.to_lowercase().contains("denuvo"));
+    assert_eq!(report.message, check_drm_message("denuvo"));
+    assert!(
+        logs.borrow()
+            .iter()
+            .any(|line| line.contains("DRM: Denuvo detected"))
+    );
+
+    let clean_url = format!("{STEAM_STORE_API}/appdetails?appids=440");
+    let clean_http = FakeHttp::new().route(
+        &clean_url,
+        200,
+        json!({"440":{"success":true,"data":{}}}).to_string(),
+    );
+    let clean = service.check_drm(440, &clean_http, &log);
+    assert_eq!(clean.result, "clean");
+    assert_eq!(clean.message, "No DRM detected");
+
+    let err = service.check_drm(999, &NoHttp, &log);
+    assert_eq!(err.result, "error");
+    assert!(err.message.contains("failed"));
+}
+
+#[test]
+fn check_dlcs_classifies_rows_and_marks_local_ids() {
+    let tmp = TempDir::new("dlc");
+    let steam = tmp.path().join("steam");
+    write(&steam.join("config/stplug-in/732.lua"), b"addappid(732)");
+    let service = service(&tmp);
+    let parent = json!({"extended":{"listofdlc":"731,732,733,734"}});
+    let mut apps = HashMap::new();
+    apps.insert(
+        731,
+        json!({"common":{"name":"Map Pack","releasestate":"released"},"depots":{"731":{"dlcappid":"731"}}}),
+    );
+    apps.insert(
+        732,
+        json!({"common":{"name":"Costume Pack","releasestate":"released"}}),
+    );
+    apps.insert(
+        733,
+        json!({"common":{"name":"Future DLC","releasestate":"prerelease"}}),
+    );
+    let provider = FakeProvider { parent, apps };
+    let logs = RefCell::new(Vec::new());
+    let log = |line: &str| logs.borrow_mut().push(line.to_string());
+    let rows = service.check_dlcs_with_provider(730, &provider, &log);
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0].id, 731);
+    assert_eq!(rows[0].name, "Map Pack");
+    assert_eq!(rows[0].kind, "depot");
+    assert!(!rows[0].in_applist);
+    assert_eq!(rows[1].id, 732);
+    assert_eq!(rows[1].kind, "not_depot");
+    assert!(rows[1].in_applist);
+    assert_eq!(rows[2].id, 733);
+    assert_eq!(rows[2].kind, "unreleased");
+    assert!(
+        logs.borrow()
+            .iter()
+            .any(|line| line == "[dlc] Found 3 DLC(s) for app 730")
+    );
+}
+
+#[test]
+fn restore_game_reverts_launch_scripts_and_reports_nothing_left() {
+    let tmp = TempDir::new("restore");
+    let game_dir = tmp.path().join("game");
+    fs::create_dir_all(&game_dir).unwrap();
+    write(&game_dir.join("Launch.bat"), b"@echo off\n");
+    write(&game_dir.join("keep.txt"), b"keep");
+    let service = service(&tmp);
+    let logs = RefCell::new(Vec::new());
+    let log = |line: &str| logs.borrow_mut().push(line.to_string());
+    let first = service.restore_game_with(&game_dir, &log, &|_| false);
+    assert!(first.restored);
+    assert_eq!(first.message, "Reverted: 1 launch script(s)");
+    assert!(!game_dir.join("Launch.bat").exists());
+    assert!(game_dir.join("keep.txt").exists());
+    let second = service.restore_game_with(&game_dir, &log, &|_| false);
+    assert!(!second.restored);
+    assert!(second.message.starts_with("Nothing to revert"));
+    assert!(
+        logs.borrow()
+            .iter()
+            .any(|line| line.contains("=== Restore Complete ==="))
+    );
+}
+
+#[test]
+fn multiplayer_fix_searches_and_opens_the_found_page_once() {
+    let tmp = TempDir::new("online");
+    let service = service(&tmp);
+    let search = direct_search_url("Test Game");
+    let html = r#"<a href="https://online-fix.me/games/test-game/">Test Game</a>"#;
+    let http = FakeHttp::new().route(&search, 200, html);
+    let opened = RefCell::new(Vec::new());
+    let open_browser = |url: &str| {
+        opened.borrow_mut().push(url.to_string());
+        Ok(())
+    };
+    let logs = RefCell::new(Vec::new());
+    let log = |line: &str| logs.borrow_mut().push(line.to_string());
+    let request = MultiplayerFixRequest {
+        game_name: "Test Game".to_string(),
+    };
+    assert!(service.apply_multiplayer_fix(&request, &http, &open_browser, &log));
+    assert_eq!(
+        opened.borrow().clone(),
+        vec!["https://online-fix.me/games/test-game/".to_string()]
+    );
+    let lines = logs.borrow().clone();
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("Online-Fix system changed"))
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("Found: https://online-fix.me/games/test-game/"))
+    );
+
+    let no_http = NoHttp;
+    let opened_again = RefCell::new(Vec::new());
+    let open_again = |url: &str| {
+        opened_again.borrow_mut().push(url.to_string());
+        Ok(())
+    };
+    let logs2 = RefCell::new(Vec::new());
+    let log2 = |line: &str| logs2.borrow_mut().push(line.to_string());
+    assert!(service.apply_multiplayer_fix(&request, &no_http, &open_again, &log2));
+    assert_eq!(
+        opened_again.borrow().clone(),
+        vec![ONLINE_FIX_BASE_URL.to_string()]
+    );
+    let lines2 = logs2.borrow().clone();
+    assert!(
+        !lines2
+            .iter()
+            .any(|line| line.contains("Online-Fix system changed")),
+        "one-time notice should not repeat: {lines2:?}"
+    );
+    assert!(
+        lines2
+            .iter()
+            .any(|line| line.contains("Could not find a specific page"))
+    );
+}
+
+#[test]
+fn crack_fix_uses_selected_catalog_indexes_and_reports_result() {
+    let tmp = TempDir::new("crack");
+    let service = service(&tmp);
+    let game_dir = tmp.path().join("game");
+    fs::create_dir_all(&game_dir).unwrap();
+    let catalog = json!([
+        {
+            "name": "Test Game",
+            "buildid": 123,
+            "fixes": [
+                {"filename": "first.zip", "href": "https://pixeldrain.com/u/aaa111", "badges": ["online"]},
+                {"filename": "second.zip", "href": "https://pixeldrain.com/u/bbb222", "badges": ["crack"]}
+            ]
+        }
+    ])
+    .to_string();
+    let http = FakeHttp::new().route(CRACK_JSON_URL, 200, catalog);
+    let downloaded = RefCell::new(Vec::new());
+    let download = |file_id: &str, temp_dir: &Path| -> Option<PathBuf> {
+        downloaded.borrow_mut().push(file_id.to_string());
+        let path = temp_dir.join(format!("{file_id}.zip"));
+        fs::write(&path, b"zip-bytes").unwrap();
+        Some(path)
+    };
+    let extracted = RefCell::new(Vec::new());
+    let extract = |archive: &Path, target: &Path, game: &str| -> bool {
+        extracted.borrow_mut().push((
+            archive.file_name().unwrap().to_string_lossy().into_owned(),
+            target.to_path_buf(),
+            game.to_string(),
+        ));
+        let _ = fs::write(target.join("cracked.txt"), b"ok");
+        true
+    };
+    let logs = RefCell::new(Vec::new());
+    let log = |line: &str| logs.borrow_mut().push(line.to_string());
+    let request = CrackFixRequest {
+        game_name: "Test Game".to_string(),
+        game_folder: game_dir.display().to_string(),
+        game_index: 0,
+        fix_index: 1,
+    };
+    let result = service.apply_crack_fix_with_io(&request, &http, &download, &extract, &log);
+    assert!(result.ok, "message: {}", result.message);
+    assert_eq!(
+        result.message,
+        "Crack fix 'second.zip' applied to Test Game."
+    );
+    assert_eq!(downloaded.borrow().clone(), vec!["bbb222".to_string()]);
+    assert_eq!(extracted.borrow().len(), 1);
+    assert_eq!(extracted.borrow()[0].0, "bbb222.zip");
+    assert!(game_dir.join("cracked.txt").exists());
+    let lines = logs.borrow().clone();
+    assert!(lines.iter().any(|line| line == "Found 1 match(es)."));
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("Apply crack fix 'second.zip' to Test Game?"))
+    );
+
+    let offline = service.apply_crack_fix_with_io(&request, &NoHttp, &download, &extract, &log);
+    assert!(!offline.ok);
+    assert!(offline.message.contains("Could not fetch the cracks list"));
+}
