@@ -3056,8 +3056,6 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 [[package]]
 name = "steamkit-rs"
 version = "1.0.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "45901e9f15543add20031aafb1e9777f383add944198be2b1a3e8086f0d9ef9a"
 dependencies = [
  "aes",
  "async-trait",

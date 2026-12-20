@@ -74,3 +74,8 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg"]
 # P3 platform integration: cross-platform process listing (port of
 # sff/core/processes.py psutil use) and Windows registry / admin / shell APIs.
 sysinfo = { version = "0.40", default-features = false, features = ["system", "disk"] }
+
+# Local vendored patch for steamkit-rs 1.0.2: gate Windows-only provider impl
+# behind target_os = "windows" so Linux builds compile. See vendor/steamkit-rs/PATCH.md.
+[patch.crates-io]
+steamkit-rs = { path = "vendor/steamkit-rs" }
