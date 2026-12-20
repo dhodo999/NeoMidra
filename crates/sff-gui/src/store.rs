@@ -22,7 +22,7 @@
 //! the Hubcap API when a key is connected, and resolves typed app ids through
 //! the public Steam Store API.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
@@ -51,6 +51,8 @@ pub struct StoreRequest {
     pub per_page: usize,
     /// Exclude NSFW entries.
     pub block_nsfw: bool,
+    /// Optional category/tag filter applied when the query is empty.
+    pub tag: String,
 }
 
 impl Default for StoreRequest {
@@ -61,6 +63,7 @@ impl Default for StoreRequest {
             offset: 0,
             per_page: DEFAULT_PER_PAGE,
             block_nsfw: true,
+            tag: String::new(),
         }
     }
 }
@@ -157,6 +160,20 @@ impl StoreService {
         self.metadata
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn ensure_catalog(
+        &self,
+        meta: &mut StoreMetadata,
+        http: &dyn HttpClient,
+        cache: &Path,
+        bundled: Option<&Path>,
+        now: u64,
+    ) {
+        meta.load_cached(cache, bundled);
+        if !meta.has_fallback_data() {
+            meta.ensure_loaded(http, cache, bundled, now, false);
+        }
     }
 
     fn hubcap_key(&self) -> Option<String> {
@@ -261,6 +278,7 @@ impl StoreService {
         log: &dyn Fn(&str),
     ) -> Result<StorePage, String> {
         let query = request.query.trim();
+        let tag = request.tag.trim();
         let sort_by = if request.sort_by.trim().is_empty() {
             "updated".to_string()
         } else {
@@ -274,9 +292,57 @@ impl StoreService {
         let has_hubcap = hubcap_key.is_some();
 
         if query.is_empty() {
+            if !tag.is_empty() {
+                let (has_fallback, tag_json) = {
+                    let mut meta = self.lock_metadata();
+                    self.ensure_catalog(&mut meta, http, &cache, bundled.as_deref(), now);
+                    let has_fallback = meta.has_fallback_data();
+                    let value = if has_fallback {
+                        meta.search_games_by_tag(tag, 0, SEARCH_LIMIT)
+                    } else {
+                        Value::Null
+                    };
+                    (has_fallback, value)
+                };
+                let mut local: Vec<StoreGame> = games_from_json(&tag_json, "games_json")
+                    .into_iter()
+                    .filter(|game| !(request.block_nsfw && game.nsfw))
+                    .collect();
+                match sort_by.to_lowercase().as_str() {
+                    "newest" => local.sort_by_key(|game| std::cmp::Reverse(game.app_id)),
+                    "name_asc" => local.sort_by(|a, b| {
+                        a.name
+                            .to_lowercase()
+                            .cmp(&b.name.to_lowercase())
+                            .then(a.app_id.cmp(&b.app_id))
+                    }),
+                    "name_desc" => local.sort_by(|a, b| {
+                        b.name
+                            .to_lowercase()
+                            .cmp(&a.name.to_lowercase())
+                            .then(a.app_id.cmp(&b.app_id))
+                    }),
+                    "updated" => local.sort_by(|a, b| {
+                        b.last_updated
+                            .cmp(&a.last_updated)
+                            .then(b.app_id.cmp(&a.app_id))
+                    }),
+                    _ => local.sort_by_key(|game| game.app_id),
+                }
+                let total = local.len();
+                let games = local.drain(..).skip(offset).take(per_page).collect();
+                return Ok(StorePage {
+                    games,
+                    total,
+                    offset,
+                    per_page,
+                    has_fallback_data: has_fallback,
+                    has_hubcap,
+                });
+            }
             let (has_fallback, browse_json) = {
                 let mut meta = self.lock_metadata();
-                meta.load_cached(&cache, bundled.as_deref());
+                self.ensure_catalog(&mut meta, http, &cache, bundled.as_deref(), now);
                 let has_fallback = meta.has_fallback_data();
                 let value = if has_fallback {
                     meta.browse_games(
@@ -334,7 +400,7 @@ impl StoreService {
 
         let (has_fallback, local_rows) = {
             let mut meta = self.lock_metadata();
-            meta.load_cached(&cache, bundled.as_deref());
+            self.ensure_catalog(&mut meta, http, &cache, bundled.as_deref(), now);
             let has_fallback = meta.has_fallback_data();
             let mut rows = meta.search_games_json(query, SEARCH_LIMIT);
             if rows.is_empty() {
@@ -346,6 +412,13 @@ impl StoreService {
             .iter()
             .filter_map(store_game_from_json)
             .filter(|game| !(request.block_nsfw && game.nsfw))
+            .filter(|game| {
+                tag.is_empty()
+                    || game
+                        .tags
+                        .iter()
+                        .any(|value| value.eq_ignore_ascii_case(tag))
+            })
             .collect();
         if !local.is_empty() {
             let total = local.len();

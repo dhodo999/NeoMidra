@@ -87,6 +87,10 @@
 .store-hubcap input { width: 280px; }
 .store-status, .store-summary, .queue-summary { color: var(--text-muted); font-size: 12px; }
 .store-tags { color: var(--text-muted); font-size: 11px; line-height: 1.35; }
+.store-categories { display: flex; gap: 6px; flex-wrap: wrap; }
+.category-chip { border: 1px solid var(--outline); background: var(--surface-low); color: var(--text-muted); padding: 5px 11px; border-radius: 999px; font-size: 12px; font-weight: 500; }
+.category-chip:hover { background: var(--surface-high); color: var(--text); border-color: var(--outline-strong); }
+.category-chip.active { background: var(--secondary-container); border-color: transparent; color: var(--on-secondary-container); }
 .store-pager { display: flex; align-items: center; justify-content: center; gap: 12px; color: var(--text-muted); font-size: 12px; }
 
 /* Older / Fix / DLC */

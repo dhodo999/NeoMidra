@@ -143,12 +143,12 @@
         <div class="store-toolbar">
           <input id="store-query" type="search" placeholder="Search games or app id..." autocomplete="off">
           <select id="store-sort">
+            <option value="oldest" selected>App ID ascending</option>
+            <option value="newest">App ID descending</option>
             <option value="updated">Recently updated</option>
             <option value="popular">Popular</option>
             <option value="name_asc">Name A-Z</option>
             <option value="name_desc">Name Z-A</option>
-            <option value="oldest">Oldest app id</option>
-            <option value="newest">Newest app id</option>
           </select>
           <label class="check-line"><input id="store-block-nsfw" type="checkbox" checked> Block NSFW</label>
           <button id="store-search" type="button" class="primary">Search</button>
@@ -158,6 +158,22 @@
           <input id="store-key" type="password" placeholder="Hubcap API key (smm_...)" autocomplete="off">
           <button id="store-connect" type="button">Connect Hubcap</button>
           <button id="store-disconnect" type="button">Disconnect</button>
+        </div>
+        <div id="store-categories" class="store-categories" role="group" aria-label="Categories">
+          <button class="category-chip active" data-tag="" type="button">All</button>
+          <button class="category-chip" data-tag="Action" type="button">Action</button>
+          <button class="category-chip" data-tag="RPG" type="button">RPG</button>
+          <button class="category-chip" data-tag="Strategy" type="button">Strategy</button>
+          <button class="category-chip" data-tag="Simulation" type="button">Simulation</button>
+          <button class="category-chip" data-tag="Sports" type="button">Sports</button>
+          <button class="category-chip" data-tag="Racing" type="button">Racing</button>
+          <button class="category-chip" data-tag="Adventure" type="button">Adventure</button>
+          <button class="category-chip" data-tag="Shooter" type="button">Shooter</button>
+          <button class="category-chip" data-tag="Puzzle" type="button">Puzzle</button>
+          <button class="category-chip" data-tag="Horror" type="button">Horror</button>
+          <button class="category-chip" data-tag="Fighting" type="button">Fighting</button>
+          <button class="category-chip" data-tag="Indie" type="button">Indie</button>
+          <button class="category-chip" data-tag="Casual" type="button">Casual</button>
         </div>
         <div id="store-summary" class="queue-summary">Loading...</div>
         <div id="store-grid" class="grid"></div>

@@ -310,6 +310,141 @@ fn store_service_connects_hubcap_and_falls_back_when_catalog_is_empty() {
 }
 
 #[test]
+fn store_service_filters_categories_by_tag() {
+    let tmp = TempDir::new("tags");
+    let data = tmp.path().join("data");
+    seed_metadata(&data);
+    let service = StoreService::new(&data, tmp.path().join("root"));
+
+    let action = service
+        .browse(
+            &StoreRequest {
+                tag: "Action".to_string(),
+                sort_by: "oldest".to_string(),
+                per_page: 10,
+                block_nsfw: true,
+                ..StoreRequest::default()
+            },
+            &FakeHttp::new(),
+            1000,
+            &|_| {},
+        )
+        .unwrap();
+    assert_eq!(action.total, 2);
+    assert!(action.has_fallback_data);
+    let names: Vec<&str> = action.games.iter().map(|game| game.name.as_str()).collect();
+    assert!(names.contains(&"Grand Theft Auto V"));
+    assert!(names.contains(&"Grand Theft Auto: San Andreas"));
+    assert!(
+        action
+            .games
+            .iter()
+            .all(|game| game.tags.iter().any(|tag| tag == "Action"))
+    );
+    let action_ids: Vec<i64> = action.games.iter().map(|game| game.app_id).collect();
+    assert_eq!(action_ids, vec![10, 20]);
+
+    let action_desc = service
+        .browse(
+            &StoreRequest {
+                tag: "Action".to_string(),
+                sort_by: "newest".to_string(),
+                per_page: 10,
+                block_nsfw: true,
+                ..StoreRequest::default()
+            },
+            &FakeHttp::new(),
+            1000,
+            &|_| {},
+        )
+        .unwrap();
+    let desc_ids: Vec<i64> = action_desc.games.iter().map(|game| game.app_id).collect();
+    assert_eq!(desc_ids, vec![20, 10]);
+
+    let shooter = service
+        .browse(
+            &StoreRequest {
+                tag: "shooter".to_string(),
+                per_page: 10,
+                block_nsfw: true,
+                ..StoreRequest::default()
+            },
+            &FakeHttp::new(),
+            1000,
+            &|_| {},
+        )
+        .unwrap();
+    assert_eq!(shooter.total, 1);
+    assert_eq!(shooter.games[0].app_id, 30);
+
+    let rpg = service
+        .browse(
+            &StoreRequest {
+                tag: "RPG".to_string(),
+                per_page: 10,
+                block_nsfw: true,
+                ..StoreRequest::default()
+            },
+            &FakeHttp::new(),
+            1000,
+            &|_| {},
+        )
+        .unwrap();
+    assert_eq!(rpg.total, 0);
+    assert!(rpg.games.is_empty());
+
+    let nsfw_rpg = service
+        .browse(
+            &StoreRequest {
+                tag: "RPG".to_string(),
+                per_page: 10,
+                block_nsfw: false,
+                ..StoreRequest::default()
+            },
+            &FakeHttp::new(),
+            1000,
+            &|_| {},
+        )
+        .unwrap();
+    assert_eq!(nsfw_rpg.total, 1);
+    assert_eq!(nsfw_rpg.games[0].name, "Adult Game");
+}
+
+#[test]
+fn store_service_auto_loads_catalog_when_cache_is_missing() {
+    let tmp = TempDir::new("autoload");
+    let data = tmp.path().join("data");
+    let service = StoreService::new(&data, tmp.path().join("root"));
+    let games_body = json!({
+        "730": {"name": "Counter-Strike 2", "type": "game", "drm": false,
+                "tags": ["Action", "Shooter"], "nsfw": false,
+                "header_image": "https://img/730.jpg",
+                "last_modified": 1700000000}
+    })
+    .to_string();
+    let mut http = FakeHttp::new().route(GAMES_JSON_URL, 200, games_body);
+    for (file, url) in NAME_JSON_URLS {
+        let body = match file {
+            "games_appid.json" => json!({"730": "Counter-Strike 2"}).to_string(),
+            _ => json!({"900": "Some Software"}).to_string(),
+        };
+        http = http.route(url, 200, body);
+    }
+    for (_, url) in DLC_JSON_URLS {
+        http = http.route(url, 200, json!({"100": "DLC Name"}).to_string());
+    }
+
+    let page = service
+        .browse(&StoreRequest::default(), &http, 1000, &|_| {})
+        .unwrap();
+    assert!(page.has_fallback_data);
+    assert_eq!(page.total, 1);
+    assert_eq!(page.games[0].name, "Counter-Strike 2");
+    assert!(data.join("store_metadata/games.json").exists());
+    assert_eq!(service.status().games, 1);
+}
+
+#[test]
 fn store_service_refreshes_metadata_into_cache() {
     let tmp = TempDir::new("refresh");
     let data = tmp.path().join("data");

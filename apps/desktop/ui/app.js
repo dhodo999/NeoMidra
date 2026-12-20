@@ -153,6 +153,7 @@ const storeRefreshMetadata = document.getElementById("store-refresh-metadata");
 const storeKey = document.getElementById("store-key");
 const storeConnect = document.getElementById("store-connect");
 const storeDisconnect = document.getElementById("store-disconnect");
+const storeCategories = document.getElementById("store-categories");
 const storeSummary = document.getElementById("store-summary");
 const storeGrid = document.getElementById("store-grid");
 const storePrev = document.getElementById("store-prev");
@@ -282,7 +283,8 @@ let storeState = {
   page: 0,
   perPage: 20,
   query: "",
-  sortBy: "updated",
+  sortBy: "oldest",
+  tag: "",
   blockNsfw: true,
   total: 0,
   games: [],
@@ -1739,6 +1741,24 @@ function prefillAddFromStore(game) {
   showToast(`Loaded ${game.name || game.app_id} into Add Game`);
 }
 
+const STEAM_COVER_TEMPLATES = [
+  "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{id}/library_600x900.jpg",
+  "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{id}/header.jpg",
+  "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{id}/capsule_616x353.jpg",
+  "https://cdn.cloudflare.steamstatic.com/steam/apps/{id}/header.jpg",
+];
+
+function storeCoverUrls(game) {
+  const urls = [];
+  if (game.image_url) urls.push(game.image_url);
+  if (game.app_id) {
+    for (const template of STEAM_COVER_TEMPLATES) {
+      urls.push(template.replace("{id}", encodeURIComponent(String(game.app_id))));
+    }
+  }
+  return urls;
+}
+
 function renderStoreCard(game) {
   const card = document.createElement("article");
   card.className = "card";
@@ -1748,20 +1768,27 @@ function renderStoreCard(game) {
   const placeholder = document.createElement("span");
   placeholder.textContent = "No cover";
   cover.appendChild(placeholder);
-  if (game.image_url) {
+  const coverUrls = storeCoverUrls(game);
+  if (coverUrls.length) {
     const image = document.createElement("img");
     image.alt = `${game.name || game.app_id} cover`;
     image.loading = "lazy";
     image.style.display = "none";
+    let urlIndex = 0;
     image.addEventListener("load", () => {
       image.style.display = "block";
       placeholder.style.display = "none";
     });
     image.addEventListener("error", () => {
-      image.remove();
-      placeholder.style.display = "";
+      urlIndex += 1;
+      if (urlIndex < coverUrls.length) {
+        image.src = coverUrls[urlIndex];
+      } else {
+        image.remove();
+        placeholder.style.display = "";
+      }
     });
-    image.src = game.image_url;
+    image.src = coverUrls[0];
     cover.appendChild(image);
   }
   const badge = document.createElement("span");
@@ -1812,18 +1839,27 @@ function renderStore() {
   storeNext.disabled = storeState.page + 1 >= totalPages || storeState.loading;
   storePageLabel.textContent = `Page ${storeState.page + 1} of ${totalPages} · ${storeState.total} result${storeState.total === 1 ? "" : "s"}`;
   const bits = [`${storeState.total} result${storeState.total === 1 ? "" : "s"}`];
+  if (storeState.tag) bits.push(`Category: ${storeState.tag}`);
   bits.push(storeState.hasFallbackData ? "local catalog" : "no local catalog");
   bits.push(storeState.hasHubcap ? "Hubcap connected" : "Hubcap not connected");
-  storeSummary.textContent = bits.join(" · ");
+  if (storeState.loading && !storeState.games.length) {
+    storeSummary.textContent = "Loading store catalog...";
+  } else {
+    storeSummary.textContent = bits.join(" · ");
+  }
   storeGrid.replaceChildren();
   if (!storeState.games.length) {
     const empty = document.createElement("div");
     empty.className = "empty";
-    if (!storeState.hasFallbackData && !storeState.hasHubcap) {
+    if (storeState.loading) {
+      empty.textContent = "Loading store catalog...";
+    } else if (!storeState.hasFallbackData && !storeState.hasHubcap) {
       empty.textContent =
         "Store catalog is empty. Click Refresh metadata to download games.json, or connect a Hubcap API key above.";
     } else if (storeState.query) {
       empty.textContent = `No games matched "${storeState.query}".`;
+    } else if (storeState.tag) {
+      empty.textContent = `No games found in the ${storeState.tag} category.`;
     } else {
       empty.textContent = "No games found in the store.";
     }
@@ -1847,13 +1883,23 @@ async function loadStore() {
     offset: storeState.page * storeState.perPage,
     per_page: storeState.perPage,
     block_nsfw: storeState.blockNsfw,
+    tag: storeState.tag,
   };
+  const hadFallback = storeState.hasFallbackData;
   try {
     const page = await invoke("store_browse", { request });
     storeState.games = page.games || [];
     storeState.total = Number(page.total || 0);
     storeState.hasFallbackData = Boolean(page.has_fallback_data);
     storeState.hasHubcap = Boolean(page.has_hubcap);
+    if (storeState.hasFallbackData && !hadFallback) {
+      try {
+        const status = await invoke("store_status");
+        renderStoreStatus(status);
+      } catch (statusErr) {
+        console.debug("store status refresh failed", statusErr);
+      }
+    }
     storeState.loaded = true;
   } catch (err) {
     storeState.games = [];
@@ -1889,6 +1935,17 @@ async function handleStoreSearch() {
   storeState.sortBy = storeSort.value;
   storeState.blockNsfw = storeBlockNsfw.checked;
   storeState.page = 0;
+  await loadStore();
+}
+
+async function handleStoreCategory(tag) {
+  storeState.tag = tag;
+  storeState.query = "";
+  storeQuery.value = "";
+  storeState.page = 0;
+  storeCategories.querySelectorAll(".category-chip").forEach((chip) => {
+    chip.classList.toggle("active", (chip.dataset.tag || "") === tag);
+  });
   await loadStore();
 }
 
@@ -2910,11 +2967,25 @@ async function init() {
       handleStoreSearch();
     }
   });
+  storeSort.value = storeState.sortBy;
+  storeSort.addEventListener("change", () => {
+    storeState.sortBy = storeSort.value;
+    storeState.page = 0;
+    loadStore();
+  });
+  storeBlockNsfw.addEventListener("change", () => {
+    storeState.blockNsfw = storeBlockNsfw.checked;
+    storeState.page = 0;
+    loadStore();
+  });
   storeRefreshMetadata.addEventListener("click", handleStoreRefreshMetadata);
   storeConnect.addEventListener("click", handleStoreConnect);
   storeDisconnect.addEventListener("click", handleStoreDisconnect);
   storePrev.addEventListener("click", () => handleStorePage(-1));
   storeNext.addEventListener("click", () => handleStorePage(1));
+  storeCategories.querySelectorAll(".category-chip").forEach((chip) => {
+    chip.addEventListener("click", () => handleStoreCategory(chip.dataset.tag || ""));
+  });
   olderGameSelect.addEventListener("change", () => {
     const option = olderGameSelect.selectedOptions[0];
     if (!option || !option.value) return;
