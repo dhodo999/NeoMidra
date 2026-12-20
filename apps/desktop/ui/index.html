@@ -221,8 +221,8 @@
       </div>
       <form id="add-form" class="add-form">
         <div class="form-grid">
-          <label>App ID <span class="required">*</span>
-            <input id="add-app-id" type="text" required placeholder="e.g. 730" autocomplete="off">
+          <label>App ID
+            <input id="add-app-id" type="text" required aria-required="true" placeholder="e.g. 730" autocomplete="off">
           </label>
           <label>Game name
             <input id="add-name" type="text" placeholder="Optional display name" autocomplete="off">
@@ -237,7 +237,7 @@
             </select>
           </label>
           <label id="add-local-field">File path
-            <input id="add-local-path" type="text" placeholder="C:\path	o\game.lua or .zip" autocomplete="off">
+            <input id="add-local-path" type="text" placeholder="C:\path\to\game.lua or .zip" autocomplete="off">
           </label>
           <label id="add-key-field" hidden>API / reseller key
             <input id="add-key" type="password" placeholder="Key" autocomplete="off">
@@ -306,11 +306,11 @@
               <option value="">Manual entry</option>
             </select>
           </label>
-          <label>App ID <span class="required">*</span>
-            <input id="older-app-id" type="text" placeholder="e.g. 730" autocomplete="off">
+          <label>App ID
+            <input id="older-app-id" type="text" required aria-required="true" placeholder="e.g. 730" autocomplete="off">
           </label>
-          <label>Build ID <span class="required">*</span>
-            <input id="older-build-id" type="text" placeholder="e.g. 11026049" autocomplete="off">
+          <label>Build ID
+            <input id="older-build-id" type="text" required aria-required="true" placeholder="e.g. 11026049" autocomplete="off">
           </label>
           <label>Game name
             <input id="older-game-name" type="text" placeholder="Optional display name" autocomplete="off">
@@ -319,17 +319,19 @@
             <input id="older-library-path" type="text" placeholder="Defaults to Steam root" autocomplete="off">
           </label>
         </div>
-        <div class="cloud-panel">
-          <h3 class="cloud-section-title">Advanced: manual manifest overrides</h3>
-          <p class="muted">Optional <code>depot_id=manifest_id</code> lines (one per depot). When filled, the build-pin lookup is skipped. Import a saved SteamDB depot HTML page to fill this automatically.</p>
-          <div class="cloud-toolbar">
+        <div class="advanced-panel">
+          <div class="advanced-head">
+            <h3>Manual manifest overrides</h3>
+            <p class="advanced-help">Optional <code>depot_id=manifest_id</code> lines (one per depot). When filled, the build-pin lookup is skipped. Import a saved SteamDB depot HTML page to fill this automatically.</p>
+          </div>
+          <div class="advanced-toolbar">
             <label>SteamDB HTML file
-              <input id="older-html-path" type="text" placeholder="Path to saved depot HTML" autocomplete="off" size="44">
+              <input id="older-html-path" type="text" placeholder="Path to saved depot HTML" autocomplete="off">
             </label>
             <button id="older-import-html" type="button">Import HTML</button>
           </div>
-          <label>Manifest overrides
-            <textarea id="older-manifests" rows="3" placeholder="731=2222222222222222222" spellcheck="false"></textarea>
+          <label class="field-stack">Manifest overrides
+            <textarea id="older-manifests" class="manifest-textarea" rows="4" placeholder="731=2222222222222222222" spellcheck="false"></textarea>
           </label>
         </div>
         <div class="add-options">
@@ -364,14 +366,14 @@
               <option value="">Manual entry</option>
             </select>
           </label>
-          <label>App ID <span class="required">*</span>
-            <input id="fix-app-id" type="text" placeholder="e.g. 730" autocomplete="off">
+          <label>App ID
+            <input id="fix-app-id" type="text" required aria-required="true" placeholder="e.g. 730" autocomplete="off">
           </label>
           <label>Game name
             <input id="fix-game-name" type="text" placeholder="Used for Crack / Multiplayer Fix" autocomplete="off">
           </label>
-          <label>Game folder <span class="required">*</span>
-            <input id="fix-game-dir" type="text" placeholder="C:\...\steamapps\common\Game" autocomplete="off">
+          <label>Game folder
+            <input id="fix-game-dir" type="text" required aria-required="true" placeholder="C:\...\steamapps\common\Game" autocomplete="off">
           </label>
           <label>Emulation mode
             <select id="fix-emu-mode">

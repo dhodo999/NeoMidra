@@ -428,7 +428,8 @@ input[type="text"],
 input[type="password"],
 input[type="search"],
 input[type="number"],
-select {
+select,
+textarea {
   width: 100%;
   padding: 9px 12px;
   border-radius: 8px;
@@ -441,8 +442,9 @@ select {
   transition: border-color 140ms ease, background 140ms ease;
 }
 
-input::placeholder { color: var(--text-muted); opacity: 0.85; }
-input:focus, select:focus { border-color: var(--primary); background: var(--surface-highest); }
+input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 0.85; }
+input:focus, select:focus, textarea:focus { border-color: var(--primary); background: var(--surface-highest); }
+textarea { resize: vertical; min-height: 84px; }
 input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--primary); }
 input[type="color"] {
   width: 44px;
@@ -553,7 +555,7 @@ main { padding: 24px; width: 100%; max-width: 1500px; margin: 0 auto; }
 .icon { width: 18px; height: 18px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 .muted { color: var(--text-muted); font-size: 13px; margin: 0; }
-.required { color: var(--error); }
+
 
 .meta { color: var(--text-muted); font-size: 12px; margin-bottom: 16px; display: flex; gap: 12px; flex-wrap: wrap; }
 .meta span { background: var(--surface); border: 1px solid var(--outline); border-radius: 999px; padding: 5px 10px; }

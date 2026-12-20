@@ -68,6 +68,17 @@
 
 /* Forms and task panels */
 .add-form, .tasks, .queue-panel, .cloud-panel, .store-panel { display: flex; flex-direction: column; gap: 14px; }
+.advanced-panel { display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid var(--outline); border-radius: 12px; background: var(--surface); }
+.advanced-head { display: flex; flex-direction: column; gap: 4px; }
+.advanced-head h3 { margin: 0; font-size: 14px; font-weight: 650; }
+.advanced-head code { font-family: "Space Mono", ui-monospace, Consolas, monospace; font-size: 11px; color: var(--text); background: var(--surface-high); padding: 1px 5px; border-radius: 4px; }
+.advanced-help { margin: 0; color: var(--text-muted); font-size: 12px; line-height: 17px; }
+.advanced-toolbar { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+.advanced-toolbar label { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 240px; font-size: 12px; font-weight: 500; color: var(--text-muted); }
+.advanced-toolbar input[type="text"] { width: 100%; min-width: 0; }
+.advanced-toolbar button { min-height: 38px; white-space: nowrap; }
+.field-stack { display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-weight: 500; color: var(--text-muted); }
+.manifest-textarea { min-height: 104px; font-family: "Space Mono", ui-monospace, Consolas, monospace; font-size: 12px; line-height: 18px; }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
 .form-grid label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-weight: 500; color: var(--text-muted); }
 .add-options { display: flex; flex-wrap: wrap; gap: 12px 18px; font-size: 12px; color: var(--text-muted); }
