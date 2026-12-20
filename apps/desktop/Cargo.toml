@@ -19,3 +19,7 @@ sff-gui = { path = "../../crates/sff-gui" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2.13", features = [] }
+
+# Same local steamkit-rs fix as the root workspace (separate workspace here).
+[patch.crates-io]
+steamkit-rs = { path = "../../vendor/steamkit-rs" }
