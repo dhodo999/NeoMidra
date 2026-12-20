@@ -514,6 +514,11 @@ function render() {
         makeButton("Fix ACF", "", () => lureFixAcf(game))
       );
     }
+    if (game.installed) {
+      actions.appendChild(
+        makeButton("Check update", "", () => checkGameUpdate(game))
+      );
+    }
     if (game.path) {
       actions.appendChild(
         makeButton("Open folder", "", () => openFolder(game))
@@ -1571,6 +1576,20 @@ async function openSteamUrl(kind, appId, gameName) {
     recordGlobalLog(`[steam] Opened ${url}`, "library");
   } catch (err) {
     showToast(`Could not open Steam: ${err}`);
+  }
+}
+
+async function checkGameUpdate(game) {
+  if (!invoke) return;
+  showToast(`Checking for updates for ${game.name || game.app_id}...`);
+  try {
+    const result = await invoke("check_game_update", { appId: String(game.app_id) });
+    recordGlobalLog(`[update] ${result.message}`, "library");
+    showToast(result.message || "Update check complete");
+    await loadLibrary();
+  } catch (err) {
+    recordGlobalLog(`[error] update check failed: ${err}`, "library");
+    showToast(`Update check failed: ${err}`);
   }
 }
 

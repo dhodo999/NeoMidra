@@ -20,6 +20,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use sff_core::acf::Acf;
@@ -27,8 +28,10 @@ use sff_core::add_game::{
     AddGameContext, AddGameLuaSource, AddGameOptions, add_game_with as core_add_game_with,
 };
 use sff_core::archive::extract_archive_with_tools;
+use sff_core::cache::ApiCache;
 use sff_core::cdn_session::SteamCdnSession;
 use sff_core::download_plan::{DownloadPlan, plan_path};
+use sff_core::downloader::{DownloadItem, ManifestDownloader};
 use sff_core::game_content::{
     DepotContentDownloader, NativeDepotDownloader, PlanDownloadProgress,
     download_plan_content_with_hooks,
@@ -36,11 +39,16 @@ use sff_core::game_content::{
 use sff_core::http::{HttpClient, ReqwestClient};
 use sff_core::integrity::verify_manifest_magic;
 use sff_core::library::steam_libs;
+use sff_core::lua_manager::{parse_lua_contents, write_manifest_pins_to_lua};
 use sff_core::lumacore;
 use sff_core::online_fix::which as which_tool;
 use sff_core::process_runner::{ProcessRequest, run_process};
 use sff_core::recent_files::RecentFiles;
+use sff_core::resolve::AppInfoProvider;
+use sff_core::steam_client::{CmClient, SteamInfoProvider};
 use sff_core::steam_cm::{CachedCmCredentials, SteamCmClient};
+use sff_core::steam_tools::{detect_manifest_appid_and_gid, install_lua_to_steam};
+use sff_core::writer::{ManifestMap, patch_acf_depot_manifests, patch_acf_error_state};
 
 /// Where the desktop Add Game form gets the Lua from.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -157,6 +165,31 @@ pub struct BatchImportFailure {
     pub file: String,
     /// Error reason.
     pub error: String,
+}
+
+/// Result of checking an installed game for a newer Steam build.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct GameUpdateResult {
+    /// Whether the ACF was found.
+    pub found: bool,
+    /// True when installed build already matches Steam CM.
+    pub up_to_date: bool,
+    /// True when manifests/pins were updated.
+    pub updated: bool,
+    /// True when only ACF depot manifests were patched (no saved Lua).
+    pub acf_only: bool,
+    /// Installed build id from the ACF.
+    pub installed_buildid: String,
+    /// Public build id from Steam appinfo.
+    pub cm_buildid: String,
+    /// Number of manifest files downloaded/updated.
+    pub manifests_updated: usize,
+    /// Number of ACF depot entries patched.
+    pub depots_patched: usize,
+    /// Number of Lua pins written.
+    pub lua_pins_written: usize,
+    /// Human-readable summary.
+    pub message: String,
 }
 
 /// Summary of a manifest update run.
@@ -326,6 +359,211 @@ impl AddGameService {
             plan_path: report.plan_path.map(|path| path.display().to_string()),
             library_added: report.library_added,
             download: None,
+        })
+    }
+
+    /// Compares an installed game's ACF build id with Steam appinfo and
+    /// refreshes manifests/pins when a newer build is available.
+    pub fn check_game_update(
+        &self,
+        app_id: &str,
+        http: &dyn HttpClient,
+        cm: Option<&dyn CmClient>,
+        log: &dyn Fn(&str),
+    ) -> Result<GameUpdateResult, String> {
+        let _ = std::fs::create_dir_all(&self.data_dir);
+        let cache_path = self.data_dir.join("appinfo_cache.json");
+        let cache =
+            ApiCache::open(cache_path.clone()).unwrap_or_else(|_| ApiCache::empty(cache_path));
+        let provider = GuiUpdateProvider {
+            info: SteamInfoProvider::new(Arc::new(cache)),
+            http,
+            cm,
+        };
+        self.check_game_update_with_provider(app_id, &provider, http, log)
+    }
+
+    /// Update check using an injected app-info provider and HTTP client.
+    pub fn check_game_update_with_provider(
+        &self,
+        app_id: &str,
+        provider: &dyn AppInfoProvider,
+        http: &dyn HttpClient,
+        log: &dyn Fn(&str),
+    ) -> Result<GameUpdateResult, String> {
+        let app_id = app_id.trim();
+        if app_id.is_empty() || !app_id.bytes().all(|byte| byte.is_ascii_digit()) {
+            return Err(format!("invalid app id: {app_id}"));
+        }
+        let acf_path = find_installed_acf(&self.steam_path, app_id)
+            .ok_or_else(|| format!("ACF not found for App ID {app_id}"))?;
+        let acf_text = std::fs::read_to_string(&acf_path).map_err(|err| err.to_string())?;
+        let acf_doc = sff_core::vdf::Vdf::parse(&acf_text).map_err(|err| err.to_string())?;
+        let state = acf_doc
+            .get_block("AppState")
+            .ok_or_else(|| "ACF has no AppState".to_string())?;
+        let installed_buildid = state.get_str("buildid").unwrap_or("0").trim().to_string();
+        let game_name = state.get_str("name").unwrap_or("").trim().to_string();
+        let app_id_num: u64 = app_id
+            .parse()
+            .map_err(|_| format!("invalid app id: {app_id}"))?;
+        let app_data = provider
+            .app_info(app_id_num)
+            .ok_or_else(|| "Could not retrieve app info from Steam".to_string())?;
+        let cm_buildid = app_data
+            .get("depots")
+            .and_then(|depots| depots.get("branches"))
+            .and_then(|branches| branches.get("public"))
+            .and_then(|public| public.get("buildid"))
+            .and_then(json_text)
+            .unwrap_or_default();
+        if cm_buildid.is_empty() || cm_buildid == "0" {
+            return Err("Could not retrieve buildid from Steam CM".to_string());
+        }
+        if installed_buildid == cm_buildid {
+            let message = format!("Already up to date (build {installed_buildid})");
+            log(&format!("[update] {game_name} ({app_id}): {message}"));
+            return Ok(GameUpdateResult {
+                found: true,
+                up_to_date: true,
+                updated: false,
+                acf_only: false,
+                installed_buildid,
+                cm_buildid,
+                manifests_updated: 0,
+                depots_patched: 0,
+                lua_pins_written: 0,
+                message,
+            });
+        }
+        let saved_lua = self
+            .data_dir
+            .join("saved_lua")
+            .join(format!("{app_id}.lua"));
+        if !saved_lua.is_file() {
+            let installed_ids: Vec<String> = state
+                .get_block("InstalledDepots")
+                .map(|depots| {
+                    depots
+                        .entries()
+                        .iter()
+                        .map(|(key, _)| key.clone())
+                        .collect()
+                })
+                .unwrap_or_default();
+            let mut map: ManifestMap = ManifestMap::new();
+            for depot_id in installed_ids {
+                if let Some(gid) = public_manifest_gid(&app_data, &depot_id)
+                    && !gid.is_empty()
+                {
+                    map.insert(depot_id, gid);
+                }
+            }
+            if !map.is_empty() {
+                patch_acf_depot_manifests(&acf_path, &map).map_err(|err| err.to_string())?;
+            }
+            let _ = patch_acf_error_state(&acf_path);
+            let depots_patched = map.len();
+            let message = format!(
+                "Patched ACF to build {cm_buildid}. Run Download Games if depotcache manifests are missing."
+            );
+            log(&format!("[update] {game_name} ({app_id}): {message}"));
+            return Ok(GameUpdateResult {
+                found: true,
+                up_to_date: false,
+                updated: true,
+                acf_only: true,
+                installed_buildid,
+                cm_buildid,
+                manifests_updated: 0,
+                depots_patched,
+                lua_pins_written: 0,
+                message,
+            });
+        }
+        let raw = std::fs::read_to_string(&saved_lua).map_err(|err| err.to_string())?;
+        let parsed = parse_lua_contents(&raw, Some(&saved_lua))
+            .ok_or_else(|| "Failed to parse saved .lua file".to_string())?;
+        let _ = install_lua_to_steam(&self.steam_path, app_id, &saved_lua);
+        let keyed: Vec<(String, String)> = parsed
+            .depots
+            .iter()
+            .filter(|pair| !pair.key.is_empty())
+            .map(|pair| (pair.depot_id.clone(), pair.key.clone()))
+            .collect();
+        let staging = self.data_dir.join("manifests");
+        let downloading = ManifestDownloader {
+            client: http,
+            steam_path: &self.steam_path,
+            staging_dir: Some(&staging),
+            hubcap_key: None,
+            manifesthub_key: None,
+            use_hubcap: false,
+        };
+        let resolved = downloading.get_manifest_ids(
+            app_id_num,
+            &keyed,
+            &app_data,
+            provider,
+            &BTreeMap::new(),
+            false,
+            true,
+        );
+        let mut items = Vec::new();
+        for (depot_id, manifest_id) in &resolved {
+            let dec_key = keyed
+                .iter()
+                .find(|(depot, _)| depot == depot_id)
+                .map(|(_, key)| key.clone())
+                .unwrap_or_default();
+            items.push(DownloadItem {
+                depot_id: depot_id.clone(),
+                manifest_id: manifest_id.clone(),
+                dec_key,
+            });
+        }
+        let paths = if items.is_empty() {
+            Vec::new()
+        } else {
+            downloading.download_manifests(&items, false)
+        };
+        let mut manifest_map: ManifestMap = ManifestMap::new();
+        for path in &paths {
+            if let Some((depot_id, manifest_id)) = detect_manifest_appid_and_gid(path) {
+                manifest_map.insert(depot_id, manifest_id);
+            }
+        }
+        let depots_patched = manifest_map.len();
+        if !manifest_map.is_empty() {
+            patch_acf_depot_manifests(&acf_path, &manifest_map).map_err(|err| err.to_string())?;
+            let _ = patch_acf_error_state(&acf_path);
+        }
+        let pins_written = if manifest_map.is_empty() {
+            0
+        } else {
+            let pins: Vec<(String, String)> = manifest_map
+                .iter()
+                .map(|(depot, gid)| (depot.clone(), gid.clone()))
+                .collect();
+            let written = write_manifest_pins_to_lua(&saved_lua, &pins);
+            if written > 0 {
+                let _ = install_lua_to_steam(&self.steam_path, app_id, &saved_lua);
+            }
+            written
+        };
+        let message = format!("Updated to build {cm_buildid}");
+        log(&format!("[update] {game_name} ({app_id}): {message}"));
+        Ok(GameUpdateResult {
+            found: true,
+            up_to_date: false,
+            updated: true,
+            acf_only: false,
+            installed_buildid,
+            cm_buildid,
+            manifests_updated: manifest_map.len(),
+            depots_patched,
+            lua_pins_written: pins_written,
+            message,
         })
     }
 
@@ -770,4 +1008,66 @@ impl AddGameService {
         };
         self.download_game_with_downloader(app_id, output_root, &downloader, cancel, progress, log)
     }
+}
+
+struct GuiUpdateProvider<'a> {
+    info: SteamInfoProvider,
+    http: &'a dyn HttpClient,
+    cm: Option<&'a dyn CmClient>,
+}
+
+impl AppInfoProvider for GuiUpdateProvider<'_> {
+    fn apps_info(&self, app_ids: &[u64]) -> std::collections::HashMap<u64, serde_json::Value> {
+        let sleep = |seconds: u64| std::thread::sleep(Duration::from_secs(seconds));
+        self.info
+            .get_app_info(self.http, self.cm, app_ids, false, &sleep)
+            .into_iter()
+            .collect()
+    }
+
+    fn app_info(&self, app_id: u64) -> Option<serde_json::Value> {
+        let sleep = |seconds: u64| std::thread::sleep(Duration::from_secs(seconds));
+        let value = self
+            .info
+            .get_single_app_info(self.http, self.cm, app_id, false, &sleep);
+        if value.as_object().is_some_and(|object| !object.is_empty()) {
+            Some(value)
+        } else {
+            None
+        }
+    }
+}
+
+fn find_installed_acf(steam_path: &Path, app_id: &str) -> Option<PathBuf> {
+    let mut libraries = steam_libs(steam_path).unwrap_or_default();
+    if !libraries.contains(&steam_path.to_path_buf()) {
+        libraries.insert(0, steam_path.to_path_buf());
+    }
+    for library in libraries {
+        let candidate = library
+            .join("steamapps")
+            .join(format!("appmanifest_{app_id}.acf"));
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+fn json_text(value: &serde_json::Value) -> Option<String> {
+    match value {
+        serde_json::Value::String(text) => Some(text.trim().to_string()),
+        serde_json::Value::Number(number) => Some(number.to_string()),
+        _ => None,
+    }
+}
+
+fn public_manifest_gid(app_data: &serde_json::Value, depot_id: &str) -> Option<String> {
+    app_data
+        .get("depots")?
+        .get(depot_id)?
+        .get("manifests")?
+        .get("public")?
+        .get("gid")
+        .and_then(json_text)
 }

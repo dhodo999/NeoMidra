@@ -38,15 +38,16 @@ use sff_gui::{
     ActionOutcome, AddGameRequest, AddGameResult, AddGameService, ApiKeyTestResult, AppListResult,
     AppUpdateStatus, BatchImportReport, CloudBackupResult, CloudSavesService, CloudStatus,
     CrackFixRequest, CrackFixResult, DlcRow, DlcStatus, DlcUnlockerRequest, DriveStatus, DrmReport,
-    FixGameRequest, FixGameResult, FixService, INSTANCE_PORT, LanguageOption, LaunchRequest,
-    LibraryGame, LibraryService, LinuxStatus, LocaleBundle, LocaleService, LumaCoreService,
-    LumacoreResult, LumacoreStatus, LureFixResult, ManifestUpdateReport, MultiplayerFixRequest,
-    OlderVersionRequest, OlderVersionResult, OlderVersionService, OnlineFixResult, ProviderPreview,
-    QueueItemView, QueueRunResult, QueueService, QueueView, RcloneCheck, RcloneRemotes, RemoveMode,
-    RemoveResult, RestoreResult, SettingField, SettingsService, ShellService, SteamAccount,
-    SteamAutoRequest, SteamAutoResult, SteamStubResult, StorePage, StoreRequest, StoreService,
-    StoreStatus, TcpInstanceTransport, ToolsService, UriStatus, UtilityService, VdfDepotKey,
-    forward_instance_message, open_in_browser, parse_launch_args, serve_instance_messages_with_uri,
+    FixGameRequest, FixGameResult, FixService, GameUpdateResult, INSTANCE_PORT, LanguageOption,
+    LaunchRequest, LibraryGame, LibraryService, LinuxStatus, LocaleBundle, LocaleService,
+    LumaCoreService, LumacoreResult, LumacoreStatus, LureFixResult, ManifestUpdateReport,
+    MultiplayerFixRequest, OlderVersionRequest, OlderVersionResult, OlderVersionService,
+    OnlineFixResult, ProviderPreview, QueueItemView, QueueRunResult, QueueService, QueueView,
+    RcloneCheck, RcloneRemotes, RemoveMode, RemoveResult, RestoreResult, SettingField,
+    SettingsService, ShellService, SteamAccount, SteamAutoRequest, SteamAutoResult,
+    SteamStubResult, StorePage, StoreRequest, StoreService, StoreStatus, TcpInstanceTransport,
+    ToolsService, UriStatus, UtilityService, VdfDepotKey, forward_instance_message,
+    open_in_browser, parse_launch_args, serve_instance_messages_with_uri,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -570,6 +571,40 @@ async fn multiplayer_fix(
     })
     .await
     .map_err(|err| format!("multiplayer fix failed: {err}"))?
+}
+
+#[tauri::command]
+async fn check_game_update(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    app_id: String,
+) -> Result<GameUpdateResult, String> {
+    let service = service_snapshot(&state)?;
+    let add_service = AddGameService::new(&service.steam_path, &state.data_dir);
+    tauri::async_runtime::spawn_blocking(move || {
+        let http = ReqwestClient::new()
+            .map_err(|err| format!("could not initialize HTTP client: {err}"))?;
+        let log_app = app.clone();
+        let log = move |line: &str| {
+            let _ = log_app.emit("utility-log", line.to_string());
+        };
+        let cm = match SteamCmClient::connect(std::time::Duration::from_secs(15)) {
+            Ok(client) => {
+                log("[update] Steam CM connected");
+                Some(client)
+            }
+            Err(err) => {
+                log(&format!(
+                    "[update] Steam CM unavailable ({err}); using HTTP appinfo"
+                ));
+                None
+            }
+        };
+        let cm_ref: Option<&dyn CmClient> = cm.as_ref().map(|client| client as &dyn CmClient);
+        add_service.check_game_update(&app_id, &http, cm_ref, &log)
+    })
+    .await
+    .map_err(|err| format!("game update check failed: {err}"))?
 }
 
 #[tauri::command]
@@ -1759,6 +1794,7 @@ fn main() {
             fix_unpack_steamstub,
             fix_steamauto,
             lure_fix_acf,
+            check_game_update,
             queue_state,
             queue_enqueue,
             queue_pause_all,

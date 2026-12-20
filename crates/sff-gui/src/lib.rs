@@ -33,7 +33,7 @@ mod utility;
 
 pub use add_game::{
     AddGameRequest, AddGameResult, AddGameService, AddGameSource, BatchImportFailure,
-    BatchImportReport, BatchImportSuccess, DownloadResult, ManifestUpdateReport,
+    BatchImportReport, BatchImportSuccess, DownloadResult, GameUpdateResult, ManifestUpdateReport,
 };
 pub use cloud_saves::{
     CloudBackupResult, CloudGame, CloudSavesService, CloudStatus, DriveStatus, RcloneCheck,

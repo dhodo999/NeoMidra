@@ -380,3 +380,75 @@ fn add_game_service_update_manifests_skips_missing_excluded_and_reports_failures
     assert!(lines.iter().any(|line| line.contains("excluded")));
     assert!(lines.iter().any(|line| line.contains("Done: 1 updated")));
 }
+
+struct UpdateProvider {
+    app: serde_json::Value,
+}
+
+impl sff_core::resolve::AppInfoProvider for UpdateProvider {
+    fn apps_info(&self, app_ids: &[u64]) -> std::collections::HashMap<u64, serde_json::Value> {
+        app_ids.iter().map(|id| (*id, self.app.clone())).collect()
+    }
+
+    fn app_info(&self, _app_id: u64) -> Option<serde_json::Value> {
+        Some(self.app.clone())
+    }
+}
+
+#[test]
+fn add_game_service_check_game_update_handles_up_to_date_and_acf_only() {
+    let tmp = TempDir::new("check-update");
+    let steam = tmp.path().join("steam");
+    let data = tmp.path().join("data");
+    seed_steam(&steam);
+    write(
+        &steam.join("steamapps").join("appmanifest_730.acf"),
+        "\"AppState\"\n{\n\t\"appid\"\t\t\"730\"\n\t\"name\"\t\t\"Game A\"\n\t\"installdir\"\t\t\"Game A\"\n\t\"buildid\"\t\t\"123\"\n\t\"InstalledDepots\"\n\t{\n\t\t\"731\"\n\t\t{\n\t\t\t\"manifest\"\t\t\"444\"\n\t\t\t\"size\"\t\t\"10\"\n\t\t}\n\t}\n}\n",
+    );
+    write(
+        &steam.join("steamapps").join("appmanifest_731.acf"),
+        "\"AppState\"\n{\n\t\"appid\"\t\t\"731\"\n\t\"name\"\t\t\"Game B\"\n\t\"installdir\"\t\t\"Game B\"\n\t\"buildid\"\t\t\"999\"\n}\n",
+    );
+    let provider = UpdateProvider {
+        app: serde_json::json!({
+            "depots": {
+                "branches": {"public": {"buildid": "999"}},
+                "731": {"manifests": {"public": {"gid": "555"}}}
+            }
+        }),
+    };
+    let service = AddGameService::new(&steam, &data);
+    let logs = RefCell::new(Vec::new());
+    let log = |line: &str| logs.borrow_mut().push(line.to_string());
+    let result = service
+        .check_game_update_with_provider("730", &provider, &NoHttp, &log)
+        .unwrap();
+    assert!(result.found);
+    assert!(result.updated);
+    assert!(result.acf_only);
+    assert!(!result.up_to_date);
+    assert_eq!(result.installed_buildid, "123");
+    assert_eq!(result.cm_buildid, "999");
+    assert_eq!(result.depots_patched, 1);
+    assert!(result.message.contains("Patched ACF to build 999"));
+    let text = fs::read_to_string(steam.join("steamapps").join("appmanifest_730.acf")).unwrap();
+    let acf = sff_core::acf::Acf::parse(&text).unwrap();
+    assert_eq!(acf.installed_depots(), vec![("731", "555")]);
+    assert!(!acf.needs_update());
+
+    let current = service
+        .check_game_update_with_provider("731", &provider, &NoHttp, &log)
+        .unwrap();
+    assert!(current.up_to_date);
+    assert!(!current.updated);
+    assert_eq!(current.message, "Already up to date (build 999)");
+
+    let missing = service
+        .check_game_update_with_provider("999", &provider, &NoHttp, &log)
+        .unwrap_err();
+    assert!(missing.contains("ACF not found"), "err: {missing}");
+    let invalid = service
+        .check_game_update_with_provider("abc", &provider, &NoHttp, &log)
+        .unwrap_err();
+    assert!(invalid.contains("invalid app id"), "err: {invalid}");
+}
