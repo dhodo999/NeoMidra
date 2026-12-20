@@ -51,7 +51,12 @@ use sff_core::process_runner::{ProcessRequest, run_process};
 use sff_core::resolve::AppInfoProvider;
 use sff_core::settings::SettingsStore;
 use sff_core::steam_client::{CmClient, SteamInfoProvider};
+use sff_core::steamauto::{
+    SteamautoCliRunner, SteamautoOutput, SteamautoRunContext, get_steamauto_cli_path_with,
+    run_steamauto_with,
+};
 use sff_core::steamstub::find_steamless_with;
+use sff_core::strings::steam_web_api_key;
 
 fn default_steam_id() -> String {
     "76561198001737783".to_string()
@@ -219,6 +224,50 @@ pub struct CrackFixResult {
     pub message: String,
 }
 
+/// Outcome of a SteamStub-only unpack run.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SteamStubResult {
+    /// True when Steamless ran successfully.
+    pub ok: bool,
+    /// Number of executables unpacked.
+    pub unpacked: usize,
+    /// Human-readable summary.
+    pub message: String,
+}
+
+/// Request for running the SteamAutoCrack CLI helper.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct SteamAutoRequest {
+    /// Steam app id (digits, or empty for outside-Steam games).
+    pub app_id: String,
+    /// Game install directory.
+    pub game_dir: String,
+    /// Run mode: `full` or `steamless_only`.
+    pub mode: String,
+}
+
+impl Default for SteamAutoRequest {
+    fn default() -> SteamAutoRequest {
+        SteamAutoRequest {
+            app_id: String::new(),
+            game_dir: String::new(),
+            mode: "full".to_string(),
+        }
+    }
+}
+
+/// Outcome of a SteamAutoCrack CLI run.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SteamAutoResult {
+    /// True when the CLI exited successfully.
+    pub ok: bool,
+    /// CLI exit code.
+    pub returncode: i32,
+    /// Human-readable summary.
+    pub message: String,
+}
+
 /// Desktop service wrapping core Fix Game, DRM, DLC and support helpers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FixService {
@@ -353,6 +402,125 @@ impl FixService {
             emu_mode: options.emu_mode,
             message,
         })
+    }
+
+    /// Runs Steamless on a game folder with the default backend.
+    pub fn unpack_steamstub(
+        &self,
+        game_dir: &Path,
+        experimental: bool,
+        log: &dyn Fn(&str),
+    ) -> Result<SteamStubResult, String> {
+        if !game_dir.is_dir() {
+            return Err(format!("game directory not found: {}", game_dir.display()));
+        }
+        let backend = default_fix_backend(&self.root);
+        Ok(self.unpack_steamstub_with(game_dir, experimental, &backend, log))
+    }
+
+    /// Runs Steamless with an injected backend.
+    pub fn unpack_steamstub_with(
+        &self,
+        game_dir: &Path,
+        experimental: bool,
+        backend: &dyn FixGameBackend,
+        log: &dyn Fn(&str),
+    ) -> SteamStubResult {
+        let cache = FixGameCache::new(&self.cache_dir());
+        match backend.unpack_steamstub(&cache, game_dir, experimental, log) {
+            Some(unpacked) => SteamStubResult {
+                ok: true,
+                unpacked,
+                message: format!("SteamStub unpack finished ({unpacked} executable(s))"),
+            },
+            None => SteamStubResult {
+                ok: false,
+                unpacked: 0,
+                message: "Steamless is not available".to_string(),
+            },
+        }
+    }
+
+    /// Runs SteamAutoCrack with an injected CLI runner.
+    pub fn run_steamauto_with_runner(
+        &self,
+        request: &SteamAutoRequest,
+        run_cli: &SteamautoCliRunner<'_>,
+        log: &dyn Fn(&str),
+    ) -> Result<SteamAutoResult, String> {
+        let game_dir = PathBuf::from(request.game_dir.trim());
+        if request.game_dir.trim().is_empty() || !game_dir.is_dir() {
+            return Err(format!("game directory not found: {}", request.game_dir));
+        }
+        let app_id = request.app_id.trim();
+        if !app_id.is_empty() && !app_id.chars().all(|ch| ch.is_ascii_digit()) {
+            return Err(format!("invalid app id: {app_id}"));
+        }
+        let mode = match request.mode.trim() {
+            "steamless_only" => "steamless_only",
+            "" | "full" => "full",
+            other => return Err(format!("unknown SteamAutoCrack mode: {other}")),
+        };
+        let cli = get_steamauto_cli_path_with(None, &self.root)
+            .ok_or_else(|| "SteamAutoCrack CLI not found".to_string())?;
+        let settings = self.settings_store();
+        let ctx = SteamautoRunContext {
+            game_path: &game_dir,
+            app_id,
+            mode,
+            cli: &cli,
+            settings: &settings,
+            default_api_key: steam_web_api_key(),
+            fallback_data_dir: Some(&self.data_dir),
+            print_func: log,
+            run_cli,
+        };
+        let returncode = run_steamauto_with(&ctx)?;
+        let ok = returncode == 0;
+        Ok(SteamAutoResult {
+            ok,
+            returncode,
+            message: if ok {
+                "SteamAutoCrack completed".to_string()
+            } else {
+                format!("SteamAutoCrack exited with code {returncode}")
+            },
+        })
+    }
+
+    /// Runs SteamAutoCrack with the real process runner.
+    pub fn run_steamauto(
+        &self,
+        request: &SteamAutoRequest,
+        log: &dyn Fn(&str),
+    ) -> Result<SteamAutoResult, String> {
+        let run_cli = |argv: &[String], cwd: &Path| -> Result<SteamautoOutput, String> {
+            let Some(program) = argv.first() else {
+                return Err("empty SteamAutoCrack command".to_string());
+            };
+            let output = run_process(
+                &ProcessRequest::new(program.clone())
+                    .args(&argv[1..])
+                    .current_dir(cwd.to_path_buf())
+                    .timeout(Duration::from_secs(600)),
+            )
+            .map_err(|err| err.to_string())?;
+            if output.timed_out {
+                return Err("SteamAutoCrack CLI timed out".to_string());
+            }
+            let mut combined = output.stdout;
+            if !output.stderr.is_empty() {
+                if !combined.is_empty() && !combined.ends_with('\n') {
+                    combined.push('\n');
+                }
+                combined.push_str(&output.stderr);
+            }
+            Ok(SteamautoOutput {
+                returncode: output.exit_code.unwrap_or(1),
+                output: combined,
+            })
+        };
+        self.run_steamauto_with_runner(request, &run_cli, log)
     }
 
     /// Checks the Steam Store API for DRM notices on `app_id`.

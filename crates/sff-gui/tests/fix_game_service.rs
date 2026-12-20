@@ -35,8 +35,10 @@ use sff_core::goldberg_updater::GoldbergUpdater;
 use sff_core::http::{HttpClient, HttpError, HttpRequest, HttpResponse};
 use sff_core::online_fix::{ONLINE_FIX_BASE_URL, direct_search_url};
 use sff_core::resolve::AppInfoProvider;
+use sff_core::steamauto::SteamautoOutput;
 use sff_gui::{
-    CrackFixRequest, FixGameRequest, FixService, MultiplayerFixRequest, check_drm_message,
+    CrackFixRequest, FixGameRequest, FixService, MultiplayerFixRequest, SteamAutoRequest,
+    check_drm_message,
 };
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -118,6 +120,7 @@ impl HttpClient for NoHttp {
 struct RecordingBackend {
     calls: RefCell<Vec<String>>,
     applied_modes: RefCell<Vec<String>>,
+    unpacked: usize,
 }
 
 impl FixGameBackend for RecordingBackend {
@@ -156,7 +159,7 @@ impl FixGameBackend for RecordingBackend {
         _log: &dyn Fn(&str),
     ) -> Option<usize> {
         self.calls.borrow_mut().push("unpack_steamstub".to_string());
-        Some(0)
+        Some(self.unpacked)
     }
 
     fn close_processes(&self, _game_dir: &Path, _log: &dyn Fn(&str)) {
@@ -536,4 +539,123 @@ fn crack_fix_uses_selected_catalog_indexes_and_reports_result() {
     let offline = service.apply_crack_fix_with_io(&request, &NoHttp, &download, &extract, &log);
     assert!(!offline.ok);
     assert!(offline.message.contains("Could not fetch the cracks list"));
+}
+
+#[test]
+fn fix_service_unpacks_steamstub_with_backend_and_reports_missing_tool() {
+    let tmp = TempDir::new("steamstub");
+    let steam = tmp.path().join("steam");
+    let data = tmp.path().join("data");
+    let root = tmp.path().join("root");
+    let game = tmp.path().join("game");
+    fs::create_dir_all(&game).unwrap();
+    let service = FixService::with_gbe_saves_root(&steam, &data, &root, tmp.path().join("gse"));
+    let logs = RefCell::new(Vec::new());
+    let log = |line: &str| logs.borrow_mut().push(line.to_string());
+    let backend = RecordingBackend {
+        unpacked: 2,
+        ..Default::default()
+    };
+    let result = service.unpack_steamstub_with(&game, true, &backend, &log);
+    assert!(result.ok);
+    assert_eq!(result.unpacked, 2);
+    assert!(result.message.contains("2 executable"));
+    assert_eq!(backend.calls.borrow().as_slice(), ["unpack_steamstub"]);
+
+    let missing = service.unpack_steamstub_with(&game, false, &RecordingBackend::default(), &log);
+    assert!(missing.ok);
+    let err = service
+        .unpack_steamstub(&tmp.path().join("nope"), false, &log)
+        .unwrap_err();
+    assert!(err.contains("game directory not found"), "err: {err}");
+    let default_result = service.unpack_steamstub(&game, false, &log).unwrap();
+    assert!(!default_result.ok);
+    assert!(default_result.message.contains("Steamless"));
+}
+
+#[test]
+fn fix_service_runs_steamauto_with_injected_runner() {
+    let tmp = TempDir::new("steamauto");
+    let steam = tmp.path().join("steam");
+    let data = tmp.path().join("data");
+    let root = tmp.path().join("root");
+    let game = tmp.path().join("game");
+    fs::create_dir_all(&game).unwrap();
+    let cli = root
+        .join("third_party")
+        .join("SteamAutoCrack")
+        .join("cli")
+        .join("SteamAutoCrack.CLI.exe");
+    write(&cli, b"fake cli");
+    let service = FixService::with_gbe_saves_root(&steam, &data, &root, tmp.path().join("gse"));
+    let logs = RefCell::new(Vec::new());
+    let log = |line: &str| logs.borrow_mut().push(line.to_string());
+    let calls = RefCell::new(Vec::new());
+    let runner = |argv: &[String], cwd: &Path| -> Result<SteamautoOutput, String> {
+        calls.borrow_mut().push((argv.to_vec(), cwd.to_path_buf()));
+        Ok(SteamautoOutput {
+            returncode: 0,
+            output: "patched output".to_string(),
+        })
+    };
+    let result = service
+        .run_steamauto_with_runner(
+            &SteamAutoRequest {
+                app_id: "730".to_string(),
+                game_dir: game.display().to_string(),
+                mode: "full".to_string(),
+            },
+            &runner,
+            &log,
+        )
+        .unwrap();
+    assert!(result.ok);
+    assert_eq!(result.returncode, 0);
+    assert!(result.message.contains("completed"));
+    let recorded = calls.borrow();
+    let (argv, cwd) = recorded.first().unwrap();
+    assert!(argv[0].ends_with("SteamAutoCrack.CLI.exe"));
+    assert_eq!(argv[1], "crack");
+    assert!(Path::new(&argv[2]).ends_with("game"));
+    assert!(argv.windows(2).any(|pair| pair == ["--appid", "730"]));
+    assert!(cwd.ends_with("cli"));
+    assert!(
+        logs.borrow()
+            .iter()
+            .any(|line| line.contains("patched output"))
+    );
+
+    let bad_mode = service.run_steamauto_with_runner(
+        &SteamAutoRequest {
+            app_id: "730".to_string(),
+            game_dir: game.display().to_string(),
+            mode: "bogus".to_string(),
+        },
+        &runner,
+        &log,
+    );
+    assert!(
+        bad_mode
+            .unwrap_err()
+            .contains("unknown SteamAutoCrack mode")
+    );
+
+    let empty_root_service = FixService::with_gbe_saves_root(
+        &steam,
+        &data,
+        tmp.path().join("empty"),
+        tmp.path().join("gse"),
+    );
+    let err = empty_root_service
+        .run_steamauto_with_runner(
+            &SteamAutoRequest {
+                app_id: "730".to_string(),
+                game_dir: game.display().to_string(),
+                mode: "full".to_string(),
+            },
+            &runner,
+            &log,
+        )
+        .unwrap_err();
+    assert!(err.contains("SteamAutoCrack CLI not found"), "err: {err}");
 }

@@ -43,9 +43,10 @@ use sff_gui::{
     LumacoreStatus, MultiplayerFixRequest, OlderVersionRequest, OlderVersionResult,
     OlderVersionService, OnlineFixResult, ProviderPreview, QueueItemView, QueueRunResult,
     QueueService, QueueView, RemoveMode, RemoveResult, RestoreResult, SettingField,
-    SettingsService, ShellService, SteamAccount, StorePage, StoreRequest, StoreService,
-    StoreStatus, TcpInstanceTransport, ToolsService, UriStatus, UtilityService, VdfDepotKey,
-    forward_instance_message, open_in_browser, parse_launch_args, serve_instance_messages_with_uri,
+    SettingsService, ShellService, SteamAccount, SteamAutoRequest, SteamAutoResult,
+    SteamStubResult, StorePage, StoreRequest, StoreService, StoreStatus, TcpInstanceTransport,
+    ToolsService, UriStatus, UtilityService, VdfDepotKey, forward_instance_message,
+    open_in_browser, parse_launch_args, serve_instance_messages_with_uri,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -569,6 +570,44 @@ async fn multiplayer_fix(
     })
     .await
     .map_err(|err| format!("multiplayer fix failed: {err}"))?
+}
+
+#[tauri::command]
+async fn fix_unpack_steamstub(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    game_dir: String,
+    experimental: bool,
+) -> Result<SteamStubResult, String> {
+    let service = fix_service_snapshot(&state)?;
+    let path = PathBuf::from(game_dir.trim());
+    tauri::async_runtime::spawn_blocking(move || {
+        let log_app = app.clone();
+        let log = move |line: &str| {
+            let _ = log_app.emit("fix-log", line.to_string());
+        };
+        service.unpack_steamstub(&path, experimental, &log)
+    })
+    .await
+    .map_err(|err| format!("steamstub unpack failed: {err}"))?
+}
+
+#[tauri::command]
+async fn fix_steamauto(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    request: SteamAutoRequest,
+) -> Result<SteamAutoResult, String> {
+    let service = fix_service_snapshot(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let log_app = app.clone();
+        let log = move |line: &str| {
+            let _ = log_app.emit("fix-log", line.to_string());
+        };
+        service.run_steamauto(&request, &log)
+    })
+    .await
+    .map_err(|err| format!("SteamAutoCrack failed: {err}"))?
 }
 
 #[tauri::command]
@@ -1586,6 +1625,8 @@ fn main() {
             check_dlc,
             apply_crack_fix,
             multiplayer_fix,
+            fix_unpack_steamstub,
+            fix_steamauto,
             queue_state,
             queue_enqueue,
             queue_pause_all,

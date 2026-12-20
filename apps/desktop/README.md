@@ -60,6 +60,8 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
   with emulation mode, GSE auth and pipeline toggles.
 - Restore/Undo, DRM check, DLC check (rendered rows with local/depot/unreleased tags),
   Online-Fix Multiplayer Fix and Crack Fix actions.
+- Advanced tools: SteamStub-only DRM removal through Steamless and SteamAutoCrack runs
+  in Steamless-only or full mode using the bundled CLI.
 - Streams `fix-log` events while running. Third-party tools (GSE, Steamless) are discovered
   under `SFF_ROOT`, the current/repo root, or the executable parent; set `SFF_DATA_DIR` to
   override the data/cache location.

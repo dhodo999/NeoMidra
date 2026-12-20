@@ -135,6 +135,9 @@ const fixRestore = document.getElementById("fix-restore");
 const fixCheckDrm = document.getElementById("fix-check-drm");
 const fixCheckDlc = document.getElementById("fix-check-dlc");
 const fixMultiplayer = document.getElementById("fix-multiplayer");
+const fixSteamstub = document.getElementById("fix-steamstub");
+const fixSteamautoMode = document.getElementById("fix-steamauto-mode");
+const fixSteamauto = document.getElementById("fix-steamauto");
 const fixCrackGameIndex = document.getElementById("fix-crack-game-index");
 const fixCrackFixIndex = document.getElementById("fix-crack-fix-index");
 const fixCrackSubmit = document.getElementById("fix-crack-submit");
@@ -149,6 +152,8 @@ const fixActionButtons = [
   fixCheckDlc,
   fixMultiplayer,
   fixCrackSubmit,
+  fixSteamstub,
+  fixSteamauto,
 ];
 const queueStart = document.getElementById("queue-start");
 const queuePauseAll = document.getElementById("queue-pause-all");
@@ -1881,6 +1886,61 @@ async function handleCrackFix() {
   });
 }
 
+async function handleSteamStubUnpack() {
+  const gameDir = fixGameDir.value.trim();
+  if (!gameDir) {
+    showToast("Enter the game folder");
+    return;
+  }
+  await runFixAction("Removing SteamStub DRM...", async () => {
+    fixLog.textContent = "";
+    clearDlcResults();
+    appendFixLog(`[desktop] Running Steamless on ${gameDir}`);
+    const result = await invoke("fix_unpack_steamstub", {
+      gameDir,
+      experimental: fixSteamlessExp.checked,
+    });
+    appendFixLog(`[desktop] ${result.message}`);
+    fixStatus.textContent = result.ok ? "SteamStub unpacked" : "SteamStub unpack failed";
+    showToast(result.message);
+  });
+}
+
+async function handleSteamAuto() {
+  const gameDir = fixGameDir.value.trim();
+  const appId = fixAppId.value.trim();
+  if (!gameDir) {
+    showToast("Enter the game folder");
+    return;
+  }
+  if (appId && !/^\d+$/.test(appId)) {
+    showToast("App ID must be numeric");
+    return;
+  }
+  const mode = fixSteamautoMode.value;
+  if (
+    !window.confirm(
+      "SteamAutoCrack may replace Steam API files and break Steam achievements.\n\n" +
+        "Prefer Remove SteamStub DRM for Steam-DRM games. Continue?"
+    )
+  ) {
+    return;
+  }
+  await runFixAction("Running SteamAutoCrack...", async () => {
+    fixLog.textContent = "";
+    clearDlcResults();
+    appendFixLog(`[desktop] Running SteamAutoCrack (${mode}) for app ${appId || "0"}`);
+    const result = await invoke("fix_steamauto", {
+      request: { app_id: appId, game_dir: gameDir, mode },
+    });
+    appendFixLog(`[desktop] ${result.message}`);
+    fixStatus.textContent = result.ok
+      ? "SteamAutoCrack complete"
+      : `SteamAutoCrack failed (${result.returncode})`;
+    showToast(result.message);
+  });
+}
+
 async function initFixEvents() {
   if (!window.__TAURI__ || !window.__TAURI__.event) return;
   await window.__TAURI__.event.listen("fix-log", (event) => {
@@ -3510,6 +3570,8 @@ async function init() {
   fixCheckDlc.addEventListener("click", handleCheckDlc);
   fixMultiplayer.addEventListener("click", handleMultiplayerFix);
   fixCrackSubmit.addEventListener("click", handleCrackFix);
+  fixSteamstub.addEventListener("click", handleSteamStubUnpack);
+  fixSteamauto.addEventListener("click", handleSteamAuto);
   fixClearLog.addEventListener("click", () => {
     fixLog.textContent = "";
   });
