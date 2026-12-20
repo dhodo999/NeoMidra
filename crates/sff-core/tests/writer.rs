@@ -34,6 +34,16 @@ use sff_core::writer::{
     write_acf, write_acf_direct,
 };
 
+fn unlock_file(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o644));
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+}
+
 fn manifests(items: &[(&str, &str)]) -> BTreeMap<String, String> {
     items
         .iter()
@@ -170,6 +180,7 @@ fn patch_error_state_clears_stale_flags_once() {
     app_state.set_str("StateFlags", "20");
     app_state.set_str("UpdateResult", "5");
     app_state.set_str("BytesToDownload", "99");
+    unlock_file(&path);
     fs::write(&path, doc.dump()).unwrap();
 
     assert!(patch_acf_error_state(&path).unwrap());
@@ -237,6 +248,7 @@ fn patch_workshop_acf_only_clears_when_nothing_is_installed() {
     );
 
     // Non-zero SizeOnDisk means content is installed: leave it alone.
+    unlock_file(&acf);
     fs::write(
         &acf,
         "\"AppWorkshop\"\n{\n\t\"NeedsDownload\"\t\t\"1\"\n\t\"SizeOnDisk\"\t\t\"100\"\n}\n",
