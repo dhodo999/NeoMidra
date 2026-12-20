@@ -19,6 +19,7 @@
 //! GUI-facing services shared by the Tauri desktop shell and its tests.
 
 mod add_game;
+mod cloud_saves;
 mod fix_game;
 mod older_version;
 mod queue;
@@ -26,6 +27,10 @@ mod settings;
 mod store;
 
 pub use add_game::{AddGameRequest, AddGameResult, AddGameService, AddGameSource, DownloadResult};
+pub use cloud_saves::{
+    CloudBackupResult, CloudGame, CloudSavesService, CloudStatus, DriveStatus, SaveScanOptions,
+    SteamAccount,
+};
 pub use fix_game::{
     CrackFixRequest, CrackFixResult, DlcRow, DrmReport, FixGameRequest, FixGameResult, FixService,
     MultiplayerFixRequest, RestoreResult, check_drm_message, default_fix_backend, open_in_browser,

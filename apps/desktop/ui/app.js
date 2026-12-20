@@ -18,6 +18,7 @@ const tabAdd = document.getElementById("tab-add");
 const tabOlder = document.getElementById("tab-older");
 const tabFix = document.getElementById("tab-fix");
 const tabDownloads = document.getElementById("tab-downloads");
+const tabCloud = document.getElementById("tab-cloud");
 const tabSettings = document.getElementById("tab-settings");
 const viewLibrary = document.getElementById("view-library");
 const viewStore = document.getElementById("view-store");
@@ -25,6 +26,7 @@ const viewAdd = document.getElementById("view-add");
 const viewOlder = document.getElementById("view-older");
 const viewFix = document.getElementById("view-fix");
 const viewQueue = document.getElementById("view-queue");
+const viewCloud = document.getElementById("view-cloud");
 const viewSettings = document.getElementById("view-settings");
 const settingsList = document.getElementById("settings-list");
 const addForm = document.getElementById("add-form");
@@ -133,6 +135,23 @@ const olderClearLog = document.getElementById("older-clear-log");
 const olderStatus = document.getElementById("older-status");
 const olderResult = document.getElementById("older-result");
 const olderLog = document.getElementById("older-log");
+const cloudAccount = document.getElementById("cloud-account");
+const cloudScanLocations = document.getElementById("cloud-scan-locations");
+const cloudScanBackups = document.getElementById("cloud-scan-backups");
+const cloudStatus = document.getElementById("cloud-status");
+const cloudProvider = document.getElementById("cloud-provider");
+const cloudBackupRoot = document.getElementById("cloud-backup-root");
+const cloudDriveStatus = document.getElementById("cloud-drive-status");
+const cloudDriveConnect = document.getElementById("cloud-drive-connect");
+const cloudDriveDisconnect = document.getElementById("cloud-drive-disconnect");
+const cloudBackupSelected = document.getElementById("cloud-backup-selected");
+const cloudCustomApp = document.getElementById("cloud-custom-app");
+const cloudCustomPath = document.getElementById("cloud-custom-path");
+const cloudCustomSave = document.getElementById("cloud-custom-save");
+const cloudCustomClear = document.getElementById("cloud-custom-clear");
+const cloudLocationsList = document.getElementById("cloud-locations-list");
+const cloudBackupsList = document.getElementById("cloud-backups-list");
+const cloudLog = document.getElementById("cloud-log");
 
 let games = [];
 let settingsFields = [];
@@ -142,6 +161,11 @@ let activeAddAppId = null;
 let queueView = { items: [], paused: false, concurrency: 3 };
 let queueRunning = false;
 let olderRunning = false;
+let cloudBusy = false;
+let cloudDriveConnected = false;
+let cloudInitialized = false;
+let cloudEntries = [];
+let cloudBackupGames = [];
 let storeState = {
   page: 0,
   perPage: 20,
@@ -177,6 +201,7 @@ function switchView(view) {
   viewOlder.hidden = view !== "older";
   viewFix.hidden = view !== "fix";
   viewQueue.hidden = view !== "queue";
+  viewCloud.hidden = view !== "cloud";
   viewSettings.hidden = view !== "settings";
   tabLibrary.classList.toggle("active", view === "library");
   tabStore.classList.toggle("active", view === "store");
@@ -184,12 +209,14 @@ function switchView(view) {
   tabOlder.classList.toggle("active", view === "older");
   tabFix.classList.toggle("active", view === "fix");
   tabDownloads.classList.toggle("active", view === "queue");
+  tabCloud.classList.toggle("active", view === "cloud");
   tabSettings.classList.toggle("active", view === "settings");
   searchEl.style.display = view === "library" ? "" : "none";
   refreshBtn.style.display = view === "library" ? "" : "none";
   if (view === "settings") loadSettings();
   if (view === "store") initStoreView();
   if (view === "older") populateOlderGames();
+  if (view === "cloud") initCloudView();
   if (view === "fix") populateFixGames();
   if (view === "queue") loadQueue();
 }
@@ -1432,6 +1459,346 @@ async function initOlderEvents() {
   });
 }
 
+function appendCloudLog(line) {
+  const text = String(line ?? "");
+  const prefix = cloudLog.textContent && !cloudLog.textContent.endsWith("\n") ? "\n" : "";
+  cloudLog.textContent += prefix + text + "\n";
+  cloudLog.scrollTop = cloudLog.scrollHeight;
+}
+
+function renderCloudStatus(status) {
+  const data = status || {};
+  cloudStatus.textContent = `Steam: ${data.steam_path || "(not set)"} · Backup root: ${data.backup_root || "(not set)"}`;
+  if (data.backup_root && !cloudBackupRoot.value.trim()) {
+    cloudBackupRoot.value = data.backup_root;
+  }
+  renderCloudDriveStatus(data.drive || {});
+}
+
+function renderCloudDriveStatus(status) {
+  cloudDriveConnected = Boolean(status.connected);
+  if (status.connected) {
+    cloudDriveStatus.textContent = "Drive: connected";
+  } else if (status.configured) {
+    cloudDriveStatus.textContent = "Drive: not connected";
+  } else {
+    cloudDriveStatus.textContent = "Drive: OAuth client missing";
+  }
+  cloudDriveConnect.disabled = cloudBusy || cloudDriveConnected;
+  cloudDriveDisconnect.disabled = cloudBusy || !cloudDriveConnected;
+}
+
+async function loadCloudStatus() {
+  if (!invoke) return;
+  try {
+    const status = await invoke("cloud_status");
+    renderCloudStatus(status);
+  } catch (err) {
+    cloudStatus.textContent = `Status failed: ${err}`;
+  }
+}
+
+async function loadCloudAccounts() {
+  if (!invoke) return;
+  const previous = cloudAccount.value;
+  try {
+    const accounts = await invoke("cloud_accounts");
+    cloudAccount.replaceChildren();
+    if (!accounts.length) {
+      const option = document.createElement("option");
+      option.value = "";
+      option.textContent = "No Steam accounts found";
+      cloudAccount.appendChild(option);
+      return;
+    }
+    for (const account of accounts) {
+      const option = document.createElement("option");
+      option.value = account.steam32_id;
+      option.textContent = `${account.label} (${account.steam32_id})`;
+      cloudAccount.appendChild(option);
+    }
+    if (previous && accounts.some((account) => account.steam32_id === previous)) {
+      cloudAccount.value = previous;
+    }
+  } catch (err) {
+    cloudLog.textContent += `[error] ${err}\n`;
+  }
+}
+
+function renderCloudLocations() {
+  cloudLocationsList.replaceChildren();
+  if (!cloudEntries.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty";
+    empty.textContent = "No save folders found. Try scanning again, or add a custom save path above.";
+    cloudLocationsList.appendChild(empty);
+    return;
+  }
+  cloudEntries.forEach((entry, index) => {
+    const row = document.createElement("div");
+    row.className = "queue-row";
+    const main = document.createElement("div");
+    main.className = "cloud-entry-main";
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.checked = true;
+    checkbox.dataset.cloudIndex = String(index);
+    main.appendChild(checkbox);
+    const name = document.createElement("span");
+    name.className = "queue-name";
+    name.textContent = entry.label || entry.game_name || entry.source_path || `Entry ${index + 1}`;
+    main.appendChild(name);
+    const meta = document.createElement("span");
+    meta.className = "queue-meta";
+    const appText = entry.app_id != null && entry.app_id !== "" ? `App ${entry.app_id} · ` : "";
+    meta.textContent = `${appText}${entry.file_count || 0} file${entry.file_count === 1 ? "" : "s"}`;
+    main.appendChild(meta);
+    row.appendChild(main);
+    const sources = Array.isArray(entry.sources) ? entry.sources : [];
+    if (sources.length) {
+      const list = document.createElement("div");
+      list.className = "cloud-source-list";
+      list.textContent = sources
+        .map((source) => `${source.location || source.kind || "Save"}: ${source.source_path || ""}`)
+        .join("\n");
+      row.appendChild(list);
+    }
+    cloudLocationsList.appendChild(row);
+  });
+}
+
+async function scanCloudLocations() {
+  if (!invoke || cloudBusy) return;
+  cloudBusy = true;
+  renderCloudDriveStatus({ connected: cloudDriveConnected, configured: true });
+  try {
+    const account = cloudAccount.value.trim();
+    cloudEntries = (await invoke("cloud_scan_locations", { steam32Id: account })) || [];
+    renderCloudLocations();
+  } catch (err) {
+    appendCloudLog(`[error] ${err}`);
+    showToast(`Scan failed: ${err}`);
+  } finally {
+    cloudBusy = false;
+    await loadCloudStatus();
+  }
+}
+
+function selectedCloudEntries() {
+  const checked = cloudLocationsList.querySelectorAll('input[type="checkbox"]:checked');
+  return [...checked]
+    .map((checkbox) => cloudEntries[Number(checkbox.dataset.cloudIndex)])
+    .filter(Boolean);
+}
+
+async function handleCloudBackup() {
+  if (!invoke || cloudBusy) return;
+  const entries = selectedCloudEntries();
+  if (!entries.length) {
+    showToast("Select at least one save location first");
+    return;
+  }
+  cloudBusy = true;
+  try {
+    const result = await invoke("cloud_backup_locations", {
+      entries,
+      provider: cloudProvider.value,
+      destPath: cloudBackupRoot.value.trim(),
+    });
+    appendCloudLog(`[desktop] ${result.message}`);
+    showToast(result.message);
+    await scanCloudBackups();
+  } catch (err) {
+    appendCloudLog(`[error] ${err}`);
+    showToast(`Backup failed: ${err}`);
+  } finally {
+    cloudBusy = false;
+    await loadCloudStatus();
+  }
+}
+
+function renderCloudBackups(locations) {
+  cloudBackupsList.replaceChildren();
+  cloudBackupGames = [];
+  const entries = locations && typeof locations === "object" ? Object.entries(locations) : [];
+  if (!entries.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty";
+    empty.textContent = "No backups found for this provider/root.";
+    cloudBackupsList.appendChild(empty);
+    return;
+  }
+  for (const [locationName, location] of entries) {
+    const games = Array.isArray(location?.games) ? location.games : [];
+    if (!games.length) continue;
+    const header = document.createElement("div");
+    header.className = "cloud-source-list";
+    header.textContent = `${locationName}${location.folder_path ? ` · ${location.folder_path}` : ""}`;
+    cloudBackupsList.appendChild(header);
+    for (const game of games) {
+      const index = cloudBackupGames.length;
+      cloudBackupGames.push(game);
+      const row = document.createElement("div");
+      row.className = "queue-row";
+      const top = document.createElement("div");
+      top.className = "queue-row-top";
+      const name = document.createElement("span");
+      name.className = "queue-name";
+      name.textContent = game.game_name || game.folder_name || game.label || "Save backup";
+      top.appendChild(name);
+      const app = document.createElement("span");
+      app.className = "queue-appid";
+      app.textContent = game.app_id != null && game.app_id !== "" ? `App ${game.app_id}` : "Custom";
+      top.appendChild(app);
+      const actions = document.createElement("div");
+      actions.className = "queue-actions";
+      actions.style.marginLeft = "auto";
+      actions.appendChild(
+        makeButton("Restore", "primary", () => handleCloudRestore(index))
+      );
+      top.appendChild(actions);
+      row.appendChild(top);
+      const meta = document.createElement("div");
+      meta.className = "queue-meta";
+      const sourceCount = Array.isArray(game.sources) ? game.sources.length : 0;
+      meta.textContent = `${sourceCount} source${sourceCount === 1 ? "" : "s"}${game.backed_up_at ? ` · ${game.backed_up_at}` : ""}`;
+      row.appendChild(meta);
+      cloudBackupsList.appendChild(row);
+    }
+  }
+  if (!cloudBackupGames.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty";
+    empty.textContent = "No backups found for this provider/root.";
+    cloudBackupsList.appendChild(empty);
+  }
+}
+
+async function scanCloudBackups() {
+  if (!invoke || cloudBusy) return;
+  cloudBusy = true;
+  try {
+    const locations = await invoke("cloud_scan_backup_root", {
+      provider: cloudProvider.value,
+      backupRoot: cloudBackupRoot.value.trim(),
+    });
+    renderCloudBackups(locations || {});
+  } catch (err) {
+    appendCloudLog(`[error] ${err}`);
+    showToast(`Backup scan failed: ${err}`);
+  } finally {
+    cloudBusy = false;
+    await loadCloudStatus();
+  }
+}
+
+async function handleCloudRestore(index) {
+  if (!invoke || cloudBusy) return;
+  const game = cloudBackupGames[index];
+  if (!game) return;
+  const label = game.game_name || game.label || game.folder_name || "this game";
+  if (!window.confirm(`Restore saves for ${label}? A safety copy of current saves is kept.`)) {
+    return;
+  }
+  cloudBusy = true;
+  try {
+    const result = await invoke("cloud_restore_entry", {
+      entry: game,
+      provider: cloudProvider.value,
+    });
+    const message = result?.message || (result?.ok ? "Restore complete" : "Restore failed");
+    appendCloudLog(`[desktop] ${message}`);
+    showToast(message);
+    if (result?.ok) await scanCloudLocations();
+  } catch (err) {
+    appendCloudLog(`[error] ${err}`);
+    showToast(`Restore failed: ${err}`);
+  } finally {
+    cloudBusy = false;
+    await loadCloudStatus();
+  }
+}
+
+async function handleCloudDriveConnect() {
+  if (!invoke || cloudBusy) return;
+  cloudBusy = true;
+  cloudDriveConnect.disabled = true;
+  appendCloudLog("[desktop] Starting Google Drive authorization...");
+  try {
+    const status = await invoke("cloud_drive_authorize");
+    renderCloudDriveStatus(status || {});
+    showToast(status?.connected ? "Google Drive connected" : "Google Drive not connected");
+    if (status?.connected) await scanCloudBackups();
+  } catch (err) {
+    appendCloudLog(`[error] ${err}`);
+    showToast(`Google Drive connect failed: ${err}`);
+  } finally {
+    cloudBusy = false;
+    await loadCloudStatus();
+  }
+}
+
+async function handleCloudDriveDisconnect() {
+  if (!invoke || cloudBusy) return;
+  cloudBusy = true;
+  try {
+    const status = await invoke("cloud_drive_disconnect");
+    renderCloudDriveStatus(status || {});
+    appendCloudLog("[desktop] Google Drive disconnected");
+    showToast("Google Drive disconnected");
+  } catch (err) {
+    appendCloudLog(`[error] ${err}`);
+    showToast(`Disconnect failed: ${err}`);
+  } finally {
+    cloudBusy = false;
+    await loadCloudStatus();
+  }
+}
+
+async function handleCloudCustomPath(clear) {
+  if (!invoke || cloudBusy) return;
+  const appId = cloudCustomApp.value.trim();
+  if (!/^\d+$/.test(appId)) {
+    showToast("Custom save path App ID must be numeric");
+    return;
+  }
+  const path = clear ? "" : cloudCustomPath.value.trim();
+  if (!clear && !path) {
+    showToast("Enter a save folder path first");
+    return;
+  }
+  cloudBusy = true;
+  try {
+    await invoke("cloud_set_custom_path", { appId, path });
+    appendCloudLog(`[desktop] ${clear ? "Cleared" : "Saved"} custom save path for app ${appId}`);
+    if (clear) cloudCustomPath.value = "";
+    showToast(clear ? "Custom save path cleared" : "Custom save path saved");
+    await scanCloudLocations();
+  } catch (err) {
+    appendCloudLog(`[error] ${err}`);
+    showToast(`Custom path failed: ${err}`);
+  } finally {
+    cloudBusy = false;
+    await loadCloudStatus();
+  }
+}
+
+async function initCloudView() {
+  await loadCloudStatus();
+  if (!cloudInitialized) {
+    cloudInitialized = true;
+    await loadCloudAccounts();
+    if (cloudAccount.value) await scanCloudLocations();
+  }
+}
+
+async function initCloudEvents() {
+  if (!window.__TAURI__ || !window.__TAURI__.event) return;
+  await window.__TAURI__.event.listen("cloud-log", (event) => {
+    appendCloudLog(event.payload);
+  });
+}
+
 async function openFolder(game) {
   try {
     await invoke("open_folder", { path: game.path });
@@ -1468,6 +1835,7 @@ async function init() {
   tabOlder.addEventListener("click", () => switchView("older"));
   tabFix.addEventListener("click", () => switchView("fix"));
   tabDownloads.addEventListener("click", () => switchView("queue"));
+  tabCloud.addEventListener("click", () => switchView("cloud"));
   tabSettings.addEventListener("click", () => switchView("settings"));
   addSource.addEventListener("change", updateSourceFields);
   addQueue.addEventListener("change", () => {
@@ -1525,6 +1893,13 @@ async function init() {
   olderClearLog.addEventListener("click", () => {
     olderLog.textContent = "";
   });
+  cloudScanLocations.addEventListener("click", scanCloudLocations);
+  cloudScanBackups.addEventListener("click", scanCloudBackups);
+  cloudBackupSelected.addEventListener("click", handleCloudBackup);
+  cloudDriveConnect.addEventListener("click", handleCloudDriveConnect);
+  cloudDriveDisconnect.addEventListener("click", handleCloudDriveDisconnect);
+  cloudCustomSave.addEventListener("click", () => handleCloudCustomPath(false));
+  cloudCustomClear.addEventListener("click", () => handleCloudCustomPath(true));
   updateSourceFields();
   updateFixGseFields();
   if (!invoke) {
@@ -1536,6 +1911,7 @@ async function init() {
   await initQueueEvents();
   await initStoreEvents();
   await initOlderEvents();
+  await initCloudEvents();
   await refreshInfo();
   if (currentView === "library") await loadLibrary();
 }

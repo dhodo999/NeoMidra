@@ -23,7 +23,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
@@ -35,12 +35,13 @@ use sff_core::http::{HttpClient, ReqwestClient};
 use sff_core::steam_client::CmClient;
 use sff_core::steam_cm::SteamCmClient;
 use sff_gui::{
-    AddGameRequest, AddGameResult, AddGameService, CrackFixRequest, CrackFixResult, DlcRow,
-    DrmReport, FixGameRequest, FixGameResult, FixService, LibraryGame, LibraryService,
-    MultiplayerFixRequest, OlderVersionRequest, OlderVersionResult, OlderVersionService,
-    QueueItemView, QueueRunResult, QueueService, QueueView, RemoveMode, RemoveResult,
-    RestoreResult, SettingField, SettingsService, StorePage, StoreRequest, StoreService,
-    StoreStatus, open_in_browser,
+    AddGameRequest, AddGameResult, AddGameService, CloudBackupResult, CloudSavesService,
+    CloudStatus, CrackFixRequest, CrackFixResult, DlcRow, DriveStatus, DrmReport, FixGameRequest,
+    FixGameResult, FixService, LibraryGame, LibraryService, MultiplayerFixRequest,
+    OlderVersionRequest, OlderVersionResult, OlderVersionService, QueueItemView, QueueRunResult,
+    QueueService, QueueView, RemoveMode, RemoveResult, RestoreResult, SettingField,
+    SettingsService, SteamAccount, StorePage, StoreRequest, StoreService, StoreStatus,
+    open_in_browser,
 };
 use tauri::{AppHandle, Emitter, State};
 
@@ -171,6 +172,15 @@ fn detect_app_root() -> PathBuf {
 fn fix_service_snapshot(state: &State<'_, AppState>) -> Result<FixService, String> {
     let service = service_snapshot(state)?;
     Ok(FixService::new(
+        service.steam_path,
+        state.data_dir.clone(),
+        state.root.clone(),
+    ))
+}
+
+fn cloud_service_snapshot(state: &State<'_, AppState>) -> Result<CloudSavesService, String> {
+    let service = service_snapshot(state)?;
+    Ok(CloudSavesService::new(
         service.steam_path,
         state.data_dir.clone(),
         state.root.clone(),
@@ -609,6 +619,175 @@ async fn queue_run(
 }
 
 #[tauri::command]
+fn cloud_status(state: State<'_, AppState>) -> Result<CloudStatus, String> {
+    Ok(cloud_service_snapshot(&state)?.status())
+}
+
+#[tauri::command]
+async fn cloud_accounts(state: State<'_, AppState>) -> Result<Vec<SteamAccount>, String> {
+    let cloud = cloud_service_snapshot(&state)?;
+    tauri::async_runtime::spawn_blocking(move || cloud.steam_accounts())
+        .await
+        .map_err(|err| format!("cloud account scan failed: {err}"))
+}
+
+#[tauri::command]
+async fn cloud_scan_locations(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    steam32_id: String,
+) -> Result<Vec<serde_json::Value>, String> {
+    let cloud = cloud_service_snapshot(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let log_app = app.clone();
+        let log = move |line: &str| {
+            let _ = log_app.emit("cloud-log", line.to_string());
+        };
+        let account = steam32_id.trim().to_string();
+        log(&format!("Scanning save locations for account {account}..."));
+        let entries = cloud.scan_locations(if account.is_empty() {
+            None
+        } else {
+            Some(account.as_str())
+        });
+        log(&format!("Found {} save folder(s)", entries.len()));
+        entries
+    })
+    .await
+    .map_err(|err| format!("cloud save scan failed: {err}"))
+}
+
+#[tauri::command]
+async fn cloud_backup_locations(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    entries: Vec<serde_json::Value>,
+    provider: String,
+    dest_path: String,
+) -> Result<CloudBackupResult, String> {
+    let cloud = cloud_service_snapshot(&state)?;
+    let settings = state.settings.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let log_app = app.clone();
+        let log = move |line: &str| {
+            let _ = log_app.emit("cloud-log", line.to_string());
+        };
+        let dest_text = dest_path.trim().to_string();
+        let dest = if dest_text.is_empty() {
+            None
+        } else {
+            Some(PathBuf::from(&dest_text))
+        };
+        let result = cloud.backup_locations(&entries, &provider, dest.as_deref(), &log)?;
+        if result.ok
+            && matches!(
+                provider.trim().to_ascii_lowercase().as_str(),
+                "" | "local" | "gdrive_sync"
+            )
+            && let Some(path) = dest
+            && let Err(err) =
+                settings.set_value("cloud_local_backup_dest", &path.display().to_string())
+        {
+            log(&format!("Could not save backup folder setting: {err}"));
+        }
+        Ok(result)
+    })
+    .await
+    .map_err(|err| format!("cloud backup failed: {err}"))?
+}
+
+#[tauri::command]
+async fn cloud_scan_backup_root(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    provider: String,
+    backup_root: String,
+) -> Result<serde_json::Value, String> {
+    let cloud = cloud_service_snapshot(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let log_app = app.clone();
+        let log = move |line: &str| {
+            let _ = log_app.emit("cloud-log", line.to_string());
+        };
+        let root_text = backup_root.trim().to_string();
+        let root = if root_text.is_empty() {
+            None
+        } else {
+            Some(PathBuf::from(&root_text))
+        };
+        let locations = cloud.scan_backup_root(&provider, root.as_deref(), &log)?;
+        let games = locations
+            .as_object()
+            .map(|map| {
+                map.values()
+                    .filter_map(|location| location.get("games").and_then(|g| g.as_array()))
+                    .map(Vec::len)
+                    .sum::<usize>()
+            })
+            .unwrap_or(0);
+        log(&format!("Found {games} backup game(s)"));
+        Ok(locations)
+    })
+    .await
+    .map_err(|err| format!("cloud backup scan failed: {err}"))?
+}
+
+#[tauri::command]
+async fn cloud_restore_entry(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    entry: serde_json::Value,
+    provider: String,
+) -> Result<serde_json::Value, String> {
+    let cloud = cloud_service_snapshot(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let log_app = app.clone();
+        let log = move |line: &str| {
+            let _ = log_app.emit("cloud-log", line.to_string());
+        };
+        cloud.restore_entry(&entry, &provider, &log)
+    })
+    .await
+    .map_err(|err| format!("cloud restore failed: {err}"))?
+}
+
+#[tauri::command]
+fn cloud_set_custom_path(
+    state: State<'_, AppState>,
+    app_id: String,
+    path: String,
+) -> Result<BTreeMap<String, String>, String> {
+    cloud_service_snapshot(&state)?.set_custom_save_path(&app_id, &path)
+}
+
+#[tauri::command]
+async fn cloud_drive_authorize(
+    state: State<'_, AppState>,
+    app: AppHandle,
+) -> Result<DriveStatus, String> {
+    let cloud = cloud_service_snapshot(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let log_app = app.clone();
+        let log = move |line: &str| {
+            let _ = log_app.emit("cloud-log", line.to_string());
+        };
+        if !cloud.authorize_drive(&log) {
+            log("Google Drive authorization did not complete");
+        }
+        cloud.drive_status()
+    })
+    .await
+    .map_err(|err| format!("Google Drive authorization failed: {err}"))
+}
+
+#[tauri::command]
+fn cloud_drive_disconnect(state: State<'_, AppState>) -> Result<DriveStatus, String> {
+    let cloud = cloud_service_snapshot(&state)?;
+    cloud.drive_disconnect()?;
+    Ok(cloud.drive_status())
+}
+
+#[tauri::command]
 async fn older_version(
     state: State<'_, AppState>,
     app: AppHandle,
@@ -789,6 +968,15 @@ fn main() {
             queue_clear_finished,
             queue_requeue_interrupted,
             queue_run,
+            cloud_status,
+            cloud_accounts,
+            cloud_scan_locations,
+            cloud_backup_locations,
+            cloud_scan_backup_root,
+            cloud_restore_entry,
+            cloud_set_custom_path,
+            cloud_drive_authorize,
+            cloud_drive_disconnect,
             older_version,
             open_older_version_steamdb,
             store_status,
