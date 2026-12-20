@@ -27,6 +27,9 @@
     <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></symbol>
     <symbol id="i-restart" viewBox="0 0 24 24"><path d="M20 7v5h-5"/><path d="M19 12A8 8 0 1 0 8 19"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></symbol>
+    <symbol id="i-group" viewBox="0 0 24 24"><circle cx="9" cy="9" r="3"/><circle cx="17" cy="10" r="2.5"/><path d="M3 20c0-4 3-6 6-6s6 2 6 6M14 14c3 0 6 2 6 6"/></symbol>
   </svg>
 
   <div class="app-shell">
@@ -104,6 +107,26 @@
               </div>
             </div>
             <div class="home-column">
+              <div class="panel-card home-lc-card">
+                <div class="card-head">
+                  <div><h3>LumaCore &amp; Online Setup</h3><p>Install LumaCore and apply launch fixes to the target game.</p></div>
+                  <span id="home-lc-status" class="pill-count">Checking...</span>
+                </div>
+                <div class="lc-action-grid">
+                  <button id="home-lc-setup" class="lc-action primary" type="button"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg><strong>Auto LC Setup</strong><span>One-click full setup</span></button>
+                  <button id="home-lc-online" class="lc-action" type="button"><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg><strong>LC Online Fix</strong><span id="home-lc-online-state">Select a target game</span></button>
+                  <button id="home-lc-multiplayer" class="lc-action" type="button"><svg class="icon" aria-hidden="true"><use href="#i-group"/></svg><strong>Multiplayer Fix</strong><span>Version-specific files</span></button>
+                </div>
+                <div class="lc-footer">
+                  <label class="lc-variant-label">Build
+                    <select id="home-lc-variant">
+                      <option value="release">Release</option>
+                      <option value="debug">Debug</option>
+                    </select>
+                  </label>
+                  <button id="home-lc-deactivate" type="button">Deactivate</button>
+                </div>
+              </div>
               <div class="panel-card">
                 <div class="card-head"><div><h3>Quick Start</h3><p>Common tasks, one click away</p></div></div>
                 <div class="action-grid">

@@ -10,7 +10,9 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
   navigation rail, sticky page header, Material 3 dark/light surfaces, mint accent, and
   responsive collapsed rail on narrow windows.
 - Home dashboard shows library/queue/Steam status, a searchable target-game list with
-  Fix/Downgrade handoffs, quick-action cards and a live log preview.
+  selection plus Fix/Downgrade handoffs, a LumaCore & Online Setup panel (installed/update
+  status, Auto LC Setup with Release/Debug build, LC Online Fix, Multiplayer Fix and
+  Deactivate), quick-action cards and a live log preview.
 - Logs collects events from every workspace with ALL/INFO/DEBU/WARN/ERRO filters, copy and
   clear actions.
 - Settings is grouped into Theme, Preferences, Paths & Keys, Downloads & Backup and

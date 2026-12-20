@@ -33,10 +33,11 @@ use sff_core::hashing::sha256_hex;
 use sff_core::lumacore_setup::{
     LUMACORE_RELEASE_API, PATTERN_REPO_RAW, check_for_lumacore_update, deactivate_lumacore_with,
     dll_name_match, download_pattern_body, extract_dlls_from_zip_bytes, fetch_latest_release_tag,
-    fetch_release_asset, get_installed_lumacore_version, lc_version_parts, looks_like_pattern_toml,
-    migrate_legacy_marker, normalise_lc_version, prewarm_lumacore_patterns,
-    prewarm_pattern_cache_if_missing, remember_installed_lumacore_version, reset_lumacore_files,
-    run_gl_cleanup, sha256_file, stitch_gitflic_body, write_pattern_cache,
+    fetch_release_asset, get_installed_lumacore_version, install_lumacore_with, lc_version_parts,
+    looks_like_pattern_toml, migrate_legacy_marker, normalise_lc_version,
+    prewarm_lumacore_patterns, prewarm_pattern_cache_if_missing,
+    remember_installed_lumacore_version, reset_lumacore_files, run_gl_cleanup, sha256_file,
+    stitch_gitflic_body, write_pattern_cache,
 };
 
 fn touch(path: &Path, bytes: &[u8]) {
@@ -445,6 +446,109 @@ fn installed_version_and_update_check_cache_logic() {
         .insert("lumacore_installed_version".to_string(), "V38".to_string());
     let same = check_for_lumacore_update(steam, false, 20000.0, &get, &set, &fetch_tag);
     assert!(!same.update_available);
+}
+
+#[test]
+fn install_lumacore_downloads_cleans_and_records_version() {
+    let dir = TempDir::new("lc_install");
+    let steam = dir.path();
+    touch(&steam.join("GreenLuma_2025_x64.dll"), b"old");
+    touch(&steam.join("dwmapi.dll"), b"legacy");
+    touch(&steam.join("LumaCore.dll"), b"old");
+    let archive = zip_bytes(&[
+        ("release/xinput1_4.dll", b"proxy"),
+        ("release/LumaCore.dll", b"core"),
+        ("release/LumaCorePayload.dll", b"payload"),
+    ]);
+    let asset_url = "https://github.com/drappula/LumaCore/releases/download/V39/Release.zip";
+    let http = FakeHttp::new()
+        .route(
+            LUMACORE_RELEASE_API,
+            200,
+            json!({
+                "tag_name": "V39",
+                "assets": [{"name": "Release.zip", "browser_download_url": asset_url}]
+            })
+            .to_string(),
+        )
+        .route(asset_url, 200, archive);
+    let closed = RefCell::new(0usize);
+    let logs: RefCell<Vec<String>> = RefCell::new(Vec::new());
+    let log = |msg: &str| logs.borrow_mut().push(msg.to_string());
+    let settings: RefCell<BTreeMap<String, String>> = RefCell::new(BTreeMap::new());
+    let set = |key: &str, value: &str| {
+        settings
+            .borrow_mut()
+            .insert(key.to_string(), value.to_string());
+    };
+    let (ok, message) = install_lumacore_with(
+        steam,
+        "release",
+        &http,
+        &|log| {
+            *closed.borrow_mut() += 1;
+            log("Steam closed.");
+            Ok(())
+        },
+        &log,
+        &set,
+    );
+    assert!(ok, "message: {message}");
+    assert_eq!(message, "LumaCore installed.");
+    assert_eq!(*closed.borrow(), 1);
+    assert_eq!(fs::read(steam.join("xinput1_4.dll")).unwrap(), b"proxy");
+    assert_eq!(fs::read(steam.join("LumaCore.dll")).unwrap(), b"core");
+    assert_eq!(
+        fs::read(steam.join("LumaCorePayload.dll")).unwrap(),
+        b"payload"
+    );
+    assert!(!steam.join("dwmapi.dll").exists());
+    assert!(!steam.join("GreenLuma_2025_x64.dll").exists());
+    assert!(steam.join(".steamidra_gl_cleaned").exists());
+    assert_eq!(
+        settings
+            .borrow()
+            .get("lumacore_installed_version")
+            .map(String::as_str),
+        Some("V39")
+    );
+    assert!(
+        logs.borrow()
+            .iter()
+            .any(|line| line == "Installed LumaCorePayload.dll")
+    );
+
+    let dir2 = TempDir::new("lc_install_close_fail");
+    let http2 = FakeHttp::new();
+    let (ok2, message2) = install_lumacore_with(
+        dir2.path(),
+        "release",
+        &http2,
+        &|_| {
+            Err(
+                "Steam is still running after 30 seconds. Close it manually and try again."
+                    .to_string(),
+            )
+        },
+        &|_| {},
+        &|_, _| {},
+    );
+    assert!(!ok2);
+    assert!(message2.contains("Steam is still running"));
+    assert_eq!(http2.request_count(), 0);
+
+    let dir3 = TempDir::new("lc_install_missing_path");
+    let missing = dir3.path().join("missing");
+    let (ok3, message3) = install_lumacore_with(
+        &missing,
+        "release",
+        &FakeHttp::new(),
+        &|_| Ok(()),
+        &|_| {},
+        &|_, _| {},
+    );
+    assert!(!ok3);
+    assert!(message3.starts_with("Steam path not found:"));
 }
 
 #[test]

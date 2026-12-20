@@ -62,6 +62,13 @@ const homeRefreshGames = document.getElementById("home-refresh-games");
 const homeGameList = document.getElementById("home-game-list");
 const homeLiveLog = document.getElementById("home-live-log");
 const homeOpenLogs = document.getElementById("home-open-logs");
+const homeLcStatus = document.getElementById("home-lc-status");
+const homeLcSetup = document.getElementById("home-lc-setup");
+const homeLcOnline = document.getElementById("home-lc-online");
+const homeLcOnlineState = document.getElementById("home-lc-online-state");
+const homeLcMultiplayer = document.getElementById("home-lc-multiplayer");
+const homeLcVariant = document.getElementById("home-lc-variant");
+const homeLcDeactivate = document.getElementById("home-lc-deactivate");
 const logFilters = document.getElementById("log-filters");
 const logCount = document.getElementById("log-count");
 const logCopy = document.getElementById("log-copy");
@@ -269,6 +276,9 @@ let toolsBusy = false;
 let appUpdateStatus = null;
 let uriStatus = null;
 let shellBusy = false;
+let lumacoreBusy = false;
+let lumacoreStatus = null;
+let homeSelectedGame = null;
 let i18nLanguageOptions = [];
 const i18nState = {
   translations: {},
@@ -862,6 +872,10 @@ async function copyLogs() {
 
 function renderHomeGames() {
   if (!homeGameList) return;
+  if (homeSelectedGame) {
+    homeSelectedGame =
+      games.find((game) => String(game.app_id) === String(homeSelectedGame.app_id)) || null;
+  }
   const query = (homeGameSearch && homeGameSearch.value.trim().toLowerCase()) || "";
   const filtered = games.filter((game) => {
     if (!query) return true;
@@ -879,6 +893,11 @@ function renderHomeGames() {
   for (const game of filtered.slice(0, 12)) {
     const row = document.createElement("div");
     row.className = "home-game-row";
+    if (homeSelectedGame && String(homeSelectedGame.app_id) === String(game.app_id)) {
+      row.classList.add("selected");
+    }
+    row.title = "Click to target this game for LumaCore and Online Fix actions";
+    row.addEventListener("click", () => selectHomeGame(game));
     const main = document.createElement("div");
     main.className = "home-game-main";
     const name = document.createElement("span");
@@ -896,6 +915,159 @@ function renderHomeGames() {
     row.appendChild(actions);
     homeGameList.appendChild(row);
   }
+}
+
+function selectHomeGame(game) {
+  homeSelectedGame = game;
+  renderHomeGames();
+  updateHomeOnlineLabel();
+  refreshHomeOnlineState();
+}
+
+function updateHomeOnlineLabel(enabled) {
+  if (!homeLcOnlineState) return;
+  if (!homeSelectedGame) {
+    homeLcOnlineState.textContent = "Select a target game";
+    return;
+  }
+  const target = homeSelectedGame.name || `App ${homeSelectedGame.app_id}`;
+  homeLcOnlineState.textContent =
+    enabled === undefined
+      ? `Target: ${target}`
+      : `Target: ${target} - ${enabled ? "Online Fix ON" : "Online Fix OFF"}`;
+}
+
+async function refreshHomeOnlineState() {
+  if (!homeSelectedGame) {
+    updateHomeOnlineLabel();
+    return;
+  }
+  if (!invoke) return;
+  const appId = String(homeSelectedGame.app_id);
+  try {
+    const enabled = await invoke("lumacore_online_fix_status", { appId });
+    if (homeSelectedGame && String(homeSelectedGame.app_id) === appId) {
+      updateHomeOnlineLabel(Boolean(enabled));
+    }
+  } catch (err) {
+    console.debug("online fix status failed", err);
+  }
+}
+
+function renderLumacoreStatus(status) {
+  if (!homeLcStatus) return;
+  const data = status || {};
+  if (data.installed_version) {
+    homeLcStatus.textContent =
+      data.update_available && data.latest_version
+        ? `${data.installed_version} -> ${data.latest_version}`
+        : `${data.installed_version} Ready`;
+    homeLcStatus.title = `Installed ${data.installed_version}${data.latest_version ? ` - latest ${data.latest_version}` : ""}`;
+  } else {
+    homeLcStatus.textContent = data.latest_version ? `Not installed - latest ${data.latest_version}` : "Not installed";
+    homeLcStatus.title = "LumaCore is not installed in the Steam folder";
+  }
+}
+
+async function loadLumacoreStatus(force = false) {
+  if (!homeLcStatus) return;
+  if (!invoke) {
+    homeLcStatus.textContent = "Unavailable";
+    return;
+  }
+  try {
+    lumacoreStatus = await invoke("lumacore_status", { force });
+    renderLumacoreStatus(lumacoreStatus);
+  } catch (err) {
+    homeLcStatus.textContent = "Status failed";
+    console.debug("lumacore status failed", err);
+  }
+}
+
+function appendLumacoreLog(line) {
+  recordGlobalLog(String(line ?? ""), "lumacore");
+}
+
+async function handleLcSetup() {
+  if (!invoke || lumacoreBusy) return;
+  lumacoreBusy = true;
+  homeLcSetup.disabled = true;
+  homeLcStatus.textContent = "Installing...";
+  const variant = homeLcVariant ? homeLcVariant.value : "release";
+  appendLumacoreLog(`[lumacore] Starting Auto LC Setup (${variant})`);
+  try {
+    const result = await invoke("lumacore_install", { variant });
+    appendLumacoreLog(`[lumacore] ${result.message}`);
+    showToast(result.message);
+    await loadLumacoreStatus(true);
+  } catch (err) {
+    appendLumacoreLog(`[lumacore] Setup failed: ${err}`);
+    showToast(`LumaCore setup failed: ${err}`);
+    homeLcStatus.textContent = "Setup failed";
+  } finally {
+    lumacoreBusy = false;
+    homeLcSetup.disabled = false;
+  }
+}
+
+async function handleLcDeactivate() {
+  if (!invoke || lumacoreBusy) return;
+  if (!window.confirm("Deactivate LumaCore and remove its DLLs from the Steam folder?")) return;
+  lumacoreBusy = true;
+  homeLcDeactivate.disabled = true;
+  appendLumacoreLog("[lumacore] Deactivating LumaCore");
+  try {
+    const result = await invoke("lumacore_deactivate");
+    appendLumacoreLog(`[lumacore] ${result.message}`);
+    showToast(result.message);
+    await loadLumacoreStatus(true);
+  } catch (err) {
+    appendLumacoreLog(`[lumacore] Deactivate failed: ${err}`);
+    showToast(`Deactivate failed: ${err}`);
+  } finally {
+    lumacoreBusy = false;
+    homeLcDeactivate.disabled = false;
+  }
+}
+
+async function handleLcOnlineFix() {
+  if (!invoke || lumacoreBusy) return;
+  if (!homeSelectedGame) {
+    showToast("Select a target game first");
+    return;
+  }
+  const appId = String(homeSelectedGame.app_id);
+  lumacoreBusy = true;
+  homeLcOnline.disabled = true;
+  appendLumacoreLog(`[lumacore] Toggling LC Online Fix for App ${appId}`);
+  try {
+    const result = await invoke("lumacore_toggle_online_fix", { appId });
+    appendLumacoreLog(`[lumacore] ${result.message}`);
+    showToast(result.message);
+    updateHomeOnlineLabel(Boolean(result.enabled));
+  } catch (err) {
+    appendLumacoreLog(`[lumacore] Online Fix failed: ${err}`);
+    showToast(`Online Fix failed: ${err}`);
+  } finally {
+    lumacoreBusy = false;
+    homeLcOnline.disabled = false;
+  }
+}
+
+async function handleLcMultiplayer() {
+  if (!homeSelectedGame) {
+    showToast("Select a target game first");
+    return;
+  }
+  openGameInFix(homeSelectedGame);
+  await handleMultiplayerFix();
+}
+
+async function initLumacoreEvents() {
+  if (!window.__TAURI__ || !window.__TAURI__.event) return;
+  await window.__TAURI__.event.listen("lumacore-log", (event) => {
+    appendLumacoreLog(event.payload);
+  });
 }
 
 function openGameInFix(game) {
@@ -925,6 +1097,9 @@ async function refreshHome() {
   homeStatGamesDetail.textContent = `${installed} installed`;
   homeStatVersion.textContent = versionEl.textContent || "desktop";
   renderHomeGames();
+  updateHomeOnlineLabel();
+  refreshHomeOnlineState();
+  loadLumacoreStatus();
   renderHomeLiveLog();
   if (!invoke) return;
   try {
@@ -3052,6 +3227,10 @@ async function init() {
   homeGameSearch.addEventListener("input", renderHomeGames);
   homeRefreshGames.addEventListener("click", loadLibrary);
   homeOpenLogs.addEventListener("click", () => switchView("logs"));
+  homeLcSetup.addEventListener("click", handleLcSetup);
+  homeLcOnline.addEventListener("click", handleLcOnlineFix);
+  homeLcMultiplayer.addEventListener("click", handleLcMultiplayer);
+  homeLcDeactivate.addEventListener("click", handleLcDeactivate);
   document.getElementById("home-action-add").addEventListener("click", () => switchView("add"));
   document.getElementById("home-action-store").addEventListener("click", () => switchView("store"));
   document.getElementById("home-action-fix").addEventListener("click", () => switchView("fix"));
@@ -3101,6 +3280,7 @@ async function init() {
   }
   await initAddEvents();
   await initFixEvents();
+  await initLumacoreEvents();
   await initQueueEvents();
   await initStoreEvents();
   await initOlderEvents();

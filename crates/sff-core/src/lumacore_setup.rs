@@ -622,6 +622,110 @@ pub fn check_for_lumacore_update(
 /// Injected Steam-process closer.
 pub type CloseSteamFn<'a> = dyn Fn(&dyn Fn(&str)) + 'a;
 
+/// Injected Steam-process closer that can fail when Steam refuses to exit.
+pub type InstallCloseSteamFn<'a> = dyn Fn(&dyn Fn(&str)) -> Result<(), String> + 'a;
+
+fn fetch_release_payload(http: &dyn HttpClient) -> Option<Value> {
+    let request = HttpRequest::get(LUMACORE_RELEASE_API)
+        .header("Accept", "application/vnd.github+json")
+        .header("Cache-Control", "no-cache")
+        .timeout_ms(10_000);
+    let response = http.send(&request).ok()?;
+    if response.status != 200 {
+        return None;
+    }
+    response.json()
+}
+
+/// Downloads and installs the latest LumaCore release from GitHub.
+///
+/// Closes Steam through `close_steam`, runs the one-time GreenLuma cleanup,
+/// removes old LumaCore DLLs, extracts the release ZIP and records the
+/// installed version through `set_setting`.
+pub fn install_lumacore_with(
+    steam_path: &Path,
+    variant: &str,
+    http: &dyn HttpClient,
+    close_steam: &InstallCloseSteamFn<'_>,
+    log: &dyn Fn(&str),
+    set_setting: &dyn Fn(&str, &str),
+) -> (bool, String) {
+    if !steam_path.is_dir() {
+        let msg = format!("Steam path not found: {}", steam_path.display());
+        progress(&msg, Some(log));
+        return (false, msg);
+    }
+    if let Err(message) = close_steam(log) {
+        progress(&message, Some(log));
+        return (false, message);
+    }
+    migrate_legacy_marker(steam_path, Some(log));
+    let marker = gl_marker_path(steam_path);
+    if !marker.exists() {
+        run_gl_cleanup(steam_path, Some(log));
+        let _ = fs::write(&marker, b"");
+    } else {
+        progress("GreenLuma already cleaned up, skipping.", Some(log));
+    }
+    reset_lumacore_files(steam_path, Some(log));
+
+    let Some(payload) = fetch_release_payload(http) else {
+        let msg = "Could not reach GitHub releases. Check your internet connection.".to_string();
+        progress(&msg, Some(log));
+        return (false, msg);
+    };
+    let Some((url, filename)) = fetch_release_asset(&payload, variant) else {
+        let msg = "Could not reach GitHub releases. Check your internet connection.".to_string();
+        progress(&msg, Some(log));
+        return (false, msg);
+    };
+    progress(&format!("Downloading {filename}..."), Some(log));
+    let request = HttpRequest::get(&url).timeout_ms(120_000);
+    let response = match http.send(&request) {
+        Ok(response) if response.is_success() => response,
+        Ok(response) => {
+            let msg = format!("Download failed: HTTP {}", response.status);
+            progress(&msg, Some(log));
+            return (false, msg);
+        }
+        Err(err) => {
+            let msg = format!("Download failed: {err}");
+            progress(&msg, Some(log));
+            return (false, msg);
+        }
+    };
+    progress("Extracting DLLs...", Some(log));
+    if !filename.to_lowercase().ends_with(".zip")
+        || !extract_dlls_from_zip_bytes(&response.body, steam_path, log)
+    {
+        let msg = "Failed to extract DLLs from the release archive.".to_string();
+        progress(&msg, Some(log));
+        return (false, msg);
+    }
+    for dll in LC_DLLS {
+        if !steam_path.join(dll).is_file() {
+            let msg = format!("DLL missing after install: {dll}");
+            progress(&msg, Some(log));
+            return (false, msg);
+        }
+    }
+    progress("Checking LumaCore pattern cache...", Some(log));
+    let _ = prewarm_lumacore_patterns(steam_path, Some(log), http);
+    let tag = payload
+        .get("tag_name")
+        .or_else(|| payload.get("name"))
+        .and_then(Value::as_str)
+        .map(normalise_lc_version)
+        .unwrap_or_default();
+    if !tag.is_empty() {
+        set_setting(KEY_INSTALLED_VERSION, &tag);
+        set_setting(KEY_LATEST_VERSION, &tag);
+    }
+    let msg = "LumaCore installed.".to_string();
+    progress(&msg, Some(log));
+    (true, msg)
+}
+
 /// Deactivates LumaCore using injected Steam-close and settings hooks.
 pub fn deactivate_lumacore_with(
     steam_path: &Path,

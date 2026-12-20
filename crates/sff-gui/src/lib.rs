@@ -22,6 +22,7 @@ mod add_game;
 mod cloud_saves;
 mod fix_game;
 mod locale;
+mod lumacore;
 mod older_version;
 mod queue;
 mod settings;
@@ -39,6 +40,7 @@ pub use fix_game::{
     MultiplayerFixRequest, RestoreResult, check_drm_message, default_fix_backend, open_in_browser,
 };
 pub use locale::{LanguageOption, LocaleBundle, LocaleService, WEBUI_LOCALE_PREFIX};
+pub use lumacore::{LumaCoreService, LumacoreResult, LumacoreStatus, OnlineFixResult};
 pub use older_version::{
     OlderVersionDeps, OlderVersionRequest, OlderVersionResult, OlderVersionService,
 };

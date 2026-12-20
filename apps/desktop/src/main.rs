@@ -39,8 +39,9 @@ use sff_gui::{
     CloudSavesService, CloudStatus, CrackFixRequest, CrackFixResult, DlcRow, DlcStatus,
     DlcUnlockerRequest, DriveStatus, DrmReport, FixGameRequest, FixGameResult, FixService,
     INSTANCE_PORT, LanguageOption, LaunchRequest, LibraryGame, LibraryService, LinuxStatus,
-    LocaleBundle, LocaleService, MultiplayerFixRequest, OlderVersionRequest, OlderVersionResult,
-    OlderVersionService, QueueItemView, QueueRunResult, QueueService, QueueView, RemoveMode,
+    LocaleBundle, LocaleService, LumaCoreService, LumacoreResult, LumacoreStatus,
+    MultiplayerFixRequest, OlderVersionRequest, OlderVersionResult, OlderVersionService,
+    OnlineFixResult, QueueItemView, QueueRunResult, QueueService, QueueView, RemoveMode,
     RemoveResult, RestoreResult, SettingField, SettingsService, ShellService, SteamAccount,
     StorePage, StoreRequest, StoreService, StoreStatus, TcpInstanceTransport, ToolsService,
     UriStatus, forward_instance_message, open_in_browser, parse_launch_args,
@@ -205,6 +206,14 @@ fn tools_service_snapshot(state: &State<'_, AppState>) -> Result<ToolsService, S
         service.steam_path,
         state.data_dir.clone(),
         state.root.clone(),
+    ))
+}
+
+fn lumacore_service_snapshot(state: &State<'_, AppState>) -> Result<LumaCoreService, String> {
+    let service = service_snapshot(state)?;
+    Ok(LumaCoreService::new(
+        service.steam_path,
+        state.data_dir.clone(),
     ))
 }
 
@@ -1003,6 +1012,82 @@ async fn store_browse(
 }
 
 #[tauri::command]
+async fn lumacore_status(
+    state: State<'_, AppState>,
+    force: Option<bool>,
+) -> Result<LumacoreStatus, String> {
+    let service = lumacore_service_snapshot(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let http = ReqwestClient::new()
+            .map_err(|err| format!("could not initialize HTTP client: {err}"))?;
+        Ok(service.status(&http, force.unwrap_or(false), now_secs()))
+    })
+    .await
+    .map_err(|err| format!("lumacore status failed: {err}"))?
+}
+
+#[tauri::command]
+async fn lumacore_install(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    variant: Option<String>,
+) -> Result<LumacoreResult, String> {
+    let service = lumacore_service_snapshot(&state)?;
+    let picked = variant.unwrap_or_else(|| "release".to_string());
+    tauri::async_runtime::spawn_blocking(move || {
+        let http = ReqwestClient::new()
+            .map_err(|err| format!("could not initialize HTTP client: {err}"))?;
+        let log_app = app.clone();
+        let log = move |line: &str| {
+            let _ = log_app.emit("lumacore-log", line.to_string());
+        };
+        Ok(service.install_lumacore(&picked, &http, &log))
+    })
+    .await
+    .map_err(|err| format!("lumacore install failed: {err}"))?
+}
+
+#[tauri::command]
+async fn lumacore_deactivate(
+    state: State<'_, AppState>,
+    app: AppHandle,
+) -> Result<LumacoreResult, String> {
+    let service = lumacore_service_snapshot(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let log_app = app.clone();
+        let log = move |line: &str| {
+            let _ = log_app.emit("lumacore-log", line.to_string());
+        };
+        Ok(service.deactivate_lumacore(&log))
+    })
+    .await
+    .map_err(|err| format!("lumacore deactivate failed: {err}"))?
+}
+
+#[tauri::command]
+async fn lumacore_toggle_online_fix(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    app_id: String,
+) -> Result<OnlineFixResult, String> {
+    let service = lumacore_service_snapshot(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let log_app = app.clone();
+        let log = move |line: &str| {
+            let _ = log_app.emit("lumacore-log", line.to_string());
+        };
+        Ok(service.toggle_online_fix(&app_id, &log))
+    })
+    .await
+    .map_err(|err| format!("lumacore online fix failed: {err}"))?
+}
+
+#[tauri::command]
+fn lumacore_online_fix_status(state: State<'_, AppState>, app_id: String) -> Result<bool, String> {
+    Ok(lumacore_service_snapshot(&state)?.online_fix_enabled(&app_id))
+}
+
+#[tauri::command]
 async fn store_cover(state: State<'_, AppState>, app_id: i64) -> Result<String, String> {
     let store = state.store.clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -1293,6 +1378,11 @@ fn main() {
             cloud_drive_disconnect,
             older_version,
             open_older_version_steamdb,
+            lumacore_status,
+            lumacore_install,
+            lumacore_deactivate,
+            lumacore_toggle_online_fix,
+            lumacore_online_fix_status,
             store_status,
             store_browse,
             store_cover,
