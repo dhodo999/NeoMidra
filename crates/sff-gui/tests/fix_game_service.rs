@@ -659,3 +659,94 @@ fn fix_service_runs_steamauto_with_injected_runner() {
         .unwrap_err();
     assert!(err.contains("SteamAutoCrack CLI not found"), "err: {err}");
 }
+
+struct LureProvider {
+    app: Value,
+}
+
+impl AppInfoProvider for LureProvider {
+    fn apps_info(&self, app_ids: &[u64]) -> HashMap<u64, Value> {
+        app_ids.iter().map(|id| (*id, self.app.clone())).collect()
+    }
+
+    fn app_info(&self, _app_id: u64) -> Option<Value> {
+        Some(self.app.clone())
+    }
+}
+
+#[test]
+fn fix_service_lure_fix_patches_acf_build_and_depots() {
+    let tmp = TempDir::new("lure");
+    let steam = tmp.path().join("steam");
+    let data = tmp.path().join("data");
+    let root = tmp.path().join("root");
+    let service = FixService::with_gbe_saves_root(&steam, &data, &root, tmp.path().join("gse"));
+    let acf_path = steam.join("steamapps").join("appmanifest_730.acf");
+    write(
+        &acf_path,
+        br#""AppState"
+{
+	"appid"		"730"
+	"name"		"Test Game"
+	"installdir"		"Test Game"
+	"buildid"		"123"
+	"StateFlags"		"6"
+	"InstalledDepots"
+	{
+		"731"
+		{
+			"manifest"		"444"
+			"size"		"100"
+		}
+	}
+}
+"#,
+    );
+    write(
+        &steam
+            .join("steamapps")
+            .join("common")
+            .join("Test Game")
+            .join("data.bin"),
+        b"12345",
+    );
+    let provider = LureProvider {
+        app: json!({
+            "depots": {
+                "branches": {"public": {"buildid": "999"}},
+                "731": {"manifests": {"public": {"gid": "555"}}}
+            }
+        }),
+    };
+    let logs = RefCell::new(Vec::new());
+    let log = |line: &str| logs.borrow_mut().push(line.to_string());
+    let result = service
+        .lure_fix_acf_with_provider(730, &provider, &log)
+        .unwrap();
+    assert!(result.ok);
+    assert_eq!(result.cm_buildid, "999");
+    assert_eq!(result.depots_patched, 1);
+    assert!(result.message.contains("build 999"));
+    let text = fs::read_to_string(&acf_path).unwrap();
+    let acf = sff_core::acf::Acf::parse(&text).unwrap();
+    assert_eq!(acf.installed_depots(), vec![("731", "555")]);
+    assert!(!acf.needs_update());
+    let doc = sff_core::vdf::Vdf::parse(&text).unwrap();
+    let state = doc.get_block("AppState").unwrap();
+    assert_eq!(state.get_str("buildid"), Some("999"));
+    assert_eq!(state.get_str("TargetBuildID"), Some("999"));
+    assert_eq!(state.get_str("StateFlags"), Some("4"));
+    assert_eq!(state.get_str("SizeOnDisk"), Some("5"));
+
+    let missing = service
+        .lure_fix_acf_with_provider(999, &provider, &log)
+        .unwrap_err();
+    assert!(missing.contains("ACF not found"), "err: {missing}");
+    let bad_provider = LureProvider {
+        app: json!({"depots": {"branches": {"public": {"buildid": "0"}}}}),
+    };
+    let bad = service
+        .lure_fix_acf_with_provider(730, &bad_provider, &log)
+        .unwrap_err();
+    assert!(bad.contains("buildid"), "err: {bad}");
+}

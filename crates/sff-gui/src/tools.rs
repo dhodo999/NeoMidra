@@ -41,10 +41,11 @@ use sff_core::settings::SettingsStore;
 use sff_core::slssteam::{
     HashFixContext, HeadcrabContext, JupiterContext, bashrc_has_broken_prompt_guard,
     detect_steam_type, fix_hash_mismatch_with, flatpak_steam_dir, get_installed_version,
-    is_installed, is_steamos, migrate_existing_games, patch_steam_jupiter, setup_via_headcrab,
-    steam_is_running_with,
+    get_slssteam_config_dir, is_installed, is_steamos, migrate_existing_games, patch_steam_jupiter,
+    setup_via_headcrab, steam_is_running_with,
 };
 use sff_core::uplay_unlockers::{self, UplayVariant};
+use sff_core::yaml_config::update_yaml_boolean_value;
 
 use crate::SettingsService;
 
@@ -377,11 +378,30 @@ impl ToolsService {
         };
         let ok = patch_steam_jupiter(&ctx);
         let _ = std::fs::remove_dir_all(&temp_dir);
-        if ok {
-            Ok(())
-        } else {
-            Err("Could not patch SteamOS Gaming Mode.".to_string())
+        if !ok {
+            return Err("Could not patch SteamOS Gaming Mode.".to_string());
         }
+        let steam_type = detect_steam_type(&home);
+        let config_path = get_slssteam_config_dir(&home, steam_type).join("config.yaml");
+        if config_path.exists() && update_yaml_boolean_value(&config_path, "SafeMode", true) {
+            log("SafeMode enabled in SLSsteam config.");
+        }
+        Ok(())
+    }
+
+    /// Enables SafeMode in the SLSsteam config so SteamOS Gaming Mode does
+    /// not crash after a Steam client update.
+    pub fn linux_enable_deck_safe_mode(&self) -> Result<bool, String> {
+        if !cfg!(target_os = "linux") {
+            return Err("SafeMode toggle is only available on Linux.".to_string());
+        }
+        let home = home_dir();
+        let steam_type = detect_steam_type(&home);
+        let config_path = get_slssteam_config_dir(&home, steam_type).join("config.yaml");
+        if !config_path.exists() {
+            return Err("SLSsteam config.yaml not found.".to_string());
+        }
+        Ok(update_yaml_boolean_value(&config_path, "SafeMode", true))
     }
 
     /// Runs SLSsteam setup through headcrab, migrates existing games and

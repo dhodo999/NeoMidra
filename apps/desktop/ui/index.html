@@ -151,7 +151,10 @@
         <span>Data: <code id="data-dir">detecting...</code></span>
         <span id="count"></span>
       </div>
-      <div id="status">Loading library...</div>
+      <div class="cloud-toolbar">
+        <div id="status">Loading library...</div>
+        <label class="check-line"><input id="library-managed-only" type="checkbox"> Managed only</label>
+      </div>
       <div id="grid" class="grid"></div>
     </section>
     <section id="view-store" hidden>
@@ -586,6 +589,7 @@
           <button id="tools-linux-permissions" type="button">Fix permissions</button>
           <button id="tools-linux-flat-repair" type="button">Repair flat files</button>
           <button id="tools-linux-gaming-mode" type="button">Patch Gaming Mode</button>
+          <button id="tools-linux-safe-mode" type="button">Enable Deck SafeMode</button>
           <button id="tools-clear-log" type="button">Clear log</button>
         </div>
         <pre id="tools-log" class="log-box">Ready.</pre>

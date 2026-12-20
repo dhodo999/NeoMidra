@@ -5,6 +5,7 @@ const invoke = window.__TAURI__ && window.__TAURI__.core
 
 const grid = document.getElementById("grid");
 const statusEl = document.getElementById("status");
+const libraryManagedOnly = document.getElementById("library-managed-only");
 const searchEl = document.getElementById("search");
 const refreshBtn = document.getElementById("refresh");
 const toastEl = document.getElementById("toast");
@@ -238,6 +239,7 @@ const toolsLinuxUnblockUpdates = document.getElementById("tools-linux-unblock-up
 const toolsLinuxPermissions = document.getElementById("tools-linux-permissions");
 const toolsLinuxFlatRepair = document.getElementById("tools-linux-flat-repair");
 const toolsLinuxGamingMode = document.getElementById("tools-linux-gaming-mode");
+const toolsLinuxSafeMode = document.getElementById("tools-linux-safe-mode");
 const toolsClearLog = document.getElementById("tools-clear-log");
 const toolsLog = document.getElementById("tools-log");
 const toolsApplistInput = document.getElementById("tools-applist-input");
@@ -410,8 +412,10 @@ function switchView(view) {
 
 function visibleGames() {
   const query = searchEl.value.trim().toLowerCase();
-  if (!query) return games;
-  return games.filter((game) => {
+  const managedOnly = libraryManagedOnly ? libraryManagedOnly.checked : false;
+  const pool = managedOnly ? games.filter((game) => game.steamidra_managed) : games;
+  if (!query) return pool;
+  return pool.filter((game) => {
     const name = String(game.name || "").toLowerCase();
     const id = String(game.app_id || "");
     return name.includes(query) || id.includes(query);
@@ -499,6 +503,11 @@ function render() {
     if (game.installed) {
       actions.appendChild(
         makeButton("Start Menu entry", "", () => createStartMenuEntry(game))
+      );
+    }
+    if (game.installed && game.steamidra_managed) {
+      actions.appendChild(
+        makeButton("Fix ACF", "", () => lureFixAcf(game))
       );
     }
     if (game.path) {
@@ -1541,6 +1550,18 @@ async function openSteamUrl(kind, appId, gameName) {
     recordGlobalLog(`[steam] Opened ${url}`, "library");
   } catch (err) {
     showToast(`Could not open Steam: ${err}`);
+  }
+}
+
+async function lureFixAcf(game) {
+  if (!invoke) return;
+  try {
+    const result = await invoke("lure_fix_acf", { appId: String(game.app_id) });
+    recordGlobalLog(`[lure] ${result.message}`, "library");
+    showToast(result.message || "ACF patched");
+  } catch (err) {
+    recordGlobalLog(`[error] lure fix failed: ${err}`, "library");
+    showToast(`Lure fix failed: ${err}`);
   }
 }
 
@@ -3236,6 +3257,21 @@ async function runToolsAction(label, command, args = {}) {
   }
 }
 
+async function handleToolsSafeMode() {
+  if (!invoke || toolsBusy) return;
+  toolsBusy = true;
+  try {
+    const result = await invoke("tools_linux_enable_safe_mode");
+    appendToolsLog(`[desktop] ${result.message}`);
+    showToast(result.message);
+  } catch (err) {
+    appendToolsLog(`[error] ${err}`);
+    showToast(`SafeMode toggle failed: ${err}`);
+  } finally {
+    toolsBusy = false;
+  }
+}
+
 async function handleToolsLinuxPermissions() {
   const gameDir = toolsGameDir.value.trim();
   if (!gameDir) {
@@ -3619,6 +3655,7 @@ async function init() {
     recordGlobalLog(`[error] ${event.reason || "unhandled rejection"}`, "ui");
   });
   searchEl.addEventListener("input", render);
+  libraryManagedOnly.addEventListener("change", render);
   refreshBtn.addEventListener("click", loadLibrary);
   tabHome.addEventListener("click", () => switchView("home"));
   tabLogs.addEventListener("click", () => switchView("logs"));
@@ -3749,6 +3786,7 @@ async function init() {
   toolsLinuxPermissions.addEventListener("click", handleToolsLinuxPermissions);
   toolsLinuxFlatRepair.addEventListener("click", () => runToolsAction("Flat-file repair", "tools_linux_repair_flat_files"));
   toolsLinuxGamingMode.addEventListener("click", () => runToolsAction("Gaming Mode patch", "tools_linux_patch_gaming_mode"));
+  toolsLinuxSafeMode.addEventListener("click", handleToolsSafeMode);
   toolsClearLog.addEventListener("click", () => {
     toolsLog.textContent = "";
   });

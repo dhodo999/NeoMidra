@@ -267,3 +267,17 @@ fn tools_service_reports_linux_status_updates_permissions_and_flat_repair() {
     }
     let _ = NoHttp;
 }
+
+#[test]
+fn tools_service_gates_gaming_mode_and_safe_mode_to_linux() {
+    let tmp = TempDir::new("linux-only");
+    let service = ToolsService::new(tmp.path(), tmp.path(), tmp.path());
+    let log = |_line: &str| {};
+    if cfg!(target_os = "linux") {
+        return;
+    }
+    let gaming = service.linux_patch_gaming_mode(&log).unwrap_err();
+    assert!(gaming.contains("Linux"), "err: {gaming}");
+    let safe = service.linux_enable_deck_safe_mode().unwrap_err();
+    assert!(safe.contains("Linux"), "err: {safe}");
+}

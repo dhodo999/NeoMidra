@@ -29,6 +29,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 
+use sff_core::acf::Acf;
 use sff_core::app_injector::luma_get_local_ids;
 use sff_core::archive::extract_archive_with_tools;
 use sff_core::cache::ApiCache;
@@ -57,6 +58,8 @@ use sff_core::steamauto::{
 };
 use sff_core::steamstub::find_steamless_with;
 use sff_core::strings::steam_web_api_key;
+use sff_core::vdf::Vdf;
+use sff_core::writer::{ManifestMap, find_app_manifest_acf, patch_acf_depot_manifests};
 
 fn default_steam_id() -> String {
     "76561198001737783".to_string()
@@ -265,6 +268,21 @@ pub struct SteamAutoResult {
     /// CLI exit code.
     pub returncode: i32,
     /// Human-readable summary.
+    pub message: String,
+}
+
+/// Outcome of a Steam CM ACF lure fix.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct LureFixResult {
+    /// True when the ACF was patched.
+    pub ok: bool,
+    /// Steam app id.
+    pub app_id: u64,
+    /// Latest public build id from Steam CM.
+    pub cm_buildid: String,
+    /// Number of depot manifest ids patched.
+    pub depots_patched: usize,
+    /// User-facing summary.
     pub message: String,
 }
 
@@ -587,6 +605,127 @@ impl FixService {
         rows
     }
 
+    /// Patches a game's ACF with the latest public build and manifest ids
+    /// from Steam CM without downloading files.
+    pub fn lure_fix_acf(
+        &self,
+        app_id: u64,
+        http: &dyn HttpClient,
+        cm: Option<&dyn CmClient>,
+        log: &dyn Fn(&str),
+    ) -> Result<LureFixResult, String> {
+        let _ = std::fs::create_dir_all(&self.data_dir);
+        let cache_path = self.data_dir.join("appinfo_cache.json");
+        let cache =
+            ApiCache::open(cache_path.clone()).unwrap_or_else(|_| ApiCache::empty(cache_path));
+        let provider = GuiAppInfoProvider {
+            info: SteamInfoProvider::new(Arc::new(cache)),
+            http,
+            cm,
+        };
+        self.lure_fix_acf_with_provider(app_id, &provider, log)
+    }
+
+    /// Patches a game's ACF using an injected app-info provider.
+    pub fn lure_fix_acf_with_provider(
+        &self,
+        app_id: u64,
+        provider: &dyn AppInfoProvider,
+        log: &dyn Fn(&str),
+    ) -> Result<LureFixResult, String> {
+        let app_id_text = app_id.to_string();
+        let acf_path = find_app_manifest_acf(&self.steam_path, &app_id_text)
+            .ok_or_else(|| format!("ACF not found for App ID {app_id}"))?;
+        let app_data = provider
+            .app_info(app_id)
+            .ok_or_else(|| "Could not retrieve app info from Steam".to_string())?;
+        let depots_data = app_data
+            .get("depots")
+            .and_then(Value::as_object)
+            .ok_or_else(|| "Steam app info has no depots".to_string())?;
+        let cm_buildid = depots_data
+            .get("branches")
+            .and_then(Value::as_object)
+            .and_then(|branches| branches.get("public"))
+            .and_then(Value::as_object)
+            .and_then(|public| public.get("buildid"))
+            .and_then(json_scalar_text)
+            .unwrap_or_default();
+        if cm_buildid.is_empty() || cm_buildid == "0" {
+            return Err("Could not retrieve buildid from Steam CM".to_string());
+        }
+        let acf_text = std::fs::read_to_string(&acf_path).map_err(|err| err.to_string())?;
+        let acf = Acf::parse(&acf_text).map_err(|err| err.to_string())?;
+        let mut new_manifest_map: ManifestMap = ManifestMap::new();
+        for (depot_id, _) in acf.installed_depots() {
+            let Some(gid) = depots_data
+                .get(depot_id)
+                .and_then(Value::as_object)
+                .and_then(|depot| depot.get("manifests"))
+                .and_then(Value::as_object)
+                .and_then(|manifests| manifests.get("public"))
+                .and_then(Value::as_object)
+                .and_then(|public| public.get("gid"))
+                .and_then(json_scalar_text)
+                .filter(|gid| !gid.is_empty())
+            else {
+                continue;
+            };
+            new_manifest_map.insert(depot_id.to_string(), gid);
+        }
+        if !new_manifest_map.is_empty() {
+            patch_acf_depot_manifests(&acf_path, &new_manifest_map)
+                .map_err(|err| err.to_string())?;
+        }
+        let updated_text = std::fs::read_to_string(&acf_path).map_err(|err| err.to_string())?;
+        let mut document = Vdf::parse(&updated_text).map_err(|err| err.to_string())?;
+        let size_on_disk = {
+            let installdir = acf.install_dir().to_string();
+            let common = acf_path
+                .parent()
+                .map(|steamapps| steamapps.join("common").join(&installdir));
+            match (installdir.is_empty(), common) {
+                (false, Some(dir)) if dir.is_dir() => Some(directory_size(&dir)),
+                _ => None,
+            }
+        };
+        {
+            let state = document.ensure_block("AppState");
+            state.set_str("buildid", &cm_buildid);
+            state.set_str("StateFlags", "4");
+            state.set_str("TargetBuildID", &cm_buildid);
+            state.set_str("DownloadType", "0");
+            state.set_str("UpdateResult", "0");
+            state.set_str("ScheduledAutoUpdate", "0");
+            state.set_str("BytesToDownload", "0");
+            state.set_str("BytesDownloaded", "0");
+            state.set_str("BytesToStage", "0");
+            state.set_str("BytesStaged", "0");
+            state.set_str("AutoUpdateBehavior", "0");
+            if let Some(size) = size_on_disk {
+                state.set_str("SizeOnDisk", &size.to_string());
+            }
+        }
+        std::fs::write(&acf_path, document.dump()).map_err(|err| err.to_string())?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&acf_path, std::fs::Permissions::from_mode(0o444));
+        }
+        let depots_patched = new_manifest_map.len();
+        let message = format!(
+            "ACF patched to build {cm_buildid} ({depots_patched} depot(s)). Restart Steam."
+        );
+        log(&message);
+        Ok(LureFixResult {
+            ok: true,
+            app_id,
+            cm_buildid,
+            depots_patched,
+            message,
+        })
+    }
+
     /// Restores backups and launch scripts using the platform process killer.
     pub fn restore_game(&self, game_dir: &Path, log: &dyn Fn(&str)) -> RestoreResult {
         let (cache, applier) = self.cache_and_applier();
@@ -839,6 +978,33 @@ pub fn open_in_browser(url: &str) -> Result<(), String> {
     result
         .map(|_| ())
         .map_err(|err| format!("could not open browser: {err}"))
+}
+
+fn json_scalar_text(value: &Value) -> Option<String> {
+    match value {
+        Value::String(text) => Some(text.trim().to_string()),
+        Value::Number(number) => Some(number.to_string()),
+        _ => None,
+    }
+}
+
+fn directory_size(dir: &Path) -> u64 {
+    let mut total = 0u64;
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(current) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&current) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if let Ok(metadata) = entry.metadata() {
+                total = total.saturating_add(metadata.len());
+            }
+        }
+    }
+    total
 }
 
 struct GuiAppInfoProvider<'a> {

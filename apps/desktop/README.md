@@ -59,7 +59,8 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
 - Picks an installed game (or manual app id/folder) and runs the core Fix Game pipeline
   with emulation mode, GSE auth and pipeline toggles.
 - Restore/Undo, DRM check, DLC check (rendered rows with local/depot/unreleased tags),
-  Online-Fix Multiplayer Fix and Crack Fix actions.
+  Online-Fix Multiplayer Fix and Crack Fix actions, plus a Library Fix ACF action that
+  patches build/manifest fields from Steam CM without downloading files.
 - Advanced tools: SteamStub-only DRM removal through Steamless and SteamAutoCrack runs
   in Steamless-only or full mode using the bundled CLI.
 - Streams `fix-log` events while running. Third-party tools (GSE, Steamless) are discovered
@@ -90,8 +91,8 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
   installed CreamAPI/SmokeAPI/Uplay R1/R2 state, installs (resolving/downloading
   release DLLs) and uninstalls with active-unlocker settings persistence.
 - Linux tools: SLSsteam status, headcrab setup, SLSsteam hash repair, Steam update
-  block/unblock, executable permission fix, flat-file repair and SteamOS Gaming Mode
-  patching; streams `tools-log`.
+  block/unblock, executable permission fix, flat-file repair, SteamOS Gaming Mode
+  patching and Deck SafeMode toggle; streams `tools-log`.
 - Utility actions: LumaCore AppList id management, Steam update blocking, per-game
   LetUpdate overrides, config.vdf depot-key extraction, Steam restart, Start Menu and
   Explorer context-menu registration, recent files, and provider cache

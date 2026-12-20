@@ -41,8 +41,8 @@ pub use cloud_saves::{
 };
 pub use fix_game::{
     CrackFixRequest, CrackFixResult, DlcRow, DrmReport, FixGameRequest, FixGameResult, FixService,
-    MultiplayerFixRequest, RestoreResult, SteamAutoRequest, SteamAutoResult, SteamStubResult,
-    check_drm_message, default_fix_backend, open_in_browser,
+    LureFixResult, MultiplayerFixRequest, RestoreResult, SteamAutoRequest, SteamAutoResult,
+    SteamStubResult, check_drm_message, default_fix_backend, open_in_browser,
 };
 pub use locale::{LanguageOption, LocaleBundle, LocaleService, WEBUI_LOCALE_PREFIX};
 pub use lumacore::{LumaCoreService, LumacoreResult, LumacoreStatus, OnlineFixResult};

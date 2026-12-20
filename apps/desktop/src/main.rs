@@ -40,7 +40,7 @@ use sff_gui::{
     CrackFixResult, DlcRow, DlcStatus, DlcUnlockerRequest, DriveStatus, DrmReport, FixGameRequest,
     FixGameResult, FixService, INSTANCE_PORT, LanguageOption, LaunchRequest, LibraryGame,
     LibraryService, LinuxStatus, LocaleBundle, LocaleService, LumaCoreService, LumacoreResult,
-    LumacoreStatus, MultiplayerFixRequest, OlderVersionRequest, OlderVersionResult,
+    LumacoreStatus, LureFixResult, MultiplayerFixRequest, OlderVersionRequest, OlderVersionResult,
     OlderVersionService, OnlineFixResult, ProviderPreview, QueueItemView, QueueRunResult,
     QueueService, QueueView, RcloneCheck, RcloneRemotes, RemoveMode, RemoveResult, RestoreResult,
     SettingField, SettingsService, ShellService, SteamAccount, SteamAutoRequest, SteamAutoResult,
@@ -570,6 +570,45 @@ async fn multiplayer_fix(
     })
     .await
     .map_err(|err| format!("multiplayer fix failed: {err}"))?
+}
+
+#[tauri::command]
+async fn lure_fix_acf(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    app_id: String,
+) -> Result<LureFixResult, String> {
+    let trimmed = app_id.trim();
+    let id = trimmed
+        .parse::<u64>()
+        .ok()
+        .filter(|id| *id > 0)
+        .ok_or_else(|| format!("invalid app id: {trimmed}"))?;
+    let service = fix_service_snapshot(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let http = ReqwestClient::new()
+            .map_err(|err| format!("could not initialize HTTP client: {err}"))?;
+        let log_app = app.clone();
+        let log = move |line: &str| {
+            let _ = log_app.emit("fix-log", line.to_string());
+        };
+        let cm = match SteamCmClient::connect(std::time::Duration::from_secs(15)) {
+            Ok(client) => {
+                log("[lure] Steam CM connected");
+                Some(client)
+            }
+            Err(err) => {
+                log(&format!(
+                    "[lure] Steam CM unavailable ({err}); using HTTP appinfo"
+                ));
+                None
+            }
+        };
+        let cm_ref: Option<&dyn CmClient> = cm.as_ref().map(|client| client as &dyn CmClient);
+        service.lure_fix_acf(id, &http, cm_ref, &log)
+    })
+    .await
+    .map_err(|err| format!("lure fix failed: {err}"))?
 }
 
 #[tauri::command]
@@ -1523,6 +1562,24 @@ fn context_menu_uninstall(state: State<'_, AppState>) -> Result<ActionOutcome, S
 }
 
 #[tauri::command]
+fn tools_linux_enable_safe_mode(state: State<'_, AppState>) -> Result<ActionOutcome, String> {
+    match tools_service_snapshot(&state)?.linux_enable_deck_safe_mode() {
+        Ok(changed) => Ok(ActionOutcome {
+            ok: true,
+            message: if changed {
+                "SafeMode enabled in SLSsteam config.".to_string()
+            } else {
+                "SafeMode already enabled.".to_string()
+            },
+        }),
+        Err(err) => Ok(ActionOutcome {
+            ok: false,
+            message: err,
+        }),
+    }
+}
+
+#[tauri::command]
 fn settings_export(
     state: State<'_, AppState>,
     path: Option<String>,
@@ -1666,6 +1723,7 @@ fn main() {
             multiplayer_fix,
             fix_unpack_steamstub,
             fix_steamauto,
+            lure_fix_acf,
             queue_state,
             queue_enqueue,
             queue_pause_all,
@@ -1688,6 +1746,7 @@ fn main() {
             tools_linux_fix_permissions,
             tools_linux_repair_flat_files,
             tools_linux_patch_gaming_mode,
+            tools_linux_enable_safe_mode,
             settings_export,
             settings_import,
             cloud_status,
