@@ -1,0 +1,21 @@
+[package]
+name = "steamidra-desktop"
+version = "6.10.1"
+edition = "2024"
+rust-version = "1.100"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/drappula/NeoMidra"
+
+[[bin]]
+name = "steamidra"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2.8", features = [] }
+
+[dependencies]
+sff-core = { path = "../../crates/sff-core" }
+sff-gui = { path = "../../crates/sff-gui" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2.13", features = [] }
