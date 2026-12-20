@@ -144,9 +144,11 @@ fn flat_file_repair_moves_backslash_files_once_per_day() {
             sff_core::linux_tools::FlatOutcome::Repaired
         );
         assert_eq!(fs::read(game.join("Data/Levels/map.bin")).unwrap(), b"map");
+        // Source was moved away; the destination now exists, so a second call
+        // reports Skipped (same as the duplicate destination case below).
         assert_eq!(
             sff_core::linux_tools::move_flat_file(&game, "Data\\Levels\\map.bin"),
-            sff_core::linux_tools::FlatOutcome::Failed
+            sff_core::linux_tools::FlatOutcome::Skipped
         );
     }
     assert_eq!(
