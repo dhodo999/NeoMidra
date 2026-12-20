@@ -49,6 +49,9 @@ const settingsExport = document.getElementById("settings-export");
 const settingsImportPath = document.getElementById("settings-import-path");
 const settingsImport = document.getElementById("settings-import");
 const settingsTransferStatus = document.getElementById("settings-transfer-status");
+const settingsTestRyuu = document.getElementById("settings-test-ryuu");
+const settingsTestRyuuApi = document.getElementById("settings-test-ryuu-api");
+const settingsKeyStatus = document.getElementById("settings-key-status");
 const themeFilters = document.getElementById("theme-filters");
 const themeGrid = document.getElementById("theme-grid");
 const themeBackgroundInput = document.getElementById("theme-background-input");
@@ -263,6 +266,7 @@ const toolsContextUninstall = document.getElementById("tools-context-uninstall")
 const toolsProviderUpdate = document.getElementById("tools-provider-update");
 const toolsProviderSubmit = document.getElementById("tools-provider-submit");
 const toolsProviderReset = document.getElementById("tools-provider-reset");
+const toolsUpdateManifests = document.getElementById("tools-update-manifests");
 const toolsProviderStatus = document.getElementById("tools-provider-status");
 const toolsUtilityClearLog = document.getElementById("tools-utility-clear-log");
 const utilityLog = document.getElementById("utility-log");
@@ -1241,6 +1245,23 @@ async function handleSettingsImport() {
     showToast(`Import failed: ${err}`);
   } finally {
     settingsImport.disabled = false;
+  }
+}
+
+async function handleSettingsKeyTest(premium) {
+  if (!invoke) return;
+  const button = premium ? settingsTestRyuuApi : settingsTestRyuu;
+  button.disabled = true;
+  settingsKeyStatus.textContent = premium ? "Testing Ryuu API key..." : "Testing Ryuu key...";
+  try {
+    const result = await invoke("settings_test_ryuu_key", { premium });
+    settingsKeyStatus.textContent = result.message;
+    showToast(result.message);
+  } catch (err) {
+    settingsKeyStatus.textContent = `Key test failed: ${err}`;
+    showToast(`Key test failed: ${err}`);
+  } finally {
+    button.disabled = false;
   }
 }
 
@@ -3420,6 +3441,29 @@ async function handleToolsLetUpdates(enable) {
   }
 }
 
+async function handleToolsUpdateManifests() {
+  if (!invoke || utilityBusy) return;
+  if (!window.confirm("Refresh manifests for installed AppList games with saved Lua files?")) {
+    return;
+  }
+  utilityBusy = true;
+  toolsUpdateManifests.disabled = true;
+  appendUtilityLog("[manifest] Updating installed AppList manifests...");
+  try {
+    const report = await invoke("update_manifests");
+    const line = `[manifest] Done: ${report.updated} updated, ${report.skipped} skipped, ${report.failed.length} failed`;
+    appendUtilityLog(line);
+    showToast(line);
+    await loadToolsUtilityStatus();
+  } catch (err) {
+    appendUtilityLog(`[error] ${err}`);
+    showToast(`Manifest update failed: ${err}`);
+  } finally {
+    utilityBusy = false;
+    toolsUpdateManifests.disabled = false;
+  }
+}
+
 async function handleToolsVdfExtract() {
   if (!invoke || utilityBusy) return;
   utilityBusy = true;
@@ -3804,6 +3848,7 @@ async function init() {
   toolsProviderUpdate.addEventListener("click", () => runUtilityAction("Update provider cache", "provider_update"));
   toolsProviderSubmit.addEventListener("click", () => runUtilityAction("Submit provider keys", "provider_submit"));
   toolsProviderReset.addEventListener("click", () => runUtilityAction("Reset submitted keys", "provider_reset"));
+  toolsUpdateManifests.addEventListener("click", handleToolsUpdateManifests);
   toolsUtilityClearLog.addEventListener("click", () => {
     utilityLog.textContent = "";
   });
@@ -3857,6 +3902,8 @@ async function init() {
   themeClear.addEventListener("click", handleThemeClear);
   settingsExport.addEventListener("click", handleSettingsExport);
   settingsImport.addEventListener("click", handleSettingsImport);
+  settingsTestRyuu.addEventListener("click", () => handleSettingsKeyTest(false));
+  settingsTestRyuuApi.addEventListener("click", () => handleSettingsKeyTest(true));
   updateSourceFields();
   updateFixGseFields();
   if (!invoke) {

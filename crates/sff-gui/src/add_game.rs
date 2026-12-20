@@ -22,6 +22,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use sff_core::acf::Acf;
 use sff_core::add_game::{
     AddGameContext, AddGameLuaSource, AddGameOptions, add_game_with as core_add_game_with,
 };
@@ -34,6 +35,8 @@ use sff_core::game_content::{
 };
 use sff_core::http::{HttpClient, ReqwestClient};
 use sff_core::integrity::verify_manifest_magic;
+use sff_core::library::steam_libs;
+use sff_core::lumacore;
 use sff_core::online_fix::which as which_tool;
 use sff_core::process_runner::{ProcessRequest, run_process};
 use sff_core::recent_files::RecentFiles;
@@ -154,6 +157,17 @@ pub struct BatchImportFailure {
     pub file: String,
     /// Error reason.
     pub error: String,
+}
+
+/// Summary of a manifest update run.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ManifestUpdateReport {
+    /// App ids refreshed successfully.
+    pub updated: usize,
+    /// App ids skipped (missing saved Lua, excluded, or not managed).
+    pub skipped: usize,
+    /// App ids that failed to update.
+    pub failed: Vec<BatchImportFailure>,
 }
 
 /// Summary of a bulk import batch.
@@ -313,6 +327,140 @@ impl AddGameService {
             library_added: report.library_added,
             download: None,
         })
+    }
+
+    /// Refreshes manifests for installed AppList games that have a saved Lua.
+    pub fn update_manifests_with(
+        &self,
+        updater: &dyn Fn(&str, &Path) -> Result<(), String>,
+        log: &dyn Fn(&str),
+    ) -> ManifestUpdateReport {
+        let settings = crate::SettingsService::new(&self.data_dir);
+        let excludes: Vec<String> = settings
+            .get_value("manifest_update_excludes")
+            .unwrap_or_default()
+            .split(',')
+            .map(|item| item.trim().to_string())
+            .filter(|item| !item.is_empty())
+            .collect();
+        let applist: std::collections::BTreeSet<String> = lumacore::get_local_ids(&self.steam_path)
+            .into_iter()
+            .map(|id| id.to_string())
+            .collect();
+        let mut libraries = steam_libs(&self.steam_path).unwrap_or_default();
+        if libraries.is_empty() && !self.steam_path.as_os_str().is_empty() {
+            libraries.push(self.steam_path.clone());
+        }
+        let mut acf_files: Vec<PathBuf> = Vec::new();
+        for library in libraries {
+            let steamapps = library.join("steamapps");
+            let Ok(entries) = std::fs::read_dir(&steamapps) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+                    continue;
+                };
+                if name.starts_with("appmanifest_") && name.ends_with(".acf") {
+                    acf_files.push(path);
+                }
+            }
+        }
+        acf_files.sort();
+        let mut report = ManifestUpdateReport {
+            updated: 0,
+            skipped: 0,
+            failed: Vec::new(),
+        };
+        let mut seen = std::collections::BTreeSet::new();
+        for acf_path in acf_files {
+            let Ok(text) = std::fs::read_to_string(&acf_path) else {
+                continue;
+            };
+            let Ok(acf) = Acf::parse(&text) else {
+                continue;
+            };
+            let Some(app_id) = acf.app_id().map(|id| id.to_string()) else {
+                continue;
+            };
+            if !seen.insert(app_id.clone()) || !applist.contains(&app_id) {
+                continue;
+            }
+            let game_name = acf.name().unwrap_or("").to_string();
+            if excludes.iter().any(|excluded| excluded == &app_id) {
+                log(&format!(
+                    "[manifest] Skipping {game_name} ({app_id}) — excluded from updates"
+                ));
+                report.skipped += 1;
+                continue;
+            }
+            let saved_lua = self
+                .data_dir
+                .join("saved_lua")
+                .join(format!("{app_id}.lua"));
+            if !saved_lua.is_file() {
+                log(&format!(
+                    "[manifest] Skipping {game_name} ({app_id}) — no saved Lua"
+                ));
+                report.skipped += 1;
+                continue;
+            }
+            log(&format!(
+                "[manifest] Updating manifests for {game_name} ({app_id})..."
+            ));
+            if let Err(error) = updater(&app_id, &saved_lua) {
+                log(&format!("[manifest] Failed for {app_id}: {error}"));
+                report.failed.push(BatchImportFailure {
+                    file: saved_lua.display().to_string(),
+                    error,
+                });
+            } else {
+                log(&format!("[manifest] Updated {game_name} ({app_id})"));
+                report.updated += 1;
+            }
+        }
+        log(&format!(
+            "[manifest] Done: {} updated, {} skipped, {} failed",
+            report.updated,
+            report.skipped,
+            report.failed.len()
+        ));
+        report
+    }
+
+    /// Refreshes installed AppList manifests through the add-game pipeline.
+    pub fn update_manifests(
+        &self,
+        http: &dyn HttpClient,
+        log: &dyn Fn(&str),
+    ) -> ManifestUpdateReport {
+        let updater = |app_id: &str, saved_lua: &Path| -> Result<(), String> {
+            let options = AddGameOptions {
+                steam_path: self.steam_path.clone(),
+                app_id: Some(app_id.to_string()),
+                data_dir: self.data_dir.clone(),
+                library_path: None,
+                lua_source: AddGameLuaSource::Local(saved_lua.to_path_buf()),
+                game_name: None,
+                build_id: None,
+                manifest_overrides: BTreeMap::new(),
+                decrypt_manifests: false,
+                pin_manifests: true,
+                write_acf: true,
+                use_hubcap: false,
+                hubcap_key: None,
+                manifesthub_key: None,
+                now_secs: SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map(|duration| duration.as_secs())
+                    .unwrap_or(0),
+            };
+            core_add_game_with(&options, &AddGameContext { http, log })
+                .map(|_| ())
+                .map_err(|err| err.to_string())
+        };
+        self.update_manifests_with(&updater, log)
     }
 
     /// Walks a folder and returns importable Lua/archive/manifest files sorted.

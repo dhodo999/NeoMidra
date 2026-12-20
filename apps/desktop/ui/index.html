@@ -631,6 +631,7 @@
           <button id="tools-provider-update" type="button">Update provider cache</button>
           <button id="tools-provider-submit" type="button">Submit provider keys</button>
           <button id="tools-provider-reset" type="button">Reset submitted keys</button>
+          <button id="tools-update-manifests" type="button">Update all manifests</button>
           <button id="tools-utility-clear-log" type="button">Clear utility log</button>
         </div>
         <div id="tools-provider-status" class="dlc-box">Provider preview not loaded.</div>
@@ -686,6 +687,11 @@
                 <button id="settings-import" type="button" class="primary">Import Settings</button>
               </div>
               <pre id="settings-transfer-status" class="log-box">Export or import settings JSON (secrets are excluded from exports).</pre>
+              <div class="cloud-toolbar">
+                <button id="settings-test-ryuu" type="button">Test Ryuu key</button>
+                <button id="settings-test-ryuu-api" type="button">Test Ryuu API key</button>
+                <span id="settings-key-status" class="queue-summary">Test saved provider keys against the Ryuu probe endpoint.</span>
+              </div>
             </div>
             <div id="settings-list" class="settings-list"></div>
           </div>

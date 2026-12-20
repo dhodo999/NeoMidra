@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use sff_core::game_overrides;
-use sff_core::http::HttpClient;
+use sff_core::http::{HttpClient, HttpRequest};
 use sff_core::lua_provider::{
     PROVIDER_URLS, collect_submit_candidates, download_provider_update, reset_contributor_state,
     submit_items,
@@ -55,6 +55,15 @@ pub struct ActionOutcome {
     /// True when the action succeeded.
     pub ok: bool,
     /// Human-readable status message.
+    pub message: String,
+}
+
+/// Result of probing a saved provider API key.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ApiKeyTestResult {
+    /// True when the provider accepted the key.
+    pub ok: bool,
+    /// Human-readable result message.
     pub message: String,
 }
 
@@ -156,6 +165,78 @@ impl UtilityService {
             .ok()
             .and_then(|recent| recent.clear().ok())
             .is_some()
+    }
+
+    /// Tests the saved Ryuu reseller key (or premium API key when
+    /// `premium` is true) against the public request-update probe endpoint.
+    pub fn test_ryuu_key(&self, http: &dyn HttpClient, premium: bool) -> ApiKeyTestResult {
+        let setting = if premium { "ryuu_api_key" } else { "ryuu_key" };
+        let settings = self.settings_store();
+        let key = settings
+            .get_hidden(setting)
+            .ok()
+            .flatten()
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        if key.is_empty() {
+            return ApiKeyTestResult {
+                ok: false,
+                message: "No Ryuu key saved.".to_string(),
+            };
+        }
+        let result = self.probe_ryuu_key(http, &key, premium);
+        if result.ok {
+            let _ = settings.clear("ryuu_key_dead");
+        }
+        result
+    }
+
+    fn probe_ryuu_key(&self, http: &dyn HttpClient, key: &str, premium: bool) -> ApiKeyTestResult {
+        if !premium {
+            let url = format!(
+                "https://generator.ryuu.lol/resellerrequestupdate?appid=440&auth_code={}",
+                percent_encode(key)
+            );
+            if let Ok(response) = http.send(&HttpRequest::get(url))
+                && response.status == 200
+            {
+                return ApiKeyTestResult {
+                    ok: true,
+                    message: "Ryuu key accepted.".to_string(),
+                };
+            }
+        }
+        let mut request = HttpRequest::get("https://generator.ryuu.lol/requestupdate?appid=440");
+        request
+            .headers
+            .push(("X-Auth-Key".to_string(), key.to_string()));
+        match http.send(&request) {
+            Ok(response) if response.status == 200 => ApiKeyTestResult {
+                ok: true,
+                message: if premium {
+                    "Ryuu API key accepted.".to_string()
+                } else {
+                    "Ryuu key accepted.".to_string()
+                },
+            },
+            Ok(response) if response.status == 400 => ApiKeyTestResult {
+                ok: false,
+                message: "appid not in db".to_string(),
+            },
+            Ok(response) => {
+                let body = String::from_utf8_lossy(&response.body);
+                let preview: String = body.chars().take(300).collect();
+                ApiKeyTestResult {
+                    ok: false,
+                    message: format!("HTTP {}: {preview}", response.status),
+                }
+            }
+            Err(err) => ApiKeyTestResult {
+                ok: false,
+                message: err.to_string(),
+            },
+        }
     }
 
     /// Counts clean provider keys available for anonymous submission.
@@ -526,4 +607,16 @@ impl UtilityService {
         Self::run_reg_commands(&commands)?;
         Ok("Explorer context menu removed.".to_string())
     }
+}
+
+fn percent_encode(value: &str) -> String {
+    let mut out = String::new();
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
 }

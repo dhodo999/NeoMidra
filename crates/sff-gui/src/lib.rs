@@ -33,7 +33,7 @@ mod utility;
 
 pub use add_game::{
     AddGameRequest, AddGameResult, AddGameService, AddGameSource, BatchImportFailure,
-    BatchImportReport, BatchImportSuccess, DownloadResult,
+    BatchImportReport, BatchImportSuccess, DownloadResult, ManifestUpdateReport,
 };
 pub use cloud_saves::{
     CloudBackupResult, CloudGame, CloudSavesService, CloudStatus, DriveStatus, RcloneCheck,
@@ -59,7 +59,8 @@ pub use shell::{
 pub use store::{StoreGame, StorePage, StoreRequest, StoreService, StoreStatus};
 pub use tools::{DlcStatus, DlcUnlockerRequest, LinuxStatus, LinuxStatusOptions, ToolsService};
 pub use utility::{
-    ActionOutcome, AppListResult, ProviderPreview, RestartHooks, UtilityService, VdfDepotKey,
+    ActionOutcome, ApiKeyTestResult, AppListResult, ProviderPreview, RestartHooks, UtilityService,
+    VdfDepotKey,
 };
 
 use std::collections::{BTreeMap, BTreeSet};

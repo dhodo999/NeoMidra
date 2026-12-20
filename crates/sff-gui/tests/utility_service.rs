@@ -282,3 +282,60 @@ fn utility_service_manages_applist_steam_updates_keys_and_let_updates() {
     assert_eq!(uninstall.len(), 2);
     assert!(uninstall[0].contains(&"HKCU\\SOFTWARE\\Classes\\*\\shell\\SFF".to_string()));
 }
+
+#[test]
+fn utility_service_tests_saved_ryuu_keys() {
+    let tmp = TempDir::new("ryuu");
+    let steam = tmp.path().join("steam");
+    let data = tmp.path().join("data");
+    fs::create_dir_all(&steam).unwrap();
+    let service = UtilityService::new(&steam, &data);
+    let missing = service.test_ryuu_key(&FakeHttp::new(), false);
+    assert!(!missing.ok);
+    assert!(missing.message.contains("No Ryuu key"));
+
+    let settings = sff_gui::SettingsService::new(&data);
+    settings.set_value("ryuu_key", "abc123").unwrap();
+    settings.set_value("ryuu_api_key", "premium456").unwrap();
+    settings.set_value("ryuu_key_dead", "True").unwrap();
+    let old_http = FakeHttp::new().route(
+        "https://generator.ryuu.lol/resellerrequestupdate?appid=440&auth_code=abc123",
+        200,
+        "ok",
+    );
+    let accepted = service.test_ryuu_key(&old_http, false);
+    assert!(accepted.ok, "{}", accepted.message);
+    assert_eq!(settings.get_value("ryuu_key_dead").unwrap(), "");
+
+    let fallback_http = FakeHttp::new().route(
+        "https://generator.ryuu.lol/requestupdate?appid=440",
+        200,
+        "ok",
+    );
+    let fallback = service.test_ryuu_key(&fallback_http, false);
+    assert!(fallback.ok, "{}", fallback.message);
+    let premium = service.test_ryuu_key(&fallback_http, true);
+    assert!(premium.ok, "{}", premium.message);
+    assert!(premium.message.contains("API key"));
+
+    let missing_db = service.test_ryuu_key(
+        &FakeHttp::new().route(
+            "https://generator.ryuu.lol/requestupdate?appid=440",
+            400,
+            "bad",
+        ),
+        true,
+    );
+    assert!(!missing_db.ok);
+    assert!(missing_db.message.contains("appid not in db"));
+    let rejected = service.test_ryuu_key(
+        &FakeHttp::new().route(
+            "https://generator.ryuu.lol/requestupdate?appid=440",
+            401,
+            "denied",
+        ),
+        true,
+    );
+    assert!(!rejected.ok);
+    assert!(rejected.message.contains("HTTP 401"));
+}

@@ -318,3 +318,65 @@ fn add_game_service_scans_and_batch_imports_files() {
     assert!(mixed.failed[0].error.contains("File not found"));
     assert!(mixed.failed[1].error.contains("unsupported file type"));
 }
+
+fn write_installed_acf(steam: &Path, app_id: &str, name: &str) {
+    write(
+        &steam
+            .join("steamapps")
+            .join(format!("appmanifest_{app_id}.acf")),
+        &format!(
+            "\"AppState\"\n{{\n\t\"appid\"\t\t\"{app_id}\"\n\t\"name\"\t\t\"{name}\"\n\t\"installdir\"\t\t\"{name}\"\n}}\n"
+        ),
+    );
+    fs::create_dir_all(steam.join("steamapps").join("common").join(name)).unwrap();
+}
+
+#[test]
+fn add_game_service_update_manifests_skips_missing_excluded_and_reports_failures() {
+    let tmp = TempDir::new("update-manifests");
+    let steam = tmp.path().join("steam");
+    let data = tmp.path().join("data");
+    seed_steam(&steam);
+    for (id, name) in [
+        ("730", "Game A"),
+        ("731", "Game B"),
+        ("732", "Game C"),
+        ("733", "Game D"),
+        ("734", "Game E"),
+    ] {
+        write_installed_acf(&steam, id, name);
+    }
+    sff_core::lumacore::add_ids(&steam, &[730, 731, 732, 734]);
+    for id in ["730", "732", "734"] {
+        write(
+            &data.join("saved_lua").join(format!("{id}.lua")),
+            "addappid(1)\n",
+        );
+    }
+    sff_gui::SettingsService::new(&data)
+        .set_value("manifest_update_excludes", "732")
+        .unwrap();
+    let service = AddGameService::new(&steam, &data);
+    let calls = RefCell::new(Vec::new());
+    let updater = |app_id: &str, saved: &Path| -> Result<(), String> {
+        assert!(saved.exists(), "saved lua missing for {app_id}");
+        calls.borrow_mut().push(app_id.to_string());
+        if app_id == "734" {
+            Err("boom".to_string())
+        } else {
+            Ok(())
+        }
+    };
+    let logs = RefCell::new(Vec::new());
+    let log = |line: &str| logs.borrow_mut().push(line.to_string());
+    let report = service.update_manifests_with(&updater, &log);
+    assert_eq!(report.updated, 1);
+    assert_eq!(report.skipped, 2);
+    assert_eq!(report.failed.len(), 1);
+    assert!(report.failed[0].error.contains("boom"));
+    assert_eq!(calls.borrow().as_slice(), ["730", "734"]);
+    let lines = logs.borrow();
+    assert!(lines.iter().any(|line| line.contains("no saved Lua")));
+    assert!(lines.iter().any(|line| line.contains("excluded")));
+    assert!(lines.iter().any(|line| line.contains("Done: 1 updated")));
+}
