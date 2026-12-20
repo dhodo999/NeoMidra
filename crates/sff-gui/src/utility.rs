@@ -38,6 +38,8 @@ use sff_core::settings::SettingsStore;
 use sff_core::shortcuts::create_start_menu_entry;
 use sff_core::sls_manager::parse_ids_input;
 use sff_core::steam_updates;
+use sff_core::store_metadata::StoreMetadata;
+use sff_core::update_pins::{self, PinGame};
 use sff_core::vdf::{Value, Vdf};
 
 /// AppList ids after an add operation.
@@ -87,6 +89,76 @@ pub struct VdfDepotKey {
     pub depot_id: String,
     /// Decryption key value.
     pub decryption_key: String,
+}
+
+/// One pinned Lua game row in the Auto Update Games modal.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct LetUpdatesGame {
+    /// Steam app id.
+    pub app_id: String,
+    /// Display name.
+    pub name: String,
+    /// Lua file path.
+    pub path: String,
+    /// True when all pins are commented out.
+    pub allow_update: bool,
+    /// Active `setManifestid` count.
+    pub active_pins: usize,
+    /// Commented `setManifestid` count.
+    pub commented_pins: usize,
+    /// Depot ids referenced by pins.
+    pub pin_depots: Vec<String>,
+}
+
+/// Auto Update Games modal list payload.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct LetUpdatesList {
+    /// Discovered pinned games.
+    pub games: Vec<LetUpdatesGame>,
+    /// True when `00_LetUpdate_override.lua` exists.
+    pub helper_exists: bool,
+}
+
+/// Result of toggling the global LetUpdate helper Lua.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct LetUpdatesHelperResult {
+    /// True when the requested state was applied.
+    pub ok: bool,
+    /// True when the helper file exists afterwards.
+    pub helper_exists: bool,
+    /// Human-readable summary.
+    pub message: String,
+}
+
+/// Result of applying selected auto-update games.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct LetUpdatesApplyResult {
+    /// True when no rewrite error occurred.
+    pub ok: bool,
+    /// Number of Lua files rewritten.
+    pub changed_games: usize,
+    /// Number of pin lines rewritten.
+    pub changed_lines: usize,
+    /// True when the global override was written.
+    pub global_override: bool,
+    /// True when the global override exists afterwards.
+    pub helper_exists: bool,
+    /// Games after the change.
+    pub games: Vec<LetUpdatesGame>,
+    /// Per-file errors.
+    pub errors: Vec<String>,
+}
+
+fn let_updates_game_from_pin(game: PinGame) -> LetUpdatesGame {
+    LetUpdatesGame {
+        app_id: game.app_id,
+        name: game.name,
+        path: game.path,
+        allow_update: game.allow_update,
+        active_pins: game.active_pins,
+        commented_pins: game.commented_pins,
+        pin_depots: game.pin_depots,
+    }
 }
 
 /// Injectable Steam restart hooks.
@@ -446,6 +518,105 @@ impl UtilityService {
             } else {
                 format!("Could not update LetUpdate override for App {app_id}.")
             },
+        }
+    }
+
+    fn let_updates_metadata(&self) -> StoreMetadata {
+        let mut metadata = StoreMetadata::new();
+        metadata.load_cached(&self.data_dir.join("store_metadata"), None);
+        metadata
+    }
+
+    fn let_updates_helper_path(&self) -> PathBuf {
+        self.steam_path
+            .join("config")
+            .join("stplug-in")
+            .join(game_overrides::OVERRIDE_FILENAME)
+    }
+
+    fn discover_let_updates_games(&self, metadata: &StoreMetadata) -> Vec<LetUpdatesGame> {
+        let lookup = |app_id: &str| metadata.app_name(app_id);
+        update_pins::discover_games(Some(&self.steam_path), &lookup)
+            .into_iter()
+            .map(let_updates_game_from_pin)
+            .collect()
+    }
+
+    /// Lists stplug-in Lua files that carry manifest pins for Auto Update Games.
+    pub fn let_updates_games(&self) -> LetUpdatesList {
+        let metadata = self.let_updates_metadata();
+        LetUpdatesList {
+            games: self.discover_let_updates_games(&metadata),
+            helper_exists: self.let_updates_helper_path().exists(),
+        }
+    }
+
+    /// Installs or removes the global `00_LetUpdate_override.lua` helper.
+    pub fn set_let_updates_helper(&self, enabled: bool) -> LetUpdatesHelperResult {
+        let ok = if enabled {
+            game_overrides::install(&self.steam_path)
+        } else {
+            game_overrides::remove(&self.steam_path)
+        };
+        let _ = self
+            .settings_store()
+            .set("let_update_helper_disabled", rmpv::Value::Boolean(!enabled));
+        let helper_exists = self.let_updates_helper_path().exists();
+        LetUpdatesHelperResult {
+            ok,
+            helper_exists,
+            message: if ok {
+                if enabled {
+                    "LetUpdate helper Lua installed.".to_string()
+                } else {
+                    "LetUpdate helper Lua removed.".to_string()
+                }
+            } else if enabled {
+                "Could not install the LetUpdate helper Lua.".to_string()
+            } else {
+                "Could not remove the LetUpdate helper Lua.".to_string()
+            },
+        }
+    }
+
+    /// Rewrites selected games' pins so Steam can update them.
+    pub fn apply_let_updates(&self, allow_updates: &[String]) -> LetUpdatesApplyResult {
+        let metadata = self.let_updates_metadata();
+        let lookup = |app_id: &str| metadata.app_name(app_id);
+        let writer = |steam_path: Option<&Path>, depots: &[String]| -> bool {
+            let Some(path) = steam_path else {
+                return false;
+            };
+            let ids: Vec<i64> = depots
+                .iter()
+                .filter_map(|depot| depot.parse::<i64>().ok())
+                .collect();
+            game_overrides::install_with_exclusions(path, &ids)
+        };
+        let result =
+            update_pins::apply_selection(Some(&self.steam_path), allow_updates, &writer, &lookup);
+        LetUpdatesApplyResult {
+            ok: result.ok,
+            changed_games: result.changed_games,
+            changed_lines: result.changed_lines,
+            global_override: result.global_override,
+            helper_exists: self.let_updates_helper_path().exists(),
+            games: result
+                .games
+                .into_iter()
+                .map(let_updates_game_from_pin)
+                .collect(),
+            errors: result
+                .errors
+                .into_iter()
+                .map(|error| {
+                    if error.app_id.is_empty() {
+                        format!("{}: {}", error.path, error.error)
+                    } else {
+                        format!("{} ({}): {}", error.app_id, error.path, error.error)
+                    }
+                })
+                .collect(),
         }
     }
 

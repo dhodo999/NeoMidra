@@ -37,18 +37,19 @@ use sff_core::steam_cm::SteamCmClient;
 use sff_gui::{
     ActionOutcome, AddGameRequest, AddGameResult, AddGameService, ApiKeyTestResult, AppListResult,
     AppUpdateStatus, AutoBackupConfig, AutoBackupResult, AutoBackupSettings, BatchImportReport,
-    CloudBackupResult, CloudSavesService, CloudStatus, CrackFixRequest, CrackFixResult, DlcRow,
-    DlcStatus, DlcUnlockerRequest, DriveStatus, DrmReport, FixGameRequest, FixGameResult,
-    FixService, GameUpdateResult, INSTANCE_PORT, LanguageOption, LaunchRequest, LibraryGame,
-    LibraryService, LinuxStatus, LocaleBundle, LocaleService, LumaCoreService, LumacoreResult,
-    LumacoreStatus, LureFixResult, ManifestUpdateReport, MultiplayerFixRequest,
-    OlderVersionRequest, OlderVersionResult, OlderVersionService, OnlineFixResult, ProviderPreview,
-    QueueItemView, QueueRunResult, QueueService, QueueView, RcloneCheck, RcloneRemotes, RemoveMode,
-    RemoveResult, RestoreResult, SettingField, SettingsService, ShellService, SteamAccount,
-    SteamAutoRequest, SteamAutoResult, SteamDowngradeService, SteamDowngradeStatus,
-    SteamStubResult, StorePage, StoreRequest, StoreService, StoreStatus, TcpInstanceTransport,
-    ToolsService, UriStatus, UtilityService, VdfDepotKey, forward_instance_message,
-    open_in_browser, parse_launch_args, serve_instance_messages_with_uri,
+    CloudBackupResult, CloudSavesService, CloudStatus, CrackFixCandidate, CrackFixRequest,
+    CrackFixResult, DlcRow, DlcStatus, DlcUnlockerRequest, DriveStatus, DrmReport, FixGameRequest,
+    FixGameResult, FixService, GameUpdateResult, INSTANCE_PORT, LanguageOption, LaunchRequest,
+    LetUpdatesApplyResult, LetUpdatesHelperResult, LetUpdatesList, LibraryGame, LibraryService,
+    LinuxStatus, LocaleBundle, LocaleService, LumaCoreService, LumacoreResult, LumacoreStatus,
+    LureFixResult, ManifestUpdateReport, MultiplayerFixRequest, OlderVersionRequest,
+    OlderVersionResult, OlderVersionService, OnlineFixResult, ProviderPreview, QueueItemView,
+    QueueRunResult, QueueService, QueueView, RcloneCheck, RcloneRemotes, RemoveMode, RemoveResult,
+    RestoreResult, SettingField, SettingsService, ShellService, SteamAccount, SteamAutoRequest,
+    SteamAutoResult, SteamDowngradeService, SteamDowngradeStatus, SteamStubResult, StorePage,
+    StoreRequest, StoreService, StoreStatus, TcpInstanceTransport, ToolsService, UriStatus,
+    UtilityService, VdfDepotKey, forward_instance_message, open_in_browser, parse_launch_args,
+    serve_instance_messages_with_uri,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -604,6 +605,21 @@ async fn check_dlc(
     })
     .await
     .map_err(|err| format!("DLC check failed: {err}"))?
+}
+
+#[tauri::command]
+async fn crack_fix_candidates(
+    state: State<'_, AppState>,
+    game_name: String,
+) -> Result<Vec<CrackFixCandidate>, String> {
+    let service = fix_service_snapshot(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let http = ReqwestClient::new()
+            .map_err(|err| format!("could not initialize HTTP client: {err}"))?;
+        Ok(service.crack_fix_candidates_with(&game_name, &http))
+    })
+    .await
+    .map_err(|err| format!("crack fix search failed: {err}"))?
 }
 
 #[tauri::command]
@@ -1647,6 +1663,27 @@ fn let_updates_set(
 }
 
 #[tauri::command]
+fn let_updates_games(state: State<'_, AppState>) -> Result<LetUpdatesList, String> {
+    Ok(utility_service_snapshot(&state)?.let_updates_games())
+}
+
+#[tauri::command]
+fn let_updates_apply(
+    state: State<'_, AppState>,
+    allow_updates: Vec<String>,
+) -> Result<LetUpdatesApplyResult, String> {
+    Ok(utility_service_snapshot(&state)?.apply_let_updates(&allow_updates))
+}
+
+#[tauri::command]
+fn let_updates_helper(
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<LetUpdatesHelperResult, String> {
+    Ok(utility_service_snapshot(&state)?.set_let_updates_helper(enabled))
+}
+
+#[tauri::command]
 async fn restart_steam(
     state: State<'_, AppState>,
     app: AppHandle,
@@ -2027,6 +2064,7 @@ fn main() {
             restore_fix,
             check_drm,
             check_dlc,
+            crack_fix_candidates,
             apply_crack_fix,
             multiplayer_fix,
             fix_unpack_steamstub,
@@ -2100,6 +2138,9 @@ fn main() {
             vdf_depot_keys,
             let_updates_status,
             let_updates_set,
+            let_updates_games,
+            let_updates_apply,
+            let_updates_helper,
             restart_steam,
             provider_preview,
             provider_update,

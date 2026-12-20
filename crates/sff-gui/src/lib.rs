@@ -42,9 +42,10 @@ pub use cloud_saves::{
     SaveScanOptions, SteamAccount,
 };
 pub use fix_game::{
-    CrackFixRequest, CrackFixResult, DlcRow, DrmReport, FixGameRequest, FixGameResult, FixService,
-    LureFixResult, MultiplayerFixRequest, RestoreResult, SteamAutoRequest, SteamAutoResult,
-    SteamStubResult, check_drm_message, default_fix_backend, open_in_browser,
+    CrackFixCandidate, CrackFixRequest, CrackFixResult, DlcRow, DrmReport, FixGameRequest,
+    FixGameResult, FixService, LureFixResult, MultiplayerFixRequest, RestoreResult,
+    SteamAutoRequest, SteamAutoResult, SteamStubResult, check_drm_message, default_fix_backend,
+    open_in_browser,
 };
 pub use locale::{LanguageOption, LocaleBundle, LocaleService, WEBUI_LOCALE_PREFIX};
 pub use lumacore::{LumaCoreService, LumacoreResult, LumacoreStatus, OnlineFixResult};
@@ -62,7 +63,8 @@ pub use steam_downgrade::{SteamDowngradeHooks, SteamDowngradeService, SteamDowng
 pub use store::{StoreGame, StorePage, StoreRequest, StoreService, StoreStatus};
 pub use tools::{DlcStatus, DlcUnlockerRequest, LinuxStatus, LinuxStatusOptions, ToolsService};
 pub use utility::{
-    ActionOutcome, ApiKeyTestResult, AppListResult, ProviderPreview, RestartHooks, UtilityService,
+    ActionOutcome, ApiKeyTestResult, AppListResult, LetUpdatesApplyResult, LetUpdatesGame,
+    LetUpdatesHelperResult, LetUpdatesList, ProviderPreview, RestartHooks, UtilityService,
     VdfDepotKey,
 };
 

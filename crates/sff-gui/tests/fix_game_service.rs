@@ -750,3 +750,37 @@ fn fix_service_lure_fix_patches_acf_build_and_depots() {
         .unwrap_err();
     assert!(bad.contains("buildid"), "err: {bad}");
 }
+
+#[test]
+fn crack_fix_candidates_only_return_matching_games() {
+    let tmp = TempDir::new("crack-search");
+    let service = service(&tmp);
+    let catalog = json!([
+        {
+            "name": "Other Game",
+            "buildid": 111,
+            "fixes": [{"filename": "other.zip", "href": "https://pixeldrain.com/u/other"}]
+        },
+        {
+            "name": "Test Game",
+            "buildid": 123,
+            "fixes": [{"filename": "test-fix.zip", "href": "https://pixeldrain.com/u/testfix", "badges": ["online"]}]
+        }
+    ])
+    .to_string();
+    let http = FakeHttp::new().route(CRACK_JSON_URL, 200, catalog);
+    let matches = service.crack_fix_candidates_with("test game", &http);
+    assert_eq!(matches.len(), 1);
+    assert_eq!(matches[0].game_index, 0);
+    assert_eq!(matches[0].fix_index, 0);
+    assert_eq!(matches[0].name, "Test Game");
+    assert_eq!(matches[0].fix_filename, "test-fix.zip");
+    assert!(matches[0].label.contains("[Build 123]"));
+    assert!(matches[0].label.contains("online"));
+    assert!(service.crack_fix_candidates_with("Nope", &http).is_empty());
+    assert!(
+        service
+            .crack_fix_candidates_with("Test Game", &NoHttp)
+            .is_empty()
+    );
+}

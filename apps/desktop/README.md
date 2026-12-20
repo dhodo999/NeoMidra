@@ -12,10 +12,14 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
 - Home dashboard shows library/queue/Steam status, a searchable target-game list with
   selection plus Fix/Downgrade handoffs, a LumaCore & Online Setup panel (installed/update
   status, Auto LC Setup with Release/Debug build, LC Online Fix, Multiplayer Fix and
-  Deactivate), quick-action cards and a live log preview. The sidebar brand mark uses the
-  app icon.
-- Home keeps Target Game and LumaCore & Online Setup in a two-column row with a full-width
-  Live Log beneath; Quick Start and the footer info banner were removed to cut clutter.
+  Deactivate), a compact six-action Quick Start card and a live log preview. The sidebar
+  brand mark uses the app icon.
+- Home fits one viewport with a two-column card grid (Target Game + LumaCore above Live Log
+  + Quick Start); the footer info banner is gone to cut clutter.
+- Quick Start acts on the selected target game: Apply Goldberg Emu, Remove SteamStub DRM,
+  SteamAutoCrack (safe/full mode picker), DLC Check, Auto Update Games and Crack Files.
+  Auto Update Games opens a searchable Let Games Update modal that toggles `setManifestid`
+  pins and can install/remove the global `00_LetUpdate_override.lua` helper.
 - Windows Tools starts with a compact Steam Client Downgrade panel backed by the cached
   Lightwo downgrade table: chooses an archived Steam build, runs Steam's updater with the
   Wayback package URL, writes `steam.cfg` to block auto-updates, keeps the activity log
@@ -88,8 +92,10 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
 
 ### Fix Game
 
-- Picks an installed game (or manual app id/folder) and runs the core Fix Game pipeline
-  with emulation mode, GSE auth and pipeline toggles.
+- Picks an installed game (or manual app id/folder) and runs the core Fix Game pipeline.
+  Emulator mode is a radio-card chooser matching Python (Regular, ColdClient Simple,
+  ColdClient Advanced GSE Fork, ColdLoader DLL), with GSE auth/credentials shown only for
+  ColdClient Advanced, optional avatar path, and parity pipeline defaults.
 - Restore/Undo, DRM check, DLC check (rendered rows with local/depot/unreleased tags),
   Online-Fix Multiplayer Fix and Crack Fix actions, plus Library Fix ACF and Check update
   actions that patch/refresh build, depot manifests and Lua pins from Steam CM/appinfo.

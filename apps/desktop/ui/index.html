@@ -139,12 +139,48 @@
                 </div>
               </div>
             </div>
-            <div class="panel-card home-wide-card">
-              <div class="card-head">
-                <div><h3>Live Log</h3><p>Recent desktop activity</p></div>
-                <button id="home-open-logs" type="button">Open Logs</button>
+            <div class="home-column">
+              <div class="panel-card">
+                <div class="card-head">
+                  <div><h3>Live Log</h3><p>Recent desktop activity</p></div>
+                  <button id="home-open-logs" type="button">Open Logs</button>
+                </div>
+                <pre id="home-live-log" class="home-log-preview">No activity yet.</pre>
               </div>
-              <pre id="home-live-log" class="home-log-preview">No activity yet.</pre>
+            </div>
+            <div class="home-column">
+              <div class="panel-card quickstart-card">
+                <div class="card-head">
+                  <div><h3>Quick Start</h3><p>One-click actions for the selected target game.</p></div>
+                  <span id="quickstart-target" class="pill-count">No game selected</span>
+                </div>
+                <div class="quickstart-grid">
+                  <button id="quick-goldberg" class="quickstart-btn" type="button" data-requires-setup>
+                    <strong>Apply Goldberg Emu</strong>
+                    <span class="qs-warn">Breaks Steam achievements</span>
+                  </button>
+                  <button id="quick-steamstub" class="quickstart-btn" type="button" data-requires-setup>
+                    <strong>Remove SteamStub DRM</strong>
+                    <span class="qs-safe">Achievements safe</span>
+                  </button>
+                  <button id="quick-steamauto" class="quickstart-btn" type="button" data-requires-setup>
+                    <strong>SteamAutoCrack</strong>
+                    <span>Steamless-only or full mode</span>
+                  </button>
+                  <button id="quick-dlc" class="quickstart-btn" type="button">
+                    <strong>DLC Check</strong>
+                    <span>Check available DLCs</span>
+                  </button>
+                  <button id="quick-letupdates" class="quickstart-btn" type="button" data-requires-setup>
+                    <strong>Auto Update Games</strong>
+                    <span>Toggle Steam update prompts</span>
+                  </button>
+                  <button id="quick-crackfiles" class="quickstart-btn" type="button" data-requires-setup>
+                    <strong>Crack Files</strong>
+                    <span class="qs-safe">Achievements safe</span>
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         </section>
@@ -410,15 +446,6 @@
           <label>Game folder
             <input id="fix-game-dir" type="text" required aria-required="true" placeholder="C:\...\steamapps\common\Game" autocomplete="off">
           </label>
-          <label>Emulation mode
-            <select id="fix-emu-mode">
-              <option value="regular">Regular (replace Steam API DLLs)</option>
-              <option value="coldclient_simple">ColdClient Simple</option>
-              <option value="coldclient_advanced">ColdClient Advanced (GSE)</option>
-              <option value="coldclient_loader">ColdClient Loader</option>
-              <option value="coldloader_dll">ColdLoader DLL</option>
-            </select>
-          </label>
           <label>Player name
             <input id="fix-player-name" type="text" value="Player" autocomplete="off">
           </label>
@@ -428,25 +455,60 @@
           <label>Steam ID
             <input id="fix-steam-id" type="text" value="76561198001737783" autocomplete="off">
           </label>
-          <label>GSE auth
-            <select id="fix-gse-auth">
-              <option value="anonymous">Anonymous</option>
-              <option value="login">Steam login</option>
-            </select>
+          <label>Avatar image (optional)
+            <input id="fix-avatar" type="text" placeholder="Optional PNG/JPG path" autocomplete="off">
           </label>
-          <label id="fix-gse-user-field" hidden>GSE username
-            <input id="fix-gse-username" type="text" autocomplete="off">
-          </label>
-          <label id="fix-gse-pass-field" hidden>GSE password
-            <input id="fix-gse-password" type="password" autocomplete="off">
-          </label>
+        </div>
+        <div class="fix-mode-section">
+          <div class="fix-subhead">
+            <h3>Emulator Mode</h3>
+            <p class="muted">Choose how to bypass Steam authentication. <strong>Regular</strong> is recommended for most games.</p>
+          </div>
+          <div class="radio-group" role="radiogroup" aria-label="Emulator mode">
+            <label class="radio-option">
+              <span class="radio-option-head"><input type="radio" name="fix-emu-mode" value="regular" checked><strong>Regular — replace steam_api.dll</strong></span>
+              <span class="option-hint">Replaces steam_api.dll with Goldberg Emulator. Works for most games out of the box.</span>
+            </label>
+            <label class="radio-option">
+              <span class="radio-option-head"><input type="radio" name="fix-emu-mode" value="coldclient_simple"><strong>ColdClient Simple — auto DLC fetch</strong></span>
+              <span class="option-hint">Uses ColdClient loader. Auto-fetches the DLC list from the Steam API — no login required.</span>
+            </label>
+            <label class="radio-option">
+              <span class="radio-option-head"><input type="radio" name="fix-emu-mode" value="coldclient_advanced"><strong>ColdClient Advanced — GSE Fork (best coverage)</strong></span>
+              <span class="option-hint">Best DLC and achievement coverage using GSE Fork. Can log in with Steam credentials for richer data.</span>
+            </label>
+            <label class="radio-option">
+              <span class="radio-option-head"><input type="radio" name="fix-emu-mode" value="coldloader_dll"><strong>ColdLoader DLL — proxy DLL method</strong></span>
+              <span class="option-hint">Injects via proxy DLL. Use if the game actively checks for DLL replacement.</span>
+            </label>
+          </div>
+        </div>
+        <div id="fix-gse-panel" class="advanced-panel fix-gse-panel" hidden>
+          <div class="advanced-head">
+            <h3>GSE Fork Options</h3>
+            <p class="advanced-help">Used only in ColdClient Advanced mode.</p>
+          </div>
+          <div class="form-grid">
+            <label>GSE auth
+              <select id="fix-gse-auth">
+                <option value="anonymous">Anonymous (no login)</option>
+                <option value="login">Steam login (better DLC data)</option>
+              </select>
+            </label>
+            <label id="fix-gse-user-field" hidden>GSE username
+              <input id="fix-gse-username" type="text" autocomplete="off">
+            </label>
+            <label id="fix-gse-pass-field" hidden>GSE password
+              <input id="fix-gse-password" type="password" autocomplete="off">
+            </label>
+          </div>
         </div>
         <div class="add-options">
           <label><input id="fix-skip-drm" type="checkbox"> Skip DRM check</label>
-          <label><input id="fix-skip-steamstub" type="checkbox"> Skip SteamStub unpack</label>
-          <label><input id="fix-steamless-exp" type="checkbox" checked> Steamless experimental</label>
-          <label><input id="fix-skip-goldberg" type="checkbox"> Skip Goldberg update</label>
-          <label><input id="fix-launch-bat" type="checkbox" checked> Create launch script</label>
+          <label><input id="fix-auto-steamstub" type="checkbox" checked> Auto-unpack SteamStub DRM</label>
+          <label><input id="fix-steamless-exp" type="checkbox" checked> Steamless experimental mode</label>
+          <label><input id="fix-goldberg-update" type="checkbox"> Check for Goldberg updates</label>
+          <label><input id="fix-launch-bat" type="checkbox"> Create Launch.bat (ColdClient)</label>
           <label><input id="fix-simple-settings" type="checkbox"> Simple settings (skip API calls)</label>
           <label><input id="fix-linux-native" type="checkbox"> Native Linux build</label>
         </div>
@@ -838,6 +900,60 @@
           </div>
         </section>
       </main>
+    </div>
+  </div>
+
+  <div id="steamauto-quick-modal" class="modal-backdrop" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="steamauto-quick-title">
+      <div class="modal-head">
+        <div><h3 id="steamauto-quick-title">SteamAutoCrack</h3><p>Choose how to process this game.</p></div>
+      </div>
+      <div class="modal-body">
+        <p class="muted">Steamless-only removes Valve's DRM wrapper and keeps Steam achievements working. Applying both also installs Goldberg and breaks achievements.</p>
+      </div>
+      <div class="modal-footer">
+        <button id="steamauto-quick-safe" type="button">Steamless only (achievement-safe)</button>
+        <button id="steamauto-quick-full" type="button" class="primary">Apply both (Steamless + Goldberg)</button>
+        <button id="steamauto-quick-cancel" type="button">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="let-updates-modal" class="modal-backdrop" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="let-updates-title">
+      <div class="modal-head">
+        <div><h3 id="let-updates-title">Let Games Update</h3><p>Toggle which games should update through Steam.</p></div>
+      </div>
+      <div class="modal-body">
+        <p class="muted">SteaMidra writes the global <code>00_LetUpdate_override.lua</code> so new games update by default, and keeps unchecked games pinned. It also comments <code>setManifestid</code> lines for checked game Lua files.</p>
+        <div class="lu-toolbar">
+          <span id="lu-count" class="queue-summary">Loading...</span>
+          <button id="lu-toggle-all" type="button">Deselect All</button>
+        </div>
+        <div id="lu-helper-status" class="lu-helper-status">Helper status: checking...</div>
+        <input id="lu-search" type="search" placeholder="Search games..." autocomplete="off">
+        <div id="lu-game-list" class="lu-list"><span class="empty-inline">Loading games...</span></div>
+      </div>
+      <div class="modal-footer">
+        <button id="lu-helper-add" type="button">Add Helper Lua</button>
+        <button id="lu-helper-remove" type="button">Remove Helper Lua</button>
+        <button id="lu-save" type="button" class="primary">Save Selection</button>
+        <button id="lu-cancel" type="button">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="crack-files-modal" class="modal-backdrop" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="crack-files-title">
+      <div class="modal-head">
+        <div><h3 id="crack-files-title">Crack Files</h3><p id="crack-files-subtitle">Select a matching CrakFiles entry.</p></div>
+      </div>
+      <div class="modal-body">
+        <div id="crack-files-list" class="lu-list"></div>
+      </div>
+      <div class="modal-footer">
+        <button id="crack-files-cancel" type="button">Cancel</button>
+      </div>
     </div>
   </div>
 

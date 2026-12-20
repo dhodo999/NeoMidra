@@ -339,3 +339,105 @@ fn utility_service_tests_saved_ryuu_keys() {
     assert!(!rejected.ok);
     assert!(rejected.message.contains("HTTP 401"));
 }
+
+#[test]
+fn utility_service_lists_and_applies_let_updates_pins() {
+    let tmp = TempDir::new("letupdates");
+    let steam = tmp.path().join("steam");
+    let data = tmp.path().join("data");
+    let plug = steam.join("config/stplug-in");
+    fs::create_dir_all(&plug).unwrap();
+    fs::write(
+        plug.join("730.lua"),
+        "addappid(730) -- Counter-Strike 2\naddappid(731, 1, \"K\")\nsetManifestid(731, \"111\")\n",
+    )
+    .unwrap();
+    fs::write(
+        plug.join("440.lua"),
+        "addappid(440) -- Team Fortress 2\naddappid(441, 1, \"K\")\n-- setManifestid(441, \"222\")\n",
+    )
+    .unwrap();
+    let service = UtilityService::new(&steam, &data);
+
+    let listed = service.let_updates_games();
+    assert!(!listed.helper_exists);
+    assert_eq!(listed.games.len(), 2);
+    let cs2 = listed
+        .games
+        .iter()
+        .find(|game| game.app_id == "730")
+        .unwrap();
+    assert_eq!(cs2.name, "Counter-Strike 2");
+    assert!(!cs2.allow_update);
+    assert_eq!(cs2.active_pins, 1);
+    assert_eq!(cs2.pin_depots, vec!["731".to_string()]);
+    let tf2 = listed
+        .games
+        .iter()
+        .find(|game| game.app_id == "440")
+        .unwrap();
+    assert!(tf2.allow_update);
+
+    let helper = service.set_let_updates_helper(true);
+    assert!(helper.ok);
+    assert!(helper.helper_exists);
+    assert!(plug.join("00_LetUpdate_override.lua").exists());
+
+    let applied = service.apply_let_updates(&["730".to_string()]);
+    assert!(applied.ok, "{:?}", applied.errors);
+    assert_eq!(applied.changed_games, 2);
+    assert!(applied.global_override);
+    assert_eq!(applied.games.len(), 2);
+    assert!(
+        applied
+            .games
+            .iter()
+            .find(|game| game.app_id == "730")
+            .unwrap()
+            .allow_update
+    );
+    assert!(
+        !applied
+            .games
+            .iter()
+            .find(|game| game.app_id == "440")
+            .unwrap()
+            .allow_update
+    );
+    let helper_text = fs::read_to_string(plug.join("00_LetUpdate_override.lua")).unwrap();
+    assert!(helper_text.contains("[731] = true"));
+    assert!(
+        fs::read_to_string(plug.join("730.lua"))
+            .unwrap()
+            .contains("-- setManifestid(731")
+    );
+
+    let disabled = service.apply_let_updates(&[]);
+    assert!(disabled.ok, "{:?}", disabled.errors);
+    assert!(
+        !disabled
+            .games
+            .iter()
+            .find(|game| game.app_id == "730")
+            .unwrap()
+            .allow_update
+    );
+    assert!(
+        !disabled
+            .games
+            .iter()
+            .find(|game| game.app_id == "440")
+            .unwrap()
+            .allow_update
+    );
+    assert!(
+        fs::read_to_string(plug.join("730.lua"))
+            .unwrap()
+            .contains("setManifestid(731")
+    );
+
+    let removed = service.set_let_updates_helper(false);
+    assert!(removed.ok);
+    assert!(!removed.helper_exists);
+    assert!(!plug.join("00_LetUpdate_override.lua").exists());
+}

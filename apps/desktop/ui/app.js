@@ -89,6 +89,31 @@ const homeLcOnlineState = document.getElementById("home-lc-online-state");
 const homeLcMultiplayer = document.getElementById("home-lc-multiplayer");
 const homeLcVariant = document.getElementById("home-lc-variant");
 const homeLcDeactivate = document.getElementById("home-lc-deactivate");
+const quickstartTarget = document.getElementById("quickstart-target");
+const quickGoldberg = document.getElementById("quick-goldberg");
+const quickSteamstub = document.getElementById("quick-steamstub");
+const quickSteamauto = document.getElementById("quick-steamauto");
+const quickDlc = document.getElementById("quick-dlc");
+const quickLetupdates = document.getElementById("quick-letupdates");
+const quickCrackfiles = document.getElementById("quick-crackfiles");
+const steamautoQuickModal = document.getElementById("steamauto-quick-modal");
+const steamautoQuickFull = document.getElementById("steamauto-quick-full");
+const steamautoQuickSafe = document.getElementById("steamauto-quick-safe");
+const steamautoQuickCancel = document.getElementById("steamauto-quick-cancel");
+const letUpdatesModal = document.getElementById("let-updates-modal");
+const luCount = document.getElementById("lu-count");
+const luToggleAll = document.getElementById("lu-toggle-all");
+const luHelperStatus = document.getElementById("lu-helper-status");
+const luSearch = document.getElementById("lu-search");
+const luGameList = document.getElementById("lu-game-list");
+const luHelperAdd = document.getElementById("lu-helper-add");
+const luHelperRemove = document.getElementById("lu-helper-remove");
+const luSave = document.getElementById("lu-save");
+const luCancel = document.getElementById("lu-cancel");
+const crackFilesModal = document.getElementById("crack-files-modal");
+const crackFilesSubtitle = document.getElementById("crack-files-subtitle");
+const crackFilesList = document.getElementById("crack-files-list");
+const crackFilesCancel = document.getElementById("crack-files-cancel");
 const lumacoreWarningBanner = document.getElementById("lumacore-warning-banner");
 const lumacoreWarningText = document.getElementById("lumacore-warning-text");
 const lumacoreWarningDowngrade = document.getElementById("lumacore-warning-downgrade");
@@ -144,7 +169,8 @@ const fixGameSelect = document.getElementById("fix-game-select");
 const fixAppId = document.getElementById("fix-app-id");
 const fixGameName = document.getElementById("fix-game-name");
 const fixGameDir = document.getElementById("fix-game-dir");
-const fixEmuMode = document.getElementById("fix-emu-mode");
+const fixEmuRadios = [...document.querySelectorAll('input[name="fix-emu-mode"]')];
+const fixGsePanel = document.getElementById("fix-gse-panel");
 const fixPlayerName = document.getElementById("fix-player-name");
 const fixLanguage = document.getElementById("fix-language");
 const fixSteamId = document.getElementById("fix-steam-id");
@@ -153,10 +179,11 @@ const fixGseUserField = document.getElementById("fix-gse-user-field");
 const fixGseUsername = document.getElementById("fix-gse-username");
 const fixGsePassField = document.getElementById("fix-gse-pass-field");
 const fixGsePassword = document.getElementById("fix-gse-password");
+const fixAvatar = document.getElementById("fix-avatar");
 const fixSkipDrm = document.getElementById("fix-skip-drm");
-const fixSkipSteamstub = document.getElementById("fix-skip-steamstub");
+const fixAutoSteamstub = document.getElementById("fix-auto-steamstub");
 const fixSteamlessExp = document.getElementById("fix-steamless-exp");
-const fixSkipGoldberg = document.getElementById("fix-skip-goldberg");
+const fixGoldbergUpdate = document.getElementById("fix-goldberg-update");
 const fixLaunchBat = document.getElementById("fix-launch-bat");
 const fixSimpleSettings = document.getElementById("fix-simple-settings");
 const fixLinuxNative = document.getElementById("fix-linux-native");
@@ -367,6 +394,10 @@ let setupReady = true;
 let steamDowngradeBusy = false;
 let steamDowngradeVersions = [];
 let homeSelectedGame = null;
+let letUpdatesGames = [];
+let letUpdatesHelperExists = false;
+let steamautoQuickResolve = null;
+let crackCandidateResolve = null;
 let batchFiles = [];
 let utilityBusy = false;
 let i18nLanguageOptions = [];
@@ -1006,6 +1037,7 @@ function renderHomeGames() {
     homeSelectedGame =
       games.find((game) => String(game.app_id) === String(homeSelectedGame.app_id)) || null;
   }
+  updateQuickstartTarget();
   const query = (homeGameSearch && homeGameSearch.value.trim().toLowerCase()) || "";
   const filtered = games.filter((game) => {
     if (!query) return true;
@@ -1051,7 +1083,15 @@ function selectHomeGame(game) {
   homeSelectedGame = game;
   renderHomeGames();
   updateHomeOnlineLabel();
+  updateQuickstartTarget();
   refreshHomeOnlineState();
+}
+
+function updateQuickstartTarget() {
+  if (!quickstartTarget) return;
+  quickstartTarget.textContent = homeSelectedGame
+    ? homeSelectedGame.name || `App ${homeSelectedGame.app_id}`
+    : "No game selected";
 }
 
 function updateHomeOnlineLabel(enabled) {
@@ -1471,6 +1511,321 @@ async function initLumacoreEvents() {
   await window.__TAURI__.event.listen("steam-downgrade-log", (event) => {
     appendSteamDowngradeLog(event.payload);
   });
+}
+
+function fixEmuModeValue() {
+  const checked = fixEmuRadios.find((radio) => radio.checked);
+  return checked ? checked.value : "regular";
+}
+
+function setFixEmuMode(mode) {
+  const wanted = mode || "regular";
+  let matched = false;
+  for (const radio of fixEmuRadios) {
+    radio.checked = radio.value === wanted;
+    if (radio.checked) matched = true;
+  }
+  if (!matched && fixEmuRadios[0]) fixEmuRadios[0].checked = true;
+  updateFixEmuFields();
+}
+
+function updateFixEmuFields() {
+  const advanced = fixEmuModeValue() === "coldclient_advanced";
+  if (fixGsePanel) fixGsePanel.hidden = !advanced;
+  updateFixGseFields();
+}
+
+function requireQuickGame(requireFolder = false) {
+  if (!homeSelectedGame) {
+    showToast("Select a target game first");
+    return null;
+  }
+  if (requireFolder && !homeSelectedGame.path) {
+    showToast("Selected game has no install folder");
+    return null;
+  }
+  return homeSelectedGame;
+}
+
+async function handleQuickGoldberg() {
+  const game = requireQuickGame(true);
+  if (!game) return;
+  if (!requireSetupReady()) return;
+  if (
+    !window.confirm(
+      `Apply Goldberg Emu to ${game.name || `App ${game.app_id}`}?\n\n` +
+        "This replaces the Steam API files and breaks Steam achievements and cloud saves.\n\n" +
+        "Prefer Remove SteamStub DRM for Steam-DRM games. Continue?"
+    )
+  ) {
+    return;
+  }
+  openGameInFix(game);
+  setFixEmuMode("regular");
+  await handleFixSubmit();
+}
+
+async function handleQuickSteamStub() {
+  const game = requireQuickGame(true);
+  if (!game) return;
+  if (!requireSetupReady()) return;
+  openGameInFix(game);
+  await handleSteamStubUnpack();
+}
+
+async function handleQuickSteamAuto() {
+  const game = requireQuickGame(true);
+  if (!game) return;
+  if (!requireSetupReady()) return;
+  const mode = await chooseSteamautoMode();
+  if (!mode) return;
+  openGameInFix(game);
+  fixSteamautoMode.value = mode;
+  await handleSteamAuto();
+}
+
+async function handleQuickDlcCheck() {
+  const game = requireQuickGame(false);
+  if (!game) return;
+  openGameInFix(game);
+  await handleCheckDlc();
+}
+
+async function handleQuickLetUpdates() {
+  if (!requireSetupReady()) return;
+  await openLetUpdatesModal(homeSelectedGame ? homeSelectedGame.name || "" : "");
+}
+
+async function handleQuickCrackFiles() {
+  const game = requireQuickGame(true);
+  if (!game) return;
+  if (!requireSetupReady()) return;
+  if (!invoke) {
+    showToast("Tauri runtime unavailable");
+    return;
+  }
+  let candidates = [];
+  try {
+    candidates = await invoke("crack_fix_candidates", {
+      gameName: game.name || `App ${game.app_id}`,
+    });
+  } catch (err) {
+    showToast(`Crack Files search failed: ${err}`);
+    return;
+  }
+  if (!candidates.length) {
+    showToast(`No Crack Files entry found for ${game.name || `App ${game.app_id}`}`);
+    return;
+  }
+  const candidate = candidates.length === 1 ? candidates[0] : await chooseCrackCandidate(candidates, game);
+  if (!candidate) return;
+  openGameInFix(game);
+  fixCrackGameIndex.value = String(candidate.game_index ?? 0);
+  fixCrackFixIndex.value = String(candidate.fix_index ?? 0);
+  await handleCrackFix();
+}
+
+function chooseCrackCandidate(candidates, game) {
+  return new Promise((resolve) => {
+    crackCandidateResolve = resolve;
+    crackFilesSubtitle.textContent = `${candidates.length} matching entries for ${game.name || `App ${game.app_id}`}.`;
+    crackFilesList.replaceChildren();
+    for (const candidate of candidates) {
+      const row = document.createElement("div");
+      row.className = "lu-row cf-row";
+      const info = document.createElement("div");
+      info.className = "cf-info";
+      const name = document.createElement("span");
+      name.className = "lu-name";
+      name.textContent = candidate.name || "Crack Files entry";
+      const meta = document.createElement("span");
+      meta.className = "cf-meta";
+      meta.textContent = [
+        candidate.build_id ? `Build ${candidate.build_id}` : "",
+        candidate.fix_filename || "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      info.append(name, meta);
+      const apply = document.createElement("button");
+      apply.type = "button";
+      apply.className = "primary";
+      apply.textContent = "Apply";
+      apply.addEventListener("click", () => closeCrackCandidateModal(candidate));
+      row.append(info, apply);
+      crackFilesList.appendChild(row);
+    }
+    crackFilesModal.hidden = false;
+  });
+}
+
+function closeCrackCandidateModal(candidate) {
+  crackFilesModal.hidden = true;
+  const resolve = crackCandidateResolve;
+  crackCandidateResolve = null;
+  if (resolve) resolve(candidate);
+}
+
+function chooseSteamautoMode() {
+  return new Promise((resolve) => {
+    steamautoQuickResolve = resolve;
+    steamautoQuickModal.hidden = false;
+    steamautoQuickFull.focus();
+  });
+}
+
+function closeSteamautoModal(mode) {
+  steamautoQuickModal.hidden = true;
+  const resolve = steamautoQuickResolve;
+  steamautoQuickResolve = null;
+  if (resolve) resolve(mode);
+}
+
+function letUpdatesFilteredGames() {
+  const query = (luSearch.value || "").trim().toLowerCase();
+  return letUpdatesGames.filter((game) => {
+    if (!query) return true;
+    return `${game.name || ""} ${game.app_id || ""}`.toLowerCase().includes(query);
+  });
+}
+
+function renderLetUpdatesHelperStatus() {
+  luHelperStatus.textContent = letUpdatesHelperExists
+    ? "Helper status: installed (00_LetUpdate_override.lua)"
+    : "Helper status: not installed";
+  luHelperAdd.disabled = letUpdatesHelperExists;
+  luHelperRemove.disabled = !letUpdatesHelperExists;
+}
+
+function updateLetUpdatesSummary() {
+  const boxes = [...luGameList.querySelectorAll('input[type="checkbox"]')];
+  const checked = boxes.filter((box) => box.checked).length;
+  if (boxes.length) {
+    luCount.textContent = `${checked} / ${boxes.length} selected`;
+  } else {
+    luCount.textContent = letUpdatesGames.length
+      ? "No games match your search"
+      : "No pinned games found";
+  }
+  luToggleAll.disabled = boxes.length === 0;
+  luToggleAll.textContent = boxes.length && checked === boxes.length ? "Deselect All" : "Select All";
+}
+
+function renderLetUpdatesGames() {
+  luGameList.replaceChildren();
+  const filtered = letUpdatesFilteredGames();
+  if (!filtered.length) {
+    const empty = document.createElement("span");
+    empty.className = "empty-inline";
+    empty.textContent = letUpdatesGames.length
+      ? "No games match your search."
+      : "No pinned stplug-in Lua games found.";
+    luGameList.appendChild(empty);
+    updateLetUpdatesSummary();
+    return;
+  }
+  for (const game of filtered) {
+    const row = document.createElement("label");
+    row.className = "lu-row";
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = Boolean(game.allow_update);
+    box.dataset.appid = game.app_id;
+    const name = document.createElement("span");
+    name.className = "lu-name";
+    name.textContent = game.name || `App ${game.app_id}`;
+    const id = document.createElement("span");
+    id.className = "lu-id";
+    id.textContent = `App ${game.app_id}`;
+    const state = document.createElement("span");
+    state.className = "lu-state";
+    state.textContent = box.checked ? "updates on" : "pinned";
+    box.addEventListener("change", () => {
+      game.allow_update = box.checked;
+      state.textContent = box.checked ? "updates on" : "pinned";
+      updateLetUpdatesSummary();
+    });
+    row.append(box, name, id, state);
+    luGameList.appendChild(row);
+  }
+  updateLetUpdatesSummary();
+}
+
+async function openLetUpdatesModal(prefill = "") {
+  luSearch.value = prefill;
+  luCount.textContent = "Loading...";
+  luHelperStatus.textContent = "Helper status: checking...";
+  luGameList.replaceChildren();
+  const loading = document.createElement("span");
+  loading.className = "empty-inline";
+  loading.textContent = "Loading games...";
+  luGameList.appendChild(loading);
+  letUpdatesModal.hidden = false;
+  luSearch.focus();
+  if (!invoke) {
+    luCount.textContent = "Tauri runtime unavailable";
+    return;
+  }
+  try {
+    const data = await invoke("let_updates_games");
+    letUpdatesGames = data.games || [];
+    letUpdatesHelperExists = Boolean(data.helper_exists);
+    renderLetUpdatesHelperStatus();
+    renderLetUpdatesGames();
+  } catch (err) {
+    luCount.textContent = "Load failed";
+    luGameList.replaceChildren();
+    const error = document.createElement("span");
+    error.className = "empty-inline";
+    error.textContent = `Could not load pinned games: ${err}`;
+    luGameList.appendChild(error);
+    showToast(`LetUpdate list failed: ${err}`);
+  }
+}
+
+function closeLetUpdatesModal() {
+  letUpdatesModal.hidden = true;
+}
+
+async function handleLetUpdatesHelper(enabled) {
+  if (!invoke) return;
+  luHelperAdd.disabled = true;
+  luHelperRemove.disabled = true;
+  try {
+    const result = await invoke("let_updates_helper", { enabled });
+    letUpdatesHelperExists = Boolean(result.helper_exists);
+    renderLetUpdatesHelperStatus();
+    showToast(result.message);
+  } catch (err) {
+    renderLetUpdatesHelperStatus();
+    showToast(`LetUpdate helper failed: ${err}`);
+  }
+}
+
+async function handleLetUpdatesSave() {
+  if (!invoke) return;
+  const selected = letUpdatesGames
+    .filter((game) => game.allow_update)
+    .map((game) => game.app_id)
+    .filter(Boolean);
+  luSave.disabled = true;
+  try {
+    const result = await invoke("let_updates_apply", { allowUpdates: selected });
+    if (!result.ok) {
+      const detail = result.errors && result.errors.length ? result.errors[0] : "Could not update Lua manifest pins.";
+      showToast(detail);
+      return;
+    }
+    letUpdatesGames = result.games || [];
+    letUpdatesHelperExists = Boolean(result.helper_exists);
+    closeLetUpdatesModal();
+    const suffix = result.global_override ? " Global override updated too." : "";
+    showToast(`Updated ${result.changed_games || 0} game Lua file(s).${suffix}`);
+  } catch (err) {
+    showToast(`LetUpdate apply failed: ${err}`);
+  } finally {
+    luSave.disabled = false;
+  }
 }
 
 function openGameInFix(game) {
@@ -2271,6 +2626,8 @@ function populateFixGames() {
 }
 
 function updateFixGseFields() {
+  const advanced = fixEmuModeValue() === "coldclient_advanced";
+  if (fixGsePanel) fixGsePanel.hidden = !advanced;
   const login = fixGseAuth.value === "login";
   fixGseUserField.hidden = !login;
   fixGsePassField.hidden = !login;
@@ -2357,22 +2714,22 @@ async function handleFixSubmit() {
   const request = {
     app_id: target.appId,
     game_dir: target.gameDir,
-    emu_mode: fixEmuMode.value,
+    emu_mode: fixEmuModeValue(),
     language: fixLanguage.value.trim() || "english",
     player_name: fixPlayerName.value.trim() || "Player",
     steam_id: fixSteamId.value.trim() || "76561198001737783",
     steam_web_api_key: null,
     skip_drm_check: fixSkipDrm.checked,
-    skip_steamstub: fixSkipSteamstub.checked,
+    skip_steamstub: !fixAutoSteamstub.checked,
     steamless_experimental: fixSteamlessExp.checked,
-    skip_goldberg_update: fixSkipGoldberg.checked,
+    skip_goldberg_update: !fixGoldbergUpdate.checked,
     create_launch_bat: fixLaunchBat.checked,
     simple_settings: fixSimpleSettings.checked,
     linux_native: fixLinuxNative.checked,
     gse_auth_mode: fixGseAuth.value,
     gse_username: fixGseUsername.value.trim(),
     gse_password: fixGsePassword.value,
-    avatar_path: null,
+    avatar_path: fixAvatar.value.trim() || null,
   };
   await runFixAction("Running Fix Game...", async () => {
     fixLog.textContent = "";
@@ -2507,8 +2864,9 @@ async function handleSteamAuto() {
   }
   const mode = fixSteamautoMode.value;
   if (
+    mode === "full" &&
     !window.confirm(
-      "SteamAutoCrack may replace Steam API files and break Steam achievements.\n\n" +
+      "SteamAutoCrack full mode replaces Steam API files and breaks Steam achievements.\n\n" +
         "Prefer Remove SteamStub DRM for Steam-DRM games. Continue?"
     )
   ) {
@@ -4349,6 +4707,7 @@ async function init() {
     fixGameName.value = option.dataset.name || "";
     fixGameDir.value = option.dataset.path || "";
   });
+  fixEmuRadios.forEach((radio) => radio.addEventListener("change", updateFixEmuFields));
   fixGseAuth.addEventListener("change", updateFixGseFields);
   fixSubmit.addEventListener("click", handleFixSubmit);
   fixRestore.addEventListener("click", handleRestore);
@@ -4464,6 +4823,44 @@ async function init() {
   homeLcOnline.addEventListener("click", handleLcOnlineFix);
   homeLcMultiplayer.addEventListener("click", handleLcMultiplayer);
   homeLcDeactivate.addEventListener("click", handleLcDeactivate);
+  quickGoldberg.addEventListener("click", handleQuickGoldberg);
+  quickSteamstub.addEventListener("click", handleQuickSteamStub);
+  quickSteamauto.addEventListener("click", handleQuickSteamAuto);
+  quickDlc.addEventListener("click", handleQuickDlcCheck);
+  quickLetupdates.addEventListener("click", handleQuickLetUpdates);
+  quickCrackfiles.addEventListener("click", handleQuickCrackFiles);
+  steamautoQuickFull.addEventListener("click", () => closeSteamautoModal("full"));
+  steamautoQuickSafe.addEventListener("click", () => closeSteamautoModal("steamless_only"));
+  steamautoQuickCancel.addEventListener("click", () => closeSteamautoModal(null));
+  steamautoQuickModal.addEventListener("click", (event) => {
+    if (event.target === steamautoQuickModal) closeSteamautoModal(null);
+  });
+  crackFilesCancel.addEventListener("click", () => closeCrackCandidateModal(null));
+  crackFilesModal.addEventListener("click", (event) => {
+    if (event.target === crackFilesModal) closeCrackCandidateModal(null);
+  });
+  luSave.addEventListener("click", handleLetUpdatesSave);
+  luCancel.addEventListener("click", closeLetUpdatesModal);
+  luHelperAdd.addEventListener("click", () => handleLetUpdatesHelper(true));
+  luHelperRemove.addEventListener("click", () => handleLetUpdatesHelper(false));
+  luSearch.addEventListener("input", renderLetUpdatesGames);
+  luToggleAll.addEventListener("click", () => {
+    const boxes = [...luGameList.querySelectorAll('input[type="checkbox"]')];
+    const allChecked = boxes.length > 0 && boxes.every((box) => box.checked);
+    for (const box of boxes) {
+      box.checked = !allChecked;
+      box.dispatchEvent(new Event("change"));
+    }
+  });
+  letUpdatesModal.addEventListener("click", (event) => {
+    if (event.target === letUpdatesModal) closeLetUpdatesModal();
+  });
+  window.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    if (!steamautoQuickModal.hidden) closeSteamautoModal(null);
+    if (!crackFilesModal.hidden) closeCrackCandidateModal(null);
+    if (!letUpdatesModal.hidden) closeLetUpdatesModal();
+  });
   lumacoreWarningDowngrade.addEventListener("click", () => {
     switchView("tools");
     requestAnimationFrame(() => {
@@ -4522,7 +4919,7 @@ async function init() {
   autobackupRun.addEventListener("click", handleAutoBackupRun);
   autobackupLoadRemotes.addEventListener("click", handleAutoBackupLoadRemotes);
   updateSourceFields();
-  updateFixGseFields();
+  updateFixEmuFields();
   if (!invoke) {
     await loadLibrary();
     return;

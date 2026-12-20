@@ -34,7 +34,9 @@ use sff_core::app_injector::luma_get_local_ids;
 use sff_core::archive::extract_archive_with_tools;
 use sff_core::cache::ApiCache;
 use sff_core::config_generator::gbe_saves_root_with;
-use sff_core::crack_fix::{CrackFixContext, apply_crack_fix_with};
+use sff_core::crack_fix::{
+    CrackFixContext, apply_crack_fix_with, fetch_crack_games, format_choice, search_crack_games,
+};
 use sff_core::dlc::{DlcType, classify_dlcs};
 use sff_core::fix_game_cache::FixGameCache;
 use sff_core::fix_game_service::{
@@ -225,6 +227,23 @@ pub struct CrackFixResult {
     pub ok: bool,
     /// Human-readable summary.
     pub message: String,
+}
+
+/// One matching entry from the CrakFiles catalogue.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct CrackFixCandidate {
+    /// Row index in the prompt options list.
+    pub game_index: u32,
+    /// Fix source index (first downloadable source).
+    pub fix_index: u32,
+    /// Catalogue game name.
+    pub name: String,
+    /// Prompt label with build id and badges.
+    pub label: String,
+    /// Catalogue build id (may be empty).
+    pub build_id: String,
+    /// First listed fix filename or URL.
+    pub fix_filename: String,
 }
 
 /// Outcome of a SteamStub-only unpack run.
@@ -828,6 +847,57 @@ impl FixService {
             }
         };
         self.apply_crack_fix_with_io(request, http, &download, &extract, log)
+    }
+
+    /// Searches the CrakFiles catalogue for matches without downloading.
+    pub fn crack_fix_candidates_with(
+        &self,
+        game_name: &str,
+        http: &dyn HttpClient,
+    ) -> Vec<CrackFixCandidate> {
+        let query = game_name.trim();
+        if query.is_empty() {
+            return Vec::new();
+        }
+        let all_games = fetch_crack_games(http);
+        search_crack_games(query, &all_games)
+            .into_iter()
+            .enumerate()
+            .map(|(index, game)| {
+                let name = game
+                    .get("name")
+                    .and_then(|value| value.as_str())
+                    .unwrap_or_default()
+                    .to_string();
+                let build_id = match game.get("buildid") {
+                    Some(serde_json::Value::Number(number)) if number.as_f64() == Some(0.0) => {
+                        String::new()
+                    }
+                    Some(serde_json::Value::Number(number)) => number.to_string(),
+                    Some(serde_json::Value::String(text)) => text.clone(),
+                    _ => String::new(),
+                };
+                let fix_filename = game
+                    .get("fixes")
+                    .and_then(|fixes| fixes.as_array())
+                    .and_then(|fixes| fixes.first())
+                    .and_then(|fix| {
+                        fix.get("filename")
+                            .and_then(|value| value.as_str())
+                            .or_else(|| fix.get("href").and_then(|value| value.as_str()))
+                    })
+                    .unwrap_or_default()
+                    .to_string();
+                CrackFixCandidate {
+                    game_index: index as u32,
+                    fix_index: 0,
+                    name,
+                    label: format_choice(&game),
+                    build_id,
+                    fix_filename,
+                }
+            })
+            .collect()
     }
 
     /// Runs Crack Fix orchestration with injected download/extract closures.
