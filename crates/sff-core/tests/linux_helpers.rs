@@ -299,7 +299,9 @@ fn flat_repair_moves_flat_backslash_files_and_skips() {
     );
     assert!(!game.join("Sub\\Dir\\file.txt").exists());
     assert_eq!(fs::read(game.join("..\\escape.txt")).unwrap(), b"escape");
-    assert!(!game.join("Sub\\exists.txt").exists());
+    // Skipped when the destination exists: parity with the Python repair
+    // leaves the flat duplicate untouched rather than deleting it.
+    assert!(game.join("Sub\\exists.txt").exists());
     assert!(stamp.exists());
     assert!(
         logs.borrow()
