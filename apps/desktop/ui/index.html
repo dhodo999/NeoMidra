@@ -1,330 +1,128 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>SteaMidra</title>
-  <style>
-    :root {
-      --bg: #0e1116;
-      --panel: #161b22;
-      --panel-2: #1c232d;
-      --border: #2a3340;
-      --text: #e6edf3;
-      --muted: #8b98a8;
-      --accent: #3b82f6;
-      --accent-hover: #2563eb;
-      --danger: #dc2626;
-      --danger-hover: #b91c1c;
-      --ok: #22c55e;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
-      background: radial-gradient(1200px 600px at 15% -10%, #1b2a44 0%, var(--bg) 55%);
-      color: var(--text);
-      min-height: 100vh;
-    }
-    header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 16px;
-      padding: 20px 28px;
-      border-bottom: 1px solid var(--border);
-      background: rgba(14, 17, 22, 0.75);
-      backdrop-filter: blur(8px);
-      position: sticky;
-      top: 0;
-      z-index: 10;
-    }
-    .brand { display: flex; align-items: center; gap: 12px; }
-    .logo {
-      width: 38px; height: 38px; border-radius: 10px;
-      background: linear-gradient(135deg, #2563eb, #7c3aed);
-      display: grid; place-items: center;
-      font-weight: 800; font-size: 18px; color: #fff;
-    }
-    .brand h1 { margin: 0; font-size: 20px; letter-spacing: 0.2px; }
-    .brand small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
-    .toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-    input[type="search"] {
-      width: 240px;
-      padding: 9px 12px;
-      border-radius: 8px;
-      border: 1px solid var(--border);
-      background: var(--panel);
-      color: var(--text);
-      outline: none;
-    }
-    input[type="search"]:focus { border-color: var(--accent); }
-    button {
-      border: 1px solid var(--border);
-      background: var(--panel);
-      color: var(--text);
-      padding: 8px 12px;
-      border-radius: 8px;
-      cursor: pointer;
-      font-size: 13px;
-    }
-    button:hover { background: var(--panel-2); }
-    button.primary { background: var(--accent); border-color: transparent; color: #fff; }
-    button.primary:hover { background: var(--accent-hover); }
-    button.danger { color: #fecaca; border-color: #7f1d1d; }
-    button.danger:hover { background: var(--danger); color: #fff; }
-    button:disabled { opacity: 0.55; cursor: default; }
-    main { padding: 22px 28px 40px; }
-    .meta {
-      color: var(--muted);
-      font-size: 12px;
-      margin-bottom: 16px;
-      display: flex;
-      gap: 16px;
-      flex-wrap: wrap;
-    }
-    .meta code { color: #cbd5e1; }
-    #status { margin-bottom: 14px; color: var(--muted); font-size: 13px; }
-    #status.error { color: #fca5a5; }
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-      gap: 16px;
-    }
-    .card {
-      border: 1px solid var(--border);
-      background: linear-gradient(180deg, var(--panel), var(--panel-2));
-      border-radius: 14px;
-      overflow: hidden;
-      display: flex;
-      flex-direction: column;
-      min-height: 260px;
-    }
-    .cover {
-      height: 112px;
-      background: linear-gradient(135deg, #1e293b, #334155);
-      display: grid;
-      place-items: center;
-      color: #94a3b8;
-      font-size: 13px;
-      position: relative;
-    }
-    .cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
-    .badge {
-      position: absolute; top: 8px; left: 8px;
-      padding: 3px 7px; border-radius: 999px;
-      font-size: 10px; font-weight: 600; text-transform: uppercase;
-      letter-spacing: 0.4px;
-      background: rgba(14, 17, 22, 0.8);
-      border: 1px solid var(--border);
-      color: #cbd5e1;
-    }
-    .badge.managed { color: #86efac; border-color: #166534; }
-    .body { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 8px; flex: 1; }
-    .name { font-size: 15px; font-weight: 650; line-height: 1.25; word-break: break-word; }
-    .id { color: var(--muted); font-size: 12px; }
-    .path { color: var(--muted); font-size: 11px; word-break: break-all; line-height: 1.35; flex: 1; }
-    .actions { display: flex; gap: 8px; flex-wrap: wrap; }
-    .actions button { padding: 7px 9px; font-size: 12px; flex: 1; }
-    .empty {
-      text-align: center; padding: 60px 20px; color: var(--muted);
-      border: 1px dashed var(--border); border-radius: 14px;
-    }
-    .tabs { display: flex; gap: 6px; margin-right: 6px; }
-    .tab.active { background: var(--panel-2); border-color: var(--accent); color: #fff; }
-    .settings-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
-    .settings-head h2 { margin: 0 0 4px; font-size: 18px; }
-    .muted { color: var(--muted); font-size: 13px; margin: 0; }
-    .settings-list { display: flex; flex-direction: column; gap: 10px; }
-    .setting-row {
-      display: grid;
-      grid-template-columns: minmax(190px, 1.1fr) minmax(220px, 1.6fr) auto;
-      gap: 12px;
-      align-items: center;
-      padding: 10px 12px;
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      background: var(--panel);
-    }
-    .setting-label { font-size: 13px; font-weight: 600; word-break: break-word; }
-    .setting-key { display: block; color: var(--muted); font-size: 11px; font-weight: 400; margin-top: 2px; }
-    .setting-heading { display: flex; align-items: center; }
-    .setting-control { display: flex; align-items: center; gap: 8px; min-width: 0; }
-    .setting-control input[type="text"], .setting-control input[type="password"] {
-      width: 100%;
-      padding: 8px 10px;
-      border-radius: 8px;
-      border: 1px solid var(--border);
-      background: var(--panel-2);
-      color: var(--text);
-      outline: none;
-      font-size: 13px;
-    }
-    .setting-control input:focus { border-color: var(--accent); }
-    .setting-control input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent); }
-    .setting-control select {
-      width: 100%;
-      padding: 8px 10px;
-      border-radius: 8px;
-      border: 1px solid var(--border);
-      background: var(--panel-2);
-      color: var(--text);
-      outline: none;
-      font-size: 13px;
-    }
-    .setting-control select:focus { border-color: var(--accent); }
-    .setting-row .tag {
-      font-size: 10px; text-transform: uppercase; letter-spacing: 0.4px;
-      color: var(--muted); margin-left: 8px;
-    }
-    .add-form { display: flex; flex-direction: column; gap: 16px; }
-    .form-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-      gap: 12px;
-    }
-    .form-grid label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #cbd5e1; }
-    .form-grid input, .form-grid select {
-      padding: 9px 10px;
-      border-radius: 8px;
-      border: 1px solid var(--border);
-      background: var(--panel);
-      color: var(--text);
-      outline: none;
-      font-size: 13px;
-    }
-    .form-grid input:focus, .form-grid select:focus { border-color: var(--accent); }
-    .required { color: #f87171; }
-    .check-line { display: flex; align-items: center; gap: 8px; padding: 8px 0; font-size: 13px; }
-    .add-options { display: flex; flex-wrap: wrap; gap: 16px; font-size: 13px; color: #cbd5e1; }
-    .add-options label { display: flex; align-items: center; gap: 7px; }
-    .tasks { display: flex; flex-direction: column; gap: 12px; }
-    .fix-subhead { margin-top: 4px; }
-    .fix-subhead h3 { margin: 0 0 4px; font-size: 15px; }
-    .fix-crack-grid { max-width: 520px; }
-    .dlc-box { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); }
-    .dlc-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; padding: 6px 8px; border-radius: 8px; background: var(--panel-2); }
-    .dlc-name { font-weight: 600; }
-    .dlc-id { color: var(--muted); font-size: 12px; }
-    .dlc-kind { margin-left: auto; font-size: 11px; text-transform: uppercase; letter-spacing: 0.4px; color: var(--muted); }
-    .dlc-local { color: #86efac; font-size: 11px; text-transform: uppercase; letter-spacing: 0.4px; }
-    .queue-panel { display: flex; flex-direction: column; gap: 14px; }
-    .queue-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .queue-summary { color: var(--muted); font-size: 13px; }
-    .queue-list { display: flex; flex-direction: column; gap: 8px; }
-    .queue-row { border: 1px solid var(--border); border-radius: 10px; background: var(--panel); padding: 10px 12px; display: flex; flex-direction: column; gap: 7px; }
-    .queue-row-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .queue-name { font-size: 13px; font-weight: 650; }
-    .queue-appid { color: var(--muted); font-size: 12px; }
-    .queue-state { margin-left: auto; font-size: 11px; text-transform: uppercase; letter-spacing: 0.4px; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--border); color: #cbd5e1; }
-    .queue-state.downloading { color: #93c5fd; border-color: #1d4ed8; }
-    .queue-state.queued { color: #fcd34d; border-color: #92400e; }
-    .queue-state.done { color: #86efac; border-color: #166534; }
-    .queue-state.failed { color: #fca5a5; border-color: #7f1d1d; }
-    .queue-meta { color: var(--muted); font-size: 11px; }
-    .queue-progress-track { height: 6px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--border); overflow: hidden; }
-    .queue-progress-bar { height: 100%; width: 0%; background: linear-gradient(90deg, #2563eb, #7c3aed); transition: width 160ms ease; }
-    .queue-error { color: #fca5a5; font-size: 12px; word-break: break-word; }
-    .queue-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-    .queue-actions button { padding: 6px 9px; font-size: 12px; }
-    .queue-enqueue { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; align-items: end; }
-    .queue-enqueue label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #cbd5e1; }
-    .queue-enqueue input, .queue-enqueue select { padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); color: var(--text); outline: none; font-size: 13px; }
-    .progress-wrap { display: flex; flex-direction: column; gap: 6px; }
-    .progress-label { color: var(--muted); font-size: 12px; }
-    .progress-track { height: 8px; border-radius: 999px; background: var(--panel); border: 1px solid var(--border); overflow: hidden; }
-    .progress-bar { height: 100%; width: 0%; background: linear-gradient(90deg, #2563eb, #7c3aed); transition: width 160ms ease; }
-    .log-box {
-      margin: 0;
-      min-height: 180px;
-      max-height: 320px;
-      overflow: auto;
-      padding: 12px;
-      border-radius: 10px;
-      border: 1px solid var(--border);
-      background: #0b0e13;
-      color: #cbd5e1;
-      font-size: 12px;
-      line-height: 1.45;
-      white-space: pre-wrap;
-      word-break: break-word;
-    }
-    .store-panel { display: flex; flex-direction: column; gap: 12px; }
-    .store-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .store-toolbar input[type="search"], .store-hubcap input, .store-toolbar select {
-      padding: 9px 10px;
-      border-radius: 8px;
-      border: 1px solid var(--border);
-      background: var(--panel);
-      color: var(--text);
-      outline: none;
-      font-size: 13px;
-    }
-    .store-toolbar input[type="search"] { width: 260px; }
-    .store-toolbar input[type="search"]:focus, .store-hubcap input:focus, .store-toolbar select:focus { border-color: var(--accent); }
-    .store-hubcap { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .store-hubcap input { width: 280px; }
-    .store-status { color: var(--muted); font-size: 12px; }
-    .store-tags { color: var(--muted); font-size: 11px; line-height: 1.35; }
-    .store-pager { display: flex; align-items: center; justify-content: center; gap: 12px; color: var(--muted); font-size: 13px; }
-    .cloud-panel { display: flex; flex-direction: column; gap: 14px; }
-    .cloud-toolbar { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
-    .cloud-toolbar label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #cbd5e1; }
-    .cloud-toolbar select, .cloud-toolbar input[type="text"] {
-      padding: 8px 10px;
-      border-radius: 8px;
-      border: 1px solid var(--border);
-      background: var(--panel);
-      color: var(--text);
-      outline: none;
-      font-size: 13px;
-    }
-    .cloud-toolbar input[type="text"]:focus, .cloud-toolbar select:focus { border-color: var(--accent); }
-    .cloud-entry-main { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .cloud-entry-main input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--accent); }
-    .cloud-source-list { color: var(--muted); font-size: 11px; line-height: 1.4; word-break: break-word; }
-    .cloud-section-title { margin: 4px 0 0; font-size: 14px; font-weight: 650; }
-    .shell-panel { display: flex; flex-direction: column; gap: 12px; margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--border); }
-    .toast {
-      position: fixed; bottom: 22px; right: 22px;
-      background: var(--panel-2); border: 1px solid var(--border);
-      color: var(--text); padding: 12px 16px; border-radius: 10px;
-      max-width: 420px; box-shadow: 0 10px 30px rgba(0,0,0,0.35);
-      opacity: 0; transform: translateY(8px); transition: all 160ms ease;
-      pointer-events: none; font-size: 13px;
-    }
-    .toast.show { opacity: 1; transform: translateY(0); }
-  </style>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="screens.css">
 </head>
 <body>
-  <header>
-    <div class="brand">
-      <div class="logo">SM</div>
-      <div>
-        <h1>SteaMidra</h1>
-        <small id="version">Rust desktop shell</small>
-      </div>
-    </div>
-    <div class="toolbar">
-      <div class="tabs">
-        <button id="tab-library" class="tab active">Library</button>
-        <button id="tab-store" class="tab">Store</button>
-        <button id="tab-add" class="tab">Add Game</button>
-        <button id="tab-older" class="tab">Older Version</button>
-        <button id="tab-fix" class="tab">Fix Game</button>
-        <button id="tab-downloads" class="tab">Downloads</button>
-        <button id="tab-cloud" class="tab">Cloud Saves</button>
-        <button id="tab-tools" class="tab">Tools</button>
-        <button id="tab-settings" class="tab">Settings</button>
-      </div>
-      <input id="search" type="search" placeholder="Search games..." autocomplete="off">
-      <button id="update-badge" type="button" hidden>Update available</button>
-      <button id="refresh" class="primary">Refresh</button>
-    </div>
-  </header>
 
-  <main>
-    <section id="view-library">
+  <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"/></symbol>
+    <symbol id="i-store" viewBox="0 0 24 24"><path d="M5 8h14l1 12H4L5 8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></symbol>
+    <symbol id="i-library" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="4"/><path d="M8 10v4M6 12h4"/><circle cx="16" cy="11" r="1"/><circle cx="18" cy="13" r="1"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v11m0 0 4-4m-4 4-4-4M4 17v3h16v-3"/></symbol>
+    <symbol id="i-history" viewBox="0 0 24 24"><path d="M4 5v5h5"/><path d="M5.5 10A8 8 0 1 1 4 14"/><path d="M12 8v5l3 2"/></symbol>
+    <symbol id="i-build" viewBox="0 0 24 24"><path d="M14.5 6.5a4 4 0 0 0-5 5L4 17l3 3 5.5-5.5a4 4 0 0 0 5-5l-2.5 2.5-2-2z"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 0 0 .7-7.9A6 6 0 0 0 6 9.5 4.5 4.5 0 0 0 7 18z"/></symbol>
+    <symbol id="i-add" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8v8M8 12h8"/></symbol>
+    <symbol id="i-tools" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></symbol>
+    <symbol id="i-logs" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 10 3 2-3 2M13 14h4"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 6v5h-5"/><path d="M19 11A8 8 0 1 0 20 15"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7h7l2 2h9v10H3z"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></symbol>
+    <symbol id="i-restart" viewBox="0 0 24 24"><path d="M20 7v5h-5"/><path d="M19 12A8 8 0 1 0 8 19"/></symbol>
+  </svg>
+
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div>
+        <div class="brand-bar">
+          <div class="brand-mark"><svg class="icon" aria-hidden="true"><use href="#i-home"/></svg></div>
+          <span class="brand-name">SteaMidra</span>
+          <span id="version" class="brand-version">v6.10.1</span>
+        </div>
+        <nav class="nav" aria-label="Main navigation">
+          <button id="tab-home" class="nav-item active" type="button"><svg class="icon" aria-hidden="true"><use href="#i-home"/></svg><span class="nav-label">Home</span></button>
+          <button id="tab-store" class="nav-item" type="button"><svg class="icon" aria-hidden="true"><use href="#i-store"/></svg><span class="nav-label">Store</span></button>
+          <button id="tab-library" class="nav-item" type="button"><svg class="icon" aria-hidden="true"><use href="#i-library"/></svg><span class="nav-label">Library</span></button>
+          <button id="tab-downloads" class="nav-item" type="button"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg><span class="nav-label">Downloads</span></button>
+          <button id="tab-older" class="nav-item" type="button"><svg class="icon" aria-hidden="true"><use href="#i-history"/></svg><span class="nav-label">Downgrade</span></button>
+          <button id="tab-fix" class="nav-item" type="button"><svg class="icon" aria-hidden="true"><use href="#i-build"/></svg><span class="nav-label">Fix Game</span></button>
+          <button id="tab-cloud" class="nav-item" type="button"><svg class="icon" aria-hidden="true"><use href="#i-cloud"/></svg><span class="nav-label">Cloud Saves</span></button>
+          <div class="nav-divider"></div>
+          <button id="tab-add" class="nav-item" type="button"><svg class="icon" aria-hidden="true"><use href="#i-add"/></svg><span class="nav-label">Add Game</span></button>
+          <button id="tab-tools" class="nav-item" type="button"><svg class="icon" aria-hidden="true"><use href="#i-tools"/></svg><span class="nav-label">Tools</span></button>
+          <div class="nav-divider"></div>
+          <button id="tab-settings" class="nav-item" type="button"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg><span class="nav-label">Settings</span></button>
+          <button id="tab-logs" class="nav-item" type="button"><svg class="icon" aria-hidden="true"><use href="#i-logs"/></svg><span class="nav-label">Logs</span></button>
+        </nav>
+      </div>
+      <div class="sidebar-footer">
+        <div class="connection-line">
+          <span id="sidebar-steam-dot" class="status-dot"></span>
+          <span id="sidebar-steam-status">Steam not detected</span>
+        </div>
+      </div>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar">
+        <div class="page-heading">
+          <h1 id="page-title">Welcome to SteaMidra</h1>
+          <p id="page-subtitle">Steam game setup and manifest tool</p>
+        </div>
+        <div class="topbar-actions">
+          <input id="search" type="search" placeholder="Search games..." autocomplete="off">
+          <button id="update-badge" type="button" hidden>Update available</button>
+          <button id="refresh" class="primary" type="button">Refresh</button>
+        </div>
+      </header>
+
+      <main>
+        <section id="view-home">
+          <div class="stat-grid">
+            <div class="stat-card"><span class="stat-label">Games</span><span id="home-stat-games" class="stat-value">0</span><span id="home-stat-games-detail" class="stat-detail">Steam library</span></div>
+            <div class="stat-card"><span class="stat-label">Queue</span><span id="home-stat-queue" class="stat-value">0</span><span id="home-stat-queue-detail" class="stat-detail">Idle</span></div>
+            <div class="stat-card"><span class="stat-label">Shell</span><span id="home-stat-version" class="stat-value">v6.10.1</span><span class="stat-detail">Rust desktop</span></div>
+            <div class="stat-card"><span class="stat-label">Steam</span><span id="home-stat-steam" class="stat-value">Detecting</span><span id="home-stat-steam-detail" class="stat-detail">Library root</span></div>
+          </div>
+          <div class="home-layout">
+            <div class="home-column">
+              <div class="panel-card">
+                <div class="card-head">
+                  <div><h3>Target Game</h3><p>Select an installed or managed game to act on.</p></div>
+                  <span id="home-game-count" class="pill-count">0 games</span>
+                </div>
+                <div class="home-search-row">
+                  <input id="home-game-search" type="search" placeholder="Search games..." autocomplete="off">
+                  <button id="home-refresh-games" type="button" class="primary"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg><span>Refresh</span></button>
+                </div>
+                <div id="home-game-list" class="home-game-list"></div>
+              </div>
+              <div class="panel-card">
+                <div class="card-head">
+                  <div><h3>Live Log</h3><p>Recent desktop activity</p></div>
+                  <button id="home-open-logs" type="button">Open Logs</button>
+                </div>
+                <pre id="home-live-log" class="home-log-preview">No activity yet.</pre>
+              </div>
+            </div>
+            <div class="home-column">
+              <div class="panel-card">
+                <div class="card-head"><div><h3>Quick Start</h3><p>Common tasks, one click away</p></div></div>
+                <div class="action-grid">
+                  <button id="home-action-add" class="action-card" type="button"><svg class="icon" aria-hidden="true"><use href="#i-add"/></svg><strong>Add Game</strong><span>Lua, manifests and optional content download</span></button>
+                  <button id="home-action-store" class="action-card" type="button"><svg class="icon" aria-hidden="true"><use href="#i-store"/></svg><strong>Store</strong><span>Browse and search the game catalog</span></button>
+                  <button id="home-action-fix" class="action-card" type="button"><svg class="icon" aria-hidden="true"><use href="#i-build"/></svg><strong>Fix Game</strong><span>Apply Goldberg and remove DRM</span></button>
+                  <button id="home-action-older" class="action-card" type="button"><svg class="icon" aria-hidden="true"><use href="#i-history"/></svg><strong>Downgrade</strong><span>Pin an older build from SteamDB</span></button>
+                  <button id="home-action-downloads" class="action-card" type="button"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg><strong>Downloads</strong><span>Manage the download queue</span></button>
+                  <button id="home-action-cloud" class="action-card" type="button"><svg class="icon" aria-hidden="true"><use href="#i-cloud"/></svg><strong>Cloud Saves</strong><span>Back up and restore save files</span></button>
+                  <button id="home-action-tools" class="action-card" type="button"><svg class="icon" aria-hidden="true"><use href="#i-tools"/></svg><strong>Tools</strong><span>DLC unlockers and Linux setup</span></button>
+                  <button id="home-action-settings" class="action-card" type="button"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg><strong>Settings</strong><span>Themes, language and preferences</span></button>
+                </div>
+              </div>
+              <div class="info-banner"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span>Store metadata, manifests, downloads and cloud saves all run through the Rust core. Use the sidebar to switch workspaces; logs from every screen are collected in Logs.</span></div>
+            </div>
+          </div>
+        </section>
+
+    <section id="view-library" hidden>
       <div class="meta">
         <span>Steam: <code id="steam-path">detecting...</code></span>
         <span>Data: <code id="data-dir">detecting...</code></span>
@@ -716,31 +514,83 @@
         <pre id="tools-log" class="log-box">Ready.</pre>
       </div>
     </section>
-    <section id="view-settings" hidden>
-      <div class="settings-head">
-        <div>
-          <h2>Settings</h2>
-          <p class="muted">Preferences are stored in <code>settings.bin</code> under the data directory.</p>
-        </div>
-      </div>
-      <div id="settings-list" class="settings-list"></div>
-      <div class="shell-panel">
-        <h3 class="cloud-section-title">About &amp; Updates</h3>
-        <div class="cloud-toolbar">
-          <span id="shell-version" class="queue-summary">Version</span>
-          <button id="update-check" type="button" class="primary">Check for updates</button>
-          <span id="update-status" class="queue-summary">Not checked.</span>
-        </div>
-        <div id="update-result" class="dlc-box" hidden></div>
-        <h3 class="cloud-section-title">midra:// protocol</h3>
-        <div class="cloud-toolbar">
-          <span id="uri-status" class="queue-summary">Checking...</span>
-          <button id="uri-register" type="button">Register protocol</button>
-          <button id="uri-unregister" type="button">Unregister protocol</button>
-        </div>
-      </div>
-    </section>
-  </main>
+
+        <section id="view-settings" hidden>
+          <div class="settings-tabs" id="settings-tabs" role="tablist">
+            <button class="settings-tab active" data-settings-tab="theme" type="button">Theme</button>
+            <button class="settings-tab" data-settings-tab="preferences" type="button">Preferences</button>
+            <button class="settings-tab" data-settings-tab="paths" type="button">Paths &amp; Keys</button>
+            <button class="settings-tab" data-settings-tab="downloads" type="button">Downloads &amp; Backup</button>
+            <button class="settings-tab" data-settings-tab="updates" type="button">Updates &amp; About</button>
+          </div>
+          <div id="settings-panel-theme" class="settings-panel">
+            <div class="panel-card">
+              <div class="card-head"><div><h3>Theme</h3><p>Select a palette or customize background and accent.</p></div></div>
+              <div class="theme-filter-row" id="theme-filters">
+                <button class="theme-filter active" data-theme-filter="all" type="button">All</button>
+                <button class="theme-filter" data-theme-filter="dark" type="button">Dark</button>
+                <button class="theme-filter" data-theme-filter="light" type="button">Light</button>
+              </div>
+              <div id="theme-grid" class="theme-grid"></div>
+            </div>
+            <div class="panel-card">
+              <div class="card-head"><div><h3>Custom Background</h3><p>Use a local image and accent color on top of the selected theme.</p></div></div>
+              <div class="custom-appearance-grid">
+                <label>Background image path
+                  <input id="theme-background-input" type="text" placeholder="C:\Users\...\background.jpg" autocomplete="off">
+                </label>
+                <label>Accent color
+                  <div class="custom-accent-row"><input id="theme-accent-input" type="color" value="#4edea3"></div>
+                </label>
+                <button id="theme-apply" class="primary" type="button">Apply</button>
+                <button id="theme-clear" type="button">Clear</button>
+              </div>
+            </div>
+          </div>
+          <div id="settings-panel-general" class="settings-panel" hidden>
+            <div id="settings-list" class="settings-list"></div>
+          </div>
+          <div id="settings-panel-about" class="settings-panel" hidden>
+            <div class="panel-card shell-panel">
+              <div class="card-head"><div><h3>About &amp; Updates</h3><p>Application version, GitHub releases and protocol registration.</p></div></div>
+              <div class="cloud-toolbar">
+                <span id="shell-version" class="queue-summary">Version</span>
+                <button id="update-check" type="button" class="primary">Check for updates</button>
+                <span id="update-status" class="queue-summary">Not checked.</span>
+              </div>
+              <div id="update-result" class="dlc-box" hidden></div>
+              <h3 class="cloud-section-title">midra:// protocol</h3>
+              <div class="cloud-toolbar">
+                <span id="uri-status" class="queue-summary">Checking...</span>
+                <button id="uri-register" type="button">Register protocol</button>
+                <button id="uri-unregister" type="button">Unregister protocol</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="view-logs" hidden>
+          <div class="logs-panel">
+            <div class="logs-toolbar">
+              <div class="log-filters" id="log-filters">
+                <button class="log-filter active" data-log-level="all" type="button">ALL</button>
+                <button class="log-filter" data-log-level="info" type="button">INFO</button>
+                <button class="log-filter" data-log-level="debug" type="button">DEBU</button>
+                <button class="log-filter" data-log-level="warn" type="button">WARN</button>
+                <button class="log-filter" data-log-level="error" type="button">ERRO</button>
+              </div>
+              <div class="actions">
+                <span id="log-count" class="muted-inline">0 entries</span>
+                <button id="log-copy" type="button">Copy</button>
+                <button id="log-clear" type="button">Clear</button>
+              </div>
+            </div>
+            <div id="log-list" class="log-list"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
 
   <div id="toast" class="toast"></div>
   <script src="app.js"></script>

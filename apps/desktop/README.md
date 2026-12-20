@@ -4,6 +4,20 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
 
 ## Current slices
 
+### UI shell (Stitch reference)
+
+- Layout and tokens follow `crates/sff-gui/stitch_modern_gui_overhaul`: 232px sidebar
+  navigation rail, sticky page header, Material 3 dark/light surfaces, mint accent, and
+  responsive collapsed rail on narrow windows.
+- Home dashboard shows library/queue/Steam status, a searchable target-game list with
+  Fix/Downgrade handoffs, quick-action cards and a live log preview.
+- Logs collects events from every workspace with ALL/INFO/DEBU/WARN/ERRO filters, copy and
+  clear actions.
+- Settings is grouped into Theme, Preferences, Paths & Keys, Downloads & Backup and
+  Updates & About tabs; Theme offers 12 palettes plus custom background image and accent
+  color persisted in `settings.bin`.
+- Styles live in `styles.css` (design tokens/common) and `screens.css` (view-specific).
+
 ### Library
 
 - Scans Steam libraries for installed games and managed Lua entries.

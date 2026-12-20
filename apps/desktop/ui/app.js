@@ -12,6 +12,12 @@ const steamPathEl = document.getElementById("steam-path");
 const dataDirEl = document.getElementById("data-dir");
 const countEl = document.getElementById("count");
 const versionEl = document.getElementById("version");
+const pageTitle = document.getElementById("page-title");
+const pageSubtitle = document.getElementById("page-subtitle");
+const sidebarSteamDot = document.getElementById("sidebar-steam-dot");
+const sidebarSteamStatus = document.getElementById("sidebar-steam-status");
+const tabHome = document.getElementById("tab-home");
+const tabLogs = document.getElementById("tab-logs");
 const tabLibrary = document.getElementById("tab-library");
 const tabStore = document.getElementById("tab-store");
 const tabAdd = document.getElementById("tab-add");
@@ -21,6 +27,8 @@ const tabDownloads = document.getElementById("tab-downloads");
 const tabCloud = document.getElementById("tab-cloud");
 const tabTools = document.getElementById("tab-tools");
 const tabSettings = document.getElementById("tab-settings");
+const viewHome = document.getElementById("view-home");
+const viewLogs = document.getElementById("view-logs");
 const viewLibrary = document.getElementById("view-library");
 const viewStore = document.getElementById("view-store");
 const viewAdd = document.getElementById("view-add");
@@ -31,6 +39,34 @@ const viewCloud = document.getElementById("view-cloud");
 const viewTools = document.getElementById("view-tools");
 const viewSettings = document.getElementById("view-settings");
 const settingsList = document.getElementById("settings-list");
+const settingsTabs = document.getElementById("settings-tabs");
+const settingsPanelTheme = document.getElementById("settings-panel-theme");
+const settingsPanelGeneral = document.getElementById("settings-panel-general");
+const settingsPanelAbout = document.getElementById("settings-panel-about");
+const themeFilters = document.getElementById("theme-filters");
+const themeGrid = document.getElementById("theme-grid");
+const themeBackgroundInput = document.getElementById("theme-background-input");
+const themeAccentInput = document.getElementById("theme-accent-input");
+const themeApply = document.getElementById("theme-apply");
+const themeClear = document.getElementById("theme-clear");
+const homeStatGames = document.getElementById("home-stat-games");
+const homeStatGamesDetail = document.getElementById("home-stat-games-detail");
+const homeStatQueue = document.getElementById("home-stat-queue");
+const homeStatQueueDetail = document.getElementById("home-stat-queue-detail");
+const homeStatVersion = document.getElementById("home-stat-version");
+const homeStatSteam = document.getElementById("home-stat-steam");
+const homeStatSteamDetail = document.getElementById("home-stat-steam-detail");
+const homeGameCount = document.getElementById("home-game-count");
+const homeGameSearch = document.getElementById("home-game-search");
+const homeRefreshGames = document.getElementById("home-refresh-games");
+const homeGameList = document.getElementById("home-game-list");
+const homeLiveLog = document.getElementById("home-live-log");
+const homeOpenLogs = document.getElementById("home-open-logs");
+const logFilters = document.getElementById("log-filters");
+const logCount = document.getElementById("log-count");
+const logCopy = document.getElementById("log-copy");
+const logClear = document.getElementById("log-clear");
+const logList = document.getElementById("log-list");
 const addForm = document.getElementById("add-form");
 const addAppId = document.getElementById("add-app-id");
 const addName = document.getElementById("add-name");
@@ -183,7 +219,41 @@ const uriUnregister = document.getElementById("uri-unregister");
 
 let games = [];
 let settingsFields = [];
-let currentView = "library";
+let currentView = "home";
+let globalLogs = [];
+let logFilter = "all";
+let currentSettingsTab = "theme";
+let themeFilter = "all";
+let currentTheme = "dark";
+let customBackground = "";
+let customAccent = "";
+const THEMES = [
+  { id: "dark", name: "Precision Dark", group: "dark", bg: "#121413", accent: "#4edea3" },
+  { id: "nord", name: "Nord", group: "dark", bg: "#2e3440", accent: "#88c0d0" },
+  { id: "dracula", name: "Dracula", group: "dark", bg: "#282a36", accent: "#bd93f9" },
+  { id: "amoled", name: "AMOLED", group: "dark", bg: "#000000", accent: "#9b6cff" },
+  { id: "cherry", name: "Cherry", group: "dark", bg: "#1a0a0a", accent: "#e84040" },
+  { id: "sunset", name: "Sunset", group: "dark", bg: "#1a0f0a", accent: "#e88040" },
+  { id: "forest", name: "Forest", group: "dark", bg: "#0a1a0a", accent: "#40e840" },
+  { id: "cyberpunk", name: "Cyberpunk", group: "dark", bg: "#0a0a1a", accent: "#ff006a" },
+  { id: "pink", name: "Pink", group: "dark", bg: "#1a0a18", accent: "#e84393" },
+  { id: "grape", name: "Grape", group: "dark", bg: "#120a1a", accent: "#8040e8" },
+  { id: "light", name: "Light", group: "light", bg: "#f9f9f7", accent: "#006c49" },
+  { id: "pastel", name: "Pastel", group: "light", bg: "#faf0e6", accent: "#c76d3f" },
+];
+const PAGE_META = {
+  home: { title: "Welcome to SteaMidra", subtitle: "Steam game setup and manifest tool" },
+  store: { title: "Store", subtitle: "Browse and download games" },
+  library: { title: "Library", subtitle: "Your downloaded and installed games" },
+  add: { title: "Add Game", subtitle: "Install Lua, manifests and optionally content" },
+  older: { title: "Downgrade Game", subtitle: "Pin an installed game to an older build using a SteamDB Build ID" },
+  fix: { title: "Fix Game", subtitle: "Apply emulators, remove SteamStub DRM, and manage DLC" },
+  queue: { title: "Downloads", subtitle: "Active downloads, queue controls, and history" },
+  cloud: { title: "Cloud Saves", subtitle: "Backup and restore Steam and emulator save files" },
+  tools: { title: "Tools & Linux Setup", subtitle: "DLC unlockers and Linux maintenance actions" },
+  settings: { title: "Settings", subtitle: "Configure SteaMidra preferences, API keys, themes and backups" },
+  logs: { title: "Logs", subtitle: "Diagnostic output and runtime event stream" },
+};
 let toastTimer = null;
 let activeAddAppId = null;
 let queueView = { items: [], paused: false, concurrency: 3 };
@@ -237,6 +307,8 @@ function showToast(message) {
 
 function switchView(view) {
   currentView = view;
+  viewHome.hidden = view !== "home";
+  viewLogs.hidden = view !== "logs";
   viewLibrary.hidden = view !== "library";
   viewStore.hidden = view !== "store";
   viewAdd.hidden = view !== "add";
@@ -246,6 +318,8 @@ function switchView(view) {
   viewCloud.hidden = view !== "cloud";
   viewTools.hidden = view !== "tools";
   viewSettings.hidden = view !== "settings";
+  tabHome.classList.toggle("active", view === "home");
+  tabLogs.classList.toggle("active", view === "logs");
   tabLibrary.classList.toggle("active", view === "library");
   tabStore.classList.toggle("active", view === "store");
   tabAdd.classList.toggle("active", view === "add");
@@ -255,8 +329,13 @@ function switchView(view) {
   tabCloud.classList.toggle("active", view === "cloud");
   tabTools.classList.toggle("active", view === "tools");
   tabSettings.classList.toggle("active", view === "settings");
+  const meta = PAGE_META[view] || PAGE_META.home;
+  pageTitle.textContent = t(meta.title);
+  pageSubtitle.textContent = t(meta.subtitle);
   searchEl.style.display = view === "library" ? "" : "none";
-  refreshBtn.style.display = view === "library" ? "" : "none";
+  refreshBtn.style.display = view === "library" || view === "home" ? "" : "none";
+  if (view === "home") refreshHome();
+  if (view === "logs") renderLogs();
   if (view === "settings") loadSettings();
   if (view === "store") initStoreView();
   if (view === "older") populateOlderGames();
@@ -396,6 +475,7 @@ async function loadLibrary() {
     games = await invoke("scan_library");
     populateFixGames();
     render();
+    if (typeof refreshHome === "function") refreshHome();
     if (games.length) {
       setStatus("");
       loadCovers();
@@ -535,11 +615,345 @@ async function refreshInfo() {
     const info = await invoke("app_info");
     steamPathEl.textContent = info.steam_path || "(not detected)";
     dataDirEl.textContent = info.data_dir || "(unknown)";
-    versionEl.textContent = `Rust desktop shell v${info.version}`;
+    versionEl.textContent = `v${info.version}`;
     shellVersion.textContent = `SteaMidra v${info.version}`;
+    homeStatVersion.textContent = `v${info.version}`;
+    const hasSteam = Boolean(info.steam_path);
+    sidebarSteamDot.classList.toggle("ok", hasSteam);
+    sidebarSteamStatus.textContent = hasSteam ? "Steam connected" : "Steam not detected";
+    homeStatSteam.textContent = hasSteam ? "Connected" : "Missing";
+    homeStatSteamDetail.textContent = info.steam_path || "(not detected)";
   } catch (err) {
     console.debug("app_info failed", err);
   }
+}
+
+function normalizeHex(value) {
+  const trimmed = String(value || "").trim();
+  return /^#[0-9a-fA-F]{6}$/.test(trimmed) ? trimmed : "";
+}
+
+function pathToFileUrl(path) {
+  if (!path) return "";
+  if (/^file:/i.test(path)) return path;
+  return "file:///" + String(path).replace(/\\/g, "/").replace(/^\/+/, "");
+}
+
+function applyTheme(themeId) {
+  const found = THEMES.some((theme) => theme.id === themeId) ? themeId : "dark";
+  currentTheme = found;
+  document.documentElement.setAttribute("data-theme", found);
+  renderThemeGrid();
+}
+
+function applyCustomAppearance(background, accent) {
+  customBackground = String(background || "").trim();
+  customAccent = normalizeHex(accent);
+  if (customBackground) {
+    const url = pathToFileUrl(customBackground).replace(/"/g, "%22");
+    document.documentElement.style.setProperty("--custom-bg-image", `url("${url}")`);
+  } else {
+    document.documentElement.style.removeProperty("--custom-bg-image");
+  }
+  if (customAccent) {
+    document.documentElement.style.setProperty("--primary", customAccent);
+  } else {
+    document.documentElement.style.removeProperty("--primary");
+  }
+}
+
+function renderThemeGrid() {
+  if (!themeGrid) return;
+  themeGrid.replaceChildren();
+  const visible = THEMES.filter((theme) => themeFilter === "all" || theme.group === themeFilter);
+  for (const theme of visible) {
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = "theme-card" + (theme.id === currentTheme ? " active" : "");
+    card.dataset.themeId = theme.id;
+    const swatch = document.createElement("div");
+    swatch.className = "theme-swatch";
+    swatch.style.background = theme.bg;
+    swatch.style.setProperty("--swatch-accent", theme.accent);
+    card.appendChild(swatch);
+    const meta = document.createElement("div");
+    meta.className = "theme-meta";
+    const name = document.createElement("span");
+    name.className = "theme-name";
+    name.textContent = theme.name;
+    const tag = document.createElement("span");
+    tag.className = "theme-tag";
+    tag.textContent = theme.id === currentTheme ? "ACTIVE" : theme.group.toUpperCase();
+    meta.append(name, tag);
+    card.appendChild(meta);
+    card.addEventListener("click", async () => {
+      applyTheme(theme.id);
+      const field = settingsFields.find((item) => item.key === "theme");
+      if (field) field.value = theme.id;
+      if (invoke) {
+        try {
+          await invoke("set_setting", { key: "theme", value: theme.id });
+        } catch (err) {
+          showToast(`Save failed: ${err}`);
+          return;
+        }
+      }
+      showToast(`Theme: ${theme.name}`);
+    });
+    themeGrid.appendChild(card);
+  }
+}
+
+async function initTheme() {
+  applyTheme(currentTheme);
+  if (!invoke) return;
+  try {
+    const storedTheme = await invoke("get_setting", { key: "theme" });
+    if (storedTheme) applyTheme(storedTheme);
+    const background = await invoke("get_setting", { key: "custom_background_image" });
+    const accent = await invoke("get_setting", { key: "custom_accent_color" });
+    if (themeBackgroundInput) themeBackgroundInput.value = background || "";
+    if (themeAccentInput && normalizeHex(accent)) themeAccentInput.value = accent;
+    applyCustomAppearance(background || "", accent || "");
+  } catch (err) {
+    console.debug("theme load failed", err);
+  }
+}
+
+function syncThemeFromFields() {
+  const themeField = settingsFields.find((item) => item.key === "theme");
+  if (themeField && themeField.value) applyTheme(themeField.value);
+  const backgroundField = settingsFields.find((item) => item.key === "custom_background_image");
+  const accentField = settingsFields.find((item) => item.key === "custom_accent_color");
+  const background = backgroundField ? backgroundField.value || "" : "";
+  const accent = accentField ? accentField.value || "" : "";
+  if (themeBackgroundInput) themeBackgroundInput.value = background;
+  if (themeAccentInput && normalizeHex(accent)) themeAccentInput.value = accent;
+  applyCustomAppearance(background, accent);
+}
+
+async function handleThemeApply() {
+  const background = themeBackgroundInput.value.trim();
+  const accent = normalizeHex(themeAccentInput.value);
+  applyCustomAppearance(background, accent);
+  if (invoke) {
+    try {
+      await invoke("set_setting", { key: "custom_background_image", value: background });
+      await invoke("set_setting", { key: "custom_accent_color", value: accent });
+      const backgroundField = settingsFields.find((item) => item.key === "custom_background_image");
+      if (backgroundField) backgroundField.value = background;
+      const accentField = settingsFields.find((item) => item.key === "custom_accent_color");
+      if (accentField) accentField.value = accent;
+    } catch (err) {
+      showToast(`Save failed: ${err}`);
+      return;
+    }
+  }
+  showToast("Appearance saved");
+}
+
+async function handleThemeClear() {
+  if (themeBackgroundInput) themeBackgroundInput.value = "";
+  if (themeAccentInput) themeAccentInput.value = "#4edea3";
+  applyCustomAppearance("", "");
+  if (invoke) {
+    try {
+      await invoke("set_setting", { key: "custom_background_image", value: "" });
+      await invoke("set_setting", { key: "custom_accent_color", value: "" });
+      const backgroundField = settingsFields.find((item) => item.key === "custom_background_image");
+      if (backgroundField) backgroundField.value = "";
+      const accentField = settingsFields.find((item) => item.key === "custom_accent_color");
+      if (accentField) accentField.value = "";
+    } catch (err) {
+      showToast(`Save failed: ${err}`);
+      return;
+    }
+  }
+  showToast("Appearance cleared");
+}
+
+function formatLogTime(date) {
+  return date.toTimeString().slice(0, 8);
+}
+
+function logLevelForLine(text) {
+  const lower = String(text).toLowerCase();
+  if (lower.includes("[error]") || lower.includes("error") || lower.includes("erro") || lower.includes("failed") || lower.includes("exception")) {
+    return "error";
+  }
+  if (lower.includes("warn")) return "warn";
+  if (lower.includes("debug") || lower.includes("debu")) return "debug";
+  return "info";
+}
+
+function recordGlobalLog(line, source = "desktop") {
+  const text = String(line ?? "");
+  if (!text.trim()) return;
+  globalLogs.push({
+    time: formatLogTime(new Date()),
+    level: logLevelForLine(text),
+    source,
+    line: text,
+  });
+  if (globalLogs.length > 2000) globalLogs.splice(0, globalLogs.length - 2000);
+  renderHomeLiveLog();
+  if (currentView === "logs") renderLogs();
+}
+
+function renderHomeLiveLog() {
+  if (!homeLiveLog) return;
+  if (!globalLogs.length) {
+    homeLiveLog.textContent = "No activity yet.";
+    return;
+  }
+  const recent = globalLogs.slice(-8);
+  homeLiveLog.textContent = recent
+    .map((entry) => `${entry.time} [${entry.level.toUpperCase()}] ${entry.line}`)
+    .join("\n");
+  homeLiveLog.scrollTop = homeLiveLog.scrollHeight;
+}
+
+function renderLogs() {
+  if (!logList) return;
+  const rows = globalLogs.filter((entry) => logFilter === "all" || entry.level === logFilter);
+  logList.replaceChildren();
+  if (!rows.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty";
+    empty.textContent = logFilter === "all"
+      ? "No log output yet."
+      : `No ${logFilter.toUpperCase()} log entries.`;
+    logList.appendChild(empty);
+  } else {
+    for (const entry of rows) {
+      const row = document.createElement("div");
+      row.className = "log-row";
+      const time = document.createElement("span");
+      time.className = "log-time";
+      time.textContent = entry.time;
+      const level = document.createElement("span");
+      level.className = `log-level ${entry.level}`;
+      level.textContent = entry.level === "debug" ? "DEBU" : entry.level === "error" ? "ERRO" : entry.level.toUpperCase();
+      const message = document.createElement("span");
+      message.className = "log-message";
+      message.textContent = entry.line;
+      row.append(time, level, message);
+      logList.appendChild(row);
+    }
+    logList.scrollTop = logList.scrollHeight;
+  }
+  logCount.textContent = `${rows.length} entr${rows.length === 1 ? "y" : "ies"}`;
+}
+
+async function copyLogs() {
+  const rows = globalLogs.filter((entry) => logFilter === "all" || entry.level === logFilter);
+  const text = rows
+    .map((entry) => `${entry.time} [${entry.level.toUpperCase()}] ${entry.line}`)
+    .join("\n");
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast("Logs copied");
+  } catch (err) {
+    showToast(`Copy failed: ${err}`);
+  }
+}
+
+function renderHomeGames() {
+  if (!homeGameList) return;
+  const query = (homeGameSearch && homeGameSearch.value.trim().toLowerCase()) || "";
+  const filtered = games.filter((game) => {
+    if (!query) return true;
+    return String(game.name || "").toLowerCase().includes(query) || String(game.app_id).includes(query);
+  });
+  homeGameList.replaceChildren();
+  homeGameCount.textContent = `${filtered.length} game${filtered.length === 1 ? "" : "s"}`;
+  if (!filtered.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty";
+    empty.textContent = games.length ? "No games match your search." : "No games found in your Steam libraries.";
+    homeGameList.appendChild(empty);
+    return;
+  }
+  for (const game of filtered.slice(0, 12)) {
+    const row = document.createElement("div");
+    row.className = "home-game-row";
+    const main = document.createElement("div");
+    main.className = "home-game-main";
+    const name = document.createElement("span");
+    name.className = "home-game-name";
+    name.textContent = game.name || `App ${game.app_id}`;
+    const id = document.createElement("span");
+    id.className = "home-game-id";
+    id.textContent = `App ID ${game.app_id}${game.installed ? " - installed" : ""}`;
+    main.append(name, id);
+    row.appendChild(main);
+    const actions = document.createElement("div");
+    actions.className = "home-game-actions";
+    actions.appendChild(makeButton("Fix", "", () => openGameInFix(game)));
+    actions.appendChild(makeButton("Downgrade", "", () => openGameInDowngrade(game)));
+    row.appendChild(actions);
+    homeGameList.appendChild(row);
+  }
+}
+
+function openGameInFix(game) {
+  switchView("fix");
+  populateFixGames();
+  fixAppId.value = String(game.app_id);
+  fixGameName.value = game.name || "";
+  fixGameDir.value = game.path || "";
+  const option = [...fixGameSelect.options].find((item) => item.value === String(game.app_id));
+  if (option) fixGameSelect.value = option.value;
+}
+
+function openGameInDowngrade(game) {
+  switchView("older");
+  populateOlderGames();
+  olderAppId.value = String(game.app_id);
+  olderGameName.value = game.name || "";
+  olderLibraryPath.value = libraryPathFromGameDir(game.path || "");
+  const option = [...olderGameSelect.options].find((item) => item.value === String(game.app_id));
+  if (option) olderGameSelect.value = option.value;
+}
+
+async function refreshHome() {
+  if (!homeStatGames) return;
+  homeStatGames.textContent = String(games.length);
+  const installed = games.filter((game) => game.installed).length;
+  homeStatGamesDetail.textContent = `${installed} installed`;
+  homeStatVersion.textContent = versionEl.textContent || "desktop";
+  renderHomeGames();
+  renderHomeLiveLog();
+  if (!invoke) return;
+  try {
+    queueView = await invoke("queue_state");
+    const active = queueView.items.filter((item) => item.state === "downloading" || item.state === "queued").length;
+    const downloading = queueView.items.filter((item) => item.state === "downloading").length;
+    homeStatQueue.textContent = String(active);
+    homeStatQueueDetail.textContent = active
+      ? `${downloading} downloading${queueView.paused ? " - paused" : ""}`
+      : "Idle";
+  } catch (err) {
+    console.debug("home queue load failed", err);
+  }
+}
+
+function settingTabFor(field) {
+  const key = String(field.key || "").toLowerCase();
+  if (key === "theme" || key === "custom_background_image" || key === "custom_accent_color") return "theme";
+  if (field.secret || /path|key|dir|rclone|drive|proxy|cookie|hubcap|morrenus|ryuu|depotbox|manifesthub|steam_web|gdrive|webui_custom/.test(key)) return "paths";
+  if (/download|queue|backup|cloud|provider|parallel|concurrency|speed|retention|watcher|preserve|mute|notifications|tray|auto_update_defaults|use_smoke|dlc_unlocker|close_to_tray|auto_update_check|update_interval|global_update/.test(key)) return "downloads";
+  return "preferences";
+}
+
+function renderSettingsPanels() {
+  const generalTabs = ["preferences", "paths", "downloads"];
+  settingsPanelTheme.hidden = currentSettingsTab !== "theme";
+  settingsPanelGeneral.hidden = !generalTabs.includes(currentSettingsTab);
+  settingsPanelAbout.hidden = currentSettingsTab !== "updates";
+  settingsTabs.querySelectorAll(".settings-tab").forEach((tab) => {
+    tab.classList.toggle("active", tab.dataset.settingsTab === currentSettingsTab);
+  });
 }
 
 async function loadSettings() {
@@ -556,6 +970,7 @@ async function loadSettings() {
       if (b.key === "steam_path") return 1;
       return 0;
     });
+    syncThemeFromFields();
     renderSettings();
   } catch (err) {
     settingsList.replaceChildren();
@@ -567,8 +982,22 @@ async function loadSettings() {
 }
 
 function renderSettings() {
+  renderSettingsPanels();
+  if (currentSettingsTab === "theme") {
+    renderThemeGrid();
+    return;
+  }
+  if (currentSettingsTab === "updates") return;
   settingsList.replaceChildren();
-  for (const field of settingsFields) {
+  const fields = settingsFields.filter((field) => settingTabFor(field) === currentSettingsTab);
+  if (!fields.length) {
+    const empty = document.createElement("p");
+    empty.className = "muted";
+    empty.textContent = "No settings in this section.";
+    settingsList.appendChild(empty);
+    return;
+  }
+  for (const field of fields) {
     const row = document.createElement("div");
     row.className = "setting-row";
 
@@ -670,6 +1099,7 @@ function appendAddLog(line) {
   const prefix = addLog.textContent && !addLog.textContent.endsWith("\n") ? "\n" : "";
   addLog.textContent += prefix + text + "\n";
   addLog.scrollTop = addLog.scrollHeight;
+  recordGlobalLog(text, "add-game");
 }
 
 function formatBytes(value) {
@@ -870,6 +1300,7 @@ function appendFixLog(line) {
   const prefix = fixLog.textContent && !fixLog.textContent.endsWith("\n") ? "\n" : "";
   fixLog.textContent += prefix + text + "\n";
   fixLog.scrollTop = fixLog.scrollHeight;
+  recordGlobalLog(text, "fix-game");
 }
 
 function clearDlcResults() {
@@ -1073,6 +1504,7 @@ function appendQueueLog(line) {
   const prefix = queueLog.textContent && !queueLog.textContent.endsWith("\n") ? "\n" : "";
   queueLog.textContent += prefix + text + "\n";
   queueLog.scrollTop = queueLog.scrollHeight;
+  recordGlobalLog(text, "downloads");
 }
 
 function queueItemBadge(item) {
@@ -1289,6 +1721,7 @@ function appendStoreLog(line) {
   const prefix = storeLog.textContent && !storeLog.textContent.endsWith("\n") ? "\n" : "";
   storeLog.textContent += prefix + text + "\n";
   storeLog.scrollTop = storeLog.scrollHeight;
+  recordGlobalLog(text, "store");
 }
 
 function renderStoreStatus(status) {
@@ -1538,6 +1971,7 @@ function appendOlderLog(line) {
   const prefix = olderLog.textContent && !olderLog.textContent.endsWith("\n") ? "\n" : "";
   olderLog.textContent += prefix + text + "\n";
   olderLog.scrollTop = olderLog.scrollHeight;
+  recordGlobalLog(text, "downgrade");
 }
 
 function populateOlderGames() {
@@ -1655,6 +2089,7 @@ function appendCloudLog(line) {
   const prefix = cloudLog.textContent && !cloudLog.textContent.endsWith("\n") ? "\n" : "";
   cloudLog.textContent += prefix + text + "\n";
   cloudLog.scrollTop = cloudLog.scrollHeight;
+  recordGlobalLog(text, "cloud-saves");
 }
 
 function renderCloudStatus(status) {
@@ -1995,6 +2430,7 @@ function appendToolsLog(line) {
   const prefix = toolsLog.textContent && !toolsLog.textContent.endsWith("\n") ? "\n" : "";
   toolsLog.textContent += prefix + text + "\n";
   toolsLog.scrollTop = toolsLog.scrollHeight;
+  recordGlobalLog(text, "tools");
 }
 
 function populateToolsGames() {
@@ -2416,8 +2852,16 @@ async function removeGame(game, mode) {
 }
 
 async function init() {
+  window.addEventListener("error", (event) => {
+    recordGlobalLog(`[error] ${event.message || event.error || "unknown error"}`, "ui");
+  });
+  window.addEventListener("unhandledrejection", (event) => {
+    recordGlobalLog(`[error] ${event.reason || "unhandled rejection"}`, "ui");
+  });
   searchEl.addEventListener("input", render);
   refreshBtn.addEventListener("click", loadLibrary);
+  tabHome.addEventListener("click", () => switchView("home"));
+  tabLogs.addEventListener("click", () => switchView("logs"));
   tabLibrary.addEventListener("click", () => switchView("library"));
   tabStore.addEventListener("click", () => switchView("store"));
   tabAdd.addEventListener("click", () => switchView("add"));
@@ -2509,6 +2953,50 @@ async function init() {
   toolsClearLog.addEventListener("click", () => {
     toolsLog.textContent = "";
   });
+  homeGameSearch.addEventListener("input", renderHomeGames);
+  homeRefreshGames.addEventListener("click", loadLibrary);
+  homeOpenLogs.addEventListener("click", () => switchView("logs"));
+  document.getElementById("home-action-add").addEventListener("click", () => switchView("add"));
+  document.getElementById("home-action-store").addEventListener("click", () => switchView("store"));
+  document.getElementById("home-action-fix").addEventListener("click", () => switchView("fix"));
+  document.getElementById("home-action-older").addEventListener("click", () => switchView("older"));
+  document.getElementById("home-action-downloads").addEventListener("click", () => switchView("queue"));
+  document.getElementById("home-action-cloud").addEventListener("click", () => switchView("cloud"));
+  document.getElementById("home-action-tools").addEventListener("click", () => switchView("tools"));
+  document.getElementById("home-action-settings").addEventListener("click", () => switchView("settings"));
+  logFilters.querySelectorAll(".log-filter").forEach((button) => {
+    button.addEventListener("click", () => {
+      logFilter = button.dataset.logLevel || "all";
+      logFilters.querySelectorAll(".log-filter").forEach((item) => {
+        item.classList.toggle("active", item === button);
+      });
+      renderLogs();
+    });
+  });
+  logCopy.addEventListener("click", copyLogs);
+  logClear.addEventListener("click", () => {
+    globalLogs = [];
+    renderLogs();
+    renderHomeLiveLog();
+    showToast("Logs cleared");
+  });
+  settingsTabs.querySelectorAll(".settings-tab").forEach((tab) => {
+    tab.addEventListener("click", () => {
+      currentSettingsTab = tab.dataset.settingsTab || "theme";
+      renderSettings();
+    });
+  });
+  themeFilters.querySelectorAll(".theme-filter").forEach((button) => {
+    button.addEventListener("click", () => {
+      themeFilter = button.dataset.themeFilter || "all";
+      themeFilters.querySelectorAll(".theme-filter").forEach((item) => {
+        item.classList.toggle("active", item === button);
+      });
+      renderThemeGrid();
+    });
+  });
+  themeApply.addEventListener("click", handleThemeApply);
+  themeClear.addEventListener("click", handleThemeClear);
   updateSourceFields();
   updateFixGseFields();
   if (!invoke) {
@@ -2523,9 +3011,10 @@ async function init() {
   await initCloudEvents();
   await initToolsEvents();
   await initShellEvents();
+  await initTheme();
   await initI18n();
   await refreshInfo();
-  if (currentView === "library") await loadLibrary();
+  await loadLibrary();
   await takePendingLaunchRequest();
   await maybeAutoCheckUpdate();
 }
