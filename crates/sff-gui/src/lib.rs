@@ -24,6 +24,7 @@ mod fix_game;
 mod older_version;
 mod queue;
 mod settings;
+mod shell;
 mod store;
 mod tools;
 
@@ -41,6 +42,11 @@ pub use older_version::{
 };
 pub use queue::{QueueItemView, QueueRunResult, QueueService, QueueView};
 pub use settings::{SettingField, SettingsService};
+pub use shell::{
+    AppUpdateStatus, INSTANCE_PORT, LaunchRequest, ShellService, SystemUriRegistry,
+    TcpInstanceTransport, UriRegistry, UriStatus, dispatch_instance_message_with_uri,
+    forward_instance_message, parse_launch_args, serve_instance_messages_with_uri,
+};
 pub use store::{StoreGame, StorePage, StoreRequest, StoreService, StoreStatus};
 pub use tools::{DlcStatus, DlcUnlockerRequest, LinuxStatus, LinuxStatusOptions, ToolsService};
 

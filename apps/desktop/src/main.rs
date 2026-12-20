@@ -35,15 +35,17 @@ use sff_core::http::{HttpClient, ReqwestClient};
 use sff_core::steam_client::CmClient;
 use sff_core::steam_cm::SteamCmClient;
 use sff_gui::{
-    AddGameRequest, AddGameResult, AddGameService, CloudBackupResult, CloudSavesService,
-    CloudStatus, CrackFixRequest, CrackFixResult, DlcRow, DlcStatus, DlcUnlockerRequest,
-    DriveStatus, DrmReport, FixGameRequest, FixGameResult, FixService, LibraryGame, LibraryService,
-    LinuxStatus, MultiplayerFixRequest, OlderVersionRequest, OlderVersionResult,
-    OlderVersionService, QueueItemView, QueueRunResult, QueueService, QueueView, RemoveMode,
-    RemoveResult, RestoreResult, SettingField, SettingsService, SteamAccount, StorePage,
-    StoreRequest, StoreService, StoreStatus, ToolsService, open_in_browser,
+    AddGameRequest, AddGameResult, AddGameService, AppUpdateStatus, CloudBackupResult,
+    CloudSavesService, CloudStatus, CrackFixRequest, CrackFixResult, DlcRow, DlcStatus,
+    DlcUnlockerRequest, DriveStatus, DrmReport, FixGameRequest, FixGameResult, FixService,
+    INSTANCE_PORT, LaunchRequest, LibraryGame, LibraryService, LinuxStatus, MultiplayerFixRequest,
+    OlderVersionRequest, OlderVersionResult, OlderVersionService, QueueItemView, QueueRunResult,
+    QueueService, QueueView, RemoveMode, RemoveResult, RestoreResult, SettingField,
+    SettingsService, ShellService, SteamAccount, StorePage, StoreRequest, StoreService,
+    StoreStatus, TcpInstanceTransport, ToolsService, UriStatus, forward_instance_message,
+    open_in_browser, parse_launch_args, serve_instance_messages_with_uri,
 };
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 struct AppState {
     service: RwLock<LibraryService>,
@@ -54,6 +56,8 @@ struct AppState {
     queue: Arc<DownloadQueue>,
     queue_running: Arc<AtomicBool>,
     store: StoreService,
+    shell: ShellService,
+    launch: Mutex<Option<LaunchRequest>>,
 }
 
 #[derive(serde::Serialize, Clone)]
@@ -1026,6 +1030,48 @@ fn store_disconnect(state: State<'_, AppState>) -> Result<StoreStatus, String> {
 }
 
 #[tauri::command]
+fn take_launch_request(state: State<'_, AppState>) -> Result<Option<LaunchRequest>, String> {
+    state
+        .launch
+        .lock()
+        .map(|mut guard| guard.take())
+        .map_err(|_| "launch state lock poisoned".to_string())
+}
+
+#[tauri::command]
+fn uri_protocol_status(state: State<'_, AppState>) -> Result<UriStatus, String> {
+    Ok(state.shell.uri_status())
+}
+
+#[tauri::command]
+fn register_uri_protocol(state: State<'_, AppState>) -> Result<UriStatus, String> {
+    let exe =
+        std::env::current_exe().map_err(|err| format!("could not locate executable: {err}"))?;
+    state.shell.register_uri(&exe.display().to_string())
+}
+
+#[tauri::command]
+fn unregister_uri_protocol(state: State<'_, AppState>) -> Result<UriStatus, String> {
+    state.shell.unregister_uri()
+}
+
+#[tauri::command]
+async fn app_update_check() -> Result<AppUpdateStatus, String> {
+    let version = env!("CARGO_PKG_VERSION").to_string();
+    tauri::async_runtime::spawn_blocking(move || ShellService::new().check_app_update(&version))
+        .await
+        .map_err(|err| format!("update check failed: {err}"))?
+}
+
+#[tauri::command]
+fn open_release_page(url: String) -> Result<(), String> {
+    if !ShellService::is_release_url(&url) {
+        return Err("invalid release URL".to_string());
+    }
+    open_in_browser(url.trim())
+}
+
+#[tauri::command]
 fn list_settings(state: State<'_, AppState>) -> Result<Vec<SettingField>, String> {
     state.settings.list_settings()
 }
@@ -1053,7 +1099,35 @@ fn set_setting(state: State<'_, AppState>, key: String, value: String) -> Result
     state.settings.set_value(&key, &value)
 }
 
+fn focus_main_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+fn deliver_launch_request(app: &AppHandle, request: LaunchRequest) {
+    if let Some(state) = app.try_state::<AppState>()
+        && let Ok(mut guard) = state.launch.lock()
+    {
+        *guard = Some(request.clone());
+    }
+    let _ = app.emit("launch-request", &request);
+    focus_main_window(app);
+}
+
 fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let initial_request = parse_launch_args(&args);
+    if forward_instance_message(
+        INSTANCE_PORT,
+        &initial_request.to_message(),
+        std::time::Duration::from_millis(1000),
+    ) {
+        std::process::exit(0);
+    }
+
     let data_dir = detect_data_dir();
     let settings = SettingsService::new(&data_dir);
     let stored_steam = settings
@@ -1077,9 +1151,49 @@ fn main() {
         queue,
         queue_running: Arc::new(AtomicBool::new(false)),
         store,
+        shell: ShellService::new(),
+        launch: Mutex::new(Some(initial_request)),
     };
     let result = tauri::Builder::default()
         .manage(state)
+        .setup(|app| {
+            let handle = app.handle().clone();
+            match TcpInstanceTransport::bind(INSTANCE_PORT) {
+                Ok(transport) => {
+                    std::thread::spawn(move || {
+                        let stop = || false;
+                        let show_handle = handle.clone();
+                        let on_show = move || {
+                            deliver_launch_request(&show_handle, LaunchRequest::Show);
+                        };
+                        let file_handle = handle.clone();
+                        let on_file = move |path: &str| {
+                            deliver_launch_request(
+                                &file_handle,
+                                LaunchRequest::File {
+                                    path: path.to_string(),
+                                },
+                            );
+                        };
+                        let uri_handle = handle.clone();
+                        let on_uri = move |uri: &str| {
+                            let request =
+                                LaunchRequest::from_uri(uri).unwrap_or(LaunchRequest::Show);
+                            deliver_launch_request(&uri_handle, request);
+                        };
+                        serve_instance_messages_with_uri(
+                            &transport,
+                            &stop,
+                            &on_show,
+                            Some(&on_file),
+                            Some(&on_uri),
+                        );
+                    });
+                }
+                Err(err) => eprintln!("single-instance listener unavailable: {err}"),
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             app_info,
             scan_library,
@@ -1131,6 +1245,12 @@ fn main() {
             store_refresh_metadata,
             store_connect,
             store_disconnect,
+            take_launch_request,
+            uri_protocol_status,
+            register_uri_protocol,
+            unregister_uri_protocol,
+            app_update_check,
+            open_release_page,
             list_settings,
             get_setting,
             set_setting

@@ -34,6 +34,8 @@ pub enum InstanceMessage {
     Show,
     /// Open a specific file.
     File(String),
+    /// Handle a `midra://` URI forwarded by a second launch.
+    Uri(String),
 }
 
 /// Parses a raw IPC message.
@@ -41,6 +43,8 @@ pub fn parse_instance_message(raw: &str) -> InstanceMessage {
     let trimmed = raw.trim();
     if let Some(path) = trimmed.strip_prefix("FILE:") {
         InstanceMessage::File(path.to_string())
+    } else if let Some(uri) = trimmed.strip_prefix("URI:") {
+        InstanceMessage::Uri(uri.to_string())
     } else {
         InstanceMessage::Show
     }
@@ -51,11 +55,17 @@ pub fn format_instance_message(message: &InstanceMessage) -> String {
     match message {
         InstanceMessage::Show => MESSAGE_SHOW.to_string(),
         InstanceMessage::File(path) => format!("FILE:{path}"),
+        InstanceMessage::Uri(uri) => format!("URI:{uri}"),
     }
 }
 
-/// Dispatches a raw message to the show or file callback.
-pub fn dispatch_instance_message(raw: &str, on_show: &dyn Fn(), on_file: Option<&dyn Fn(&str)>) {
+/// Dispatches a raw message to the show, file or URI callback.
+pub fn dispatch_instance_message_with_uri(
+    raw: &str,
+    on_show: &dyn Fn(),
+    on_file: Option<&dyn Fn(&str)>,
+    on_uri: Option<&dyn Fn(&str)>,
+) {
     match parse_instance_message(raw) {
         InstanceMessage::File(path) => {
             if let Some(handler) = on_file {
@@ -64,8 +74,20 @@ pub fn dispatch_instance_message(raw: &str, on_show: &dyn Fn(), on_file: Option<
                 on_show();
             }
         }
+        InstanceMessage::Uri(uri) => {
+            if let Some(handler) = on_uri {
+                handler(&uri);
+            } else {
+                on_show();
+            }
+        }
         InstanceMessage::Show => on_show(),
     }
+}
+
+/// Dispatches a raw message to the show or file callback.
+pub fn dispatch_instance_message(raw: &str, on_show: &dyn Fn(), on_file: Option<&dyn Fn(&str)>) {
+    dispatch_instance_message_with_uri(raw, on_show, on_file, None);
 }
 
 /// Blocking message source for the single-instance server loop.
@@ -82,10 +104,21 @@ pub fn serve_instance_messages(
     on_show: &dyn Fn(),
     on_file: Option<&dyn Fn(&str)>,
 ) -> usize {
+    serve_instance_messages_with_uri(transport, stop, on_show, on_file, None)
+}
+
+/// Runs the server loop including a `midra://` URI callback.
+pub fn serve_instance_messages_with_uri(
+    transport: &dyn InstanceTransport,
+    stop: &dyn Fn() -> bool,
+    on_show: &dyn Fn(),
+    on_file: Option<&dyn Fn(&str)>,
+    on_uri: Option<&dyn Fn(&str)>,
+) -> usize {
     let mut handled = 0usize;
     while !stop() {
         if let Some(raw) = transport.accept_message(CONNECT_TIMEOUT_MS) {
-            dispatch_instance_message(&raw, on_show, on_file);
+            dispatch_instance_message_with_uri(&raw, on_show, on_file, on_uri);
             handled += 1;
         }
     }

@@ -273,6 +273,7 @@
     .cloud-entry-main input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--accent); }
     .cloud-source-list { color: var(--muted); font-size: 11px; line-height: 1.4; word-break: break-word; }
     .cloud-section-title { margin: 4px 0 0; font-size: 14px; font-weight: 650; }
+    .shell-panel { display: flex; flex-direction: column; gap: 12px; margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--border); }
     .toast {
       position: fixed; bottom: 22px; right: 22px;
       background: var(--panel-2); border: 1px solid var(--border);
@@ -306,6 +307,7 @@
         <button id="tab-settings" class="tab">Settings</button>
       </div>
       <input id="search" type="search" placeholder="Search games..." autocomplete="off">
+      <button id="update-badge" type="button" hidden>Update available</button>
       <button id="refresh" class="primary">Refresh</button>
     </div>
   </header>
@@ -711,6 +713,21 @@
         </div>
       </div>
       <div id="settings-list" class="settings-list"></div>
+      <div class="shell-panel">
+        <h3 class="cloud-section-title">About &amp; Updates</h3>
+        <div class="cloud-toolbar">
+          <span id="shell-version" class="queue-summary">Version</span>
+          <button id="update-check" type="button" class="primary">Check for updates</button>
+          <span id="update-status" class="queue-summary">Not checked.</span>
+        </div>
+        <div id="update-result" class="dlc-box" hidden></div>
+        <h3 class="cloud-section-title">midra:// protocol</h3>
+        <div class="cloud-toolbar">
+          <span id="uri-status" class="queue-summary">Checking...</span>
+          <button id="uri-register" type="button">Register protocol</button>
+          <button id="uri-unregister" type="button">Unregister protocol</button>
+        </div>
+      </div>
     </section>
   </main>
 

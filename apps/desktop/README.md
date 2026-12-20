@@ -73,6 +73,18 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
 - Linux tools: SLSsteam status, headcrab setup, SLSsteam hash repair, Steam update
   block/unblock, executable permission fix and flat-file repair; streams `tools-log`.
 
+### Shell integration & updates
+
+- Single-instance guard: the first desktop process listens on loopback port `47821`;
+  later launches (plain, `-f/--file <path>` or `midra://download|install|download/install/{appId}`)
+  forward SHOW/FILE/URI messages to it and exit. Deep links and files open pre-filled in
+  Add Game.
+- `midra://` protocol registration on Windows via `HKCU\Software\Classes\midra`
+  (status/register/unregister from Settings -> About & Updates).
+- GitHub release update check with latest/current versions, release page link and an
+  optional startup check driven by the `auto_update_check` setting.
+- The Settings tab has an About & Updates section plus protocol status controls.
+
 ### Settings
 
 - Lists `settings.bin` preferences through `sff-gui::SettingsService`.

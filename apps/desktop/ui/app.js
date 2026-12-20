@@ -172,6 +172,14 @@ const toolsLinuxPermissions = document.getElementById("tools-linux-permissions")
 const toolsLinuxFlatRepair = document.getElementById("tools-linux-flat-repair");
 const toolsClearLog = document.getElementById("tools-clear-log");
 const toolsLog = document.getElementById("tools-log");
+const updateBadge = document.getElementById("update-badge");
+const shellVersion = document.getElementById("shell-version");
+const updateCheck = document.getElementById("update-check");
+const updateStatus = document.getElementById("update-status");
+const updateResult = document.getElementById("update-result");
+const uriStatusEl = document.getElementById("uri-status");
+const uriRegister = document.getElementById("uri-register");
+const uriUnregister = document.getElementById("uri-unregister");
 
 let games = [];
 let settingsFields = [];
@@ -187,6 +195,9 @@ let cloudInitialized = false;
 let cloudEntries = [];
 let cloudBackupGames = [];
 let toolsBusy = false;
+let appUpdateStatus = null;
+let uriStatus = null;
+let shellBusy = false;
 let storeState = {
   page: 0,
   perPage: 20,
@@ -243,6 +254,7 @@ function switchView(view) {
   if (view === "tools") initToolsView();
   if (view === "fix") populateFixGames();
   if (view === "queue") loadQueue();
+  if (view === "settings") loadShellStatus();
 }
 
 function visibleGames() {
@@ -394,6 +406,7 @@ async function refreshInfo() {
     steamPathEl.textContent = info.steam_path || "(not detected)";
     dataDirEl.textContent = info.data_dir || "(unknown)";
     versionEl.textContent = `Rust desktop shell v${info.version}`;
+    shellVersion.textContent = `SteaMidra v${info.version}`;
   } catch (err) {
     console.debug("app_info failed", err);
   }
@@ -2055,6 +2068,172 @@ async function initToolsEvents() {
   });
 }
 
+function renderUpdateStatus(status, quiet) {
+  appUpdateStatus = status;
+  updateStatus.textContent = status.message || "";
+  updateResult.replaceChildren();
+  updateResult.hidden = !status.ok;
+  if (status.ok) {
+    const rows = [
+      ["Current version", `v${status.current_version}`],
+      ["Latest release", status.latest_version || "(unknown)"],
+      ["Release name", status.release_name || ""],
+    ];
+    for (const [label, value] of rows) {
+      if (!value) continue;
+      const row = document.createElement("div");
+      row.className = "dlc-row";
+      const name = document.createElement("span");
+      name.className = "dlc-name";
+      name.textContent = label;
+      row.appendChild(name);
+      const text = document.createElement("span");
+      text.className = "dlc-id";
+      text.textContent = value;
+      row.appendChild(text);
+      updateResult.appendChild(row);
+    }
+    if (status.release_url) {
+      const open = makeButton("Open release page", "primary", async () => {
+        try {
+          await invoke("open_release_page", { url: status.release_url });
+        } catch (err) {
+          showToast(`Could not open release page: ${err}`);
+        }
+      });
+      updateResult.appendChild(open);
+    }
+  }
+  updateBadge.hidden = !(status.ok && status.update_available);
+  updateBadge.textContent = status.ok && status.update_available
+    ? `Update ${status.latest_version} available`
+    : "Update available";
+  if (!quiet && status.message) showToast(status.message);
+}
+
+async function checkAppUpdate(quiet = false) {
+  if (!invoke || shellBusy) return;
+  shellBusy = true;
+  updateCheck.disabled = true;
+  if (!quiet) updateStatus.textContent = "Checking...";
+  try {
+    const status = await invoke("app_update_check");
+    renderUpdateStatus(status, quiet);
+  } catch (err) {
+    const message = `Could not check for updates: ${err}`;
+    updateStatus.textContent = message;
+    if (!quiet) showToast(message);
+  } finally {
+    shellBusy = false;
+    updateCheck.disabled = false;
+  }
+}
+
+function renderUriStatus(status) {
+  uriStatus = status;
+  if (!status.supported) {
+    uriStatusEl.textContent = "midra:// registration is Windows-only.";
+  } else {
+    uriStatusEl.textContent = status.registered
+      ? `Registered: ${status.key_path}`
+      : `Not registered (${status.key_path})`;
+  }
+  uriRegister.disabled = !status.supported || Boolean(status.registered);
+  uriUnregister.disabled = !status.supported || !status.registered;
+}
+
+async function loadShellStatus() {
+  if (!invoke) return;
+  if (appUpdateStatus) renderUpdateStatus(appUpdateStatus, true);
+  try {
+    renderUriStatus(await invoke("uri_protocol_status"));
+  } catch (err) {
+    uriStatusEl.textContent = `Protocol status failed: ${err}`;
+  }
+}
+
+async function handleUriRegistration(register) {
+  if (!invoke || shellBusy) return;
+  shellBusy = true;
+  uriRegister.disabled = true;
+  uriUnregister.disabled = true;
+  try {
+    const status = register
+      ? await invoke("register_uri_protocol")
+      : await invoke("unregister_uri_protocol");
+    renderUriStatus(status);
+    showToast(register ? "midra:// protocol registered" : "midra:// protocol unregistered");
+  } catch (err) {
+    showToast(`Protocol ${register ? "registration" : "removal"} failed: ${err}`);
+    await loadShellStatus();
+  } finally {
+    shellBusy = false;
+  }
+}
+
+function handleLaunchRequest(request) {
+  if (!request || !request.kind || request.kind === "show") return;
+  if (request.kind === "file" && request.path) {
+    switchView("add");
+    addSource.value = "local";
+    updateSourceFields();
+    addLocalPath.value = request.path;
+    appendAddLog(`[desktop] Opened file from launch: ${request.path}`);
+    showToast(`Loaded ${request.path} into Add Game`);
+    return;
+  }
+  if (request.kind === "uri" && request.app_id) {
+    switchView("add");
+    addSource.value = "freelua";
+    updateSourceFields();
+    addAppId.value = String(request.app_id);
+    addDownloadContent.checked = request.action !== "download";
+    addQueue.checked = false;
+    addDownloadContent.disabled = false;
+    appendAddLog(
+      `[desktop] midra://${request.action} for ${request.app_id} loaded into Add Game`
+    );
+    showToast(`midra://${request.action} ${request.app_id} loaded into Add Game`);
+  }
+}
+
+async function takePendingLaunchRequest() {
+  if (!invoke) return;
+  try {
+    const request = await invoke("take_launch_request");
+    if (request) handleLaunchRequest(request);
+  } catch (err) {
+    console.debug("launch request failed", err);
+  }
+}
+
+async function maybeAutoCheckUpdate() {
+  if (!invoke) return;
+  try {
+    const value = await invoke("get_setting", { key: "auto_update_check" });
+    if (String(value).toLowerCase() === "true") {
+      await checkAppUpdate(true);
+    }
+  } catch (err) {
+    console.debug("auto update check unavailable", err);
+  }
+}
+
+async function initShellEvents() {
+  updateCheck.addEventListener("click", () => checkAppUpdate(false));
+  updateBadge.addEventListener("click", () => {
+    switchView("settings");
+    checkAppUpdate(false);
+  });
+  uriRegister.addEventListener("click", () => handleUriRegistration(true));
+  uriUnregister.addEventListener("click", () => handleUriRegistration(false));
+  if (window.__TAURI__ && window.__TAURI__.event) {
+    await window.__TAURI__.event.listen("launch-request", (event) => {
+      handleLaunchRequest(event.payload);
+    });
+  }
+}
+
 async function openFolder(game) {
   try {
     await invoke("open_folder", { path: game.path });
@@ -2189,8 +2368,11 @@ async function init() {
   await initOlderEvents();
   await initCloudEvents();
   await initToolsEvents();
+  await initShellEvents();
   await refreshInfo();
   if (currentView === "library") await loadLibrary();
+  await takePendingLaunchRequest();
+  await maybeAutoCheckUpdate();
 }
 
 init();

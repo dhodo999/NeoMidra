@@ -2955,6 +2955,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sff-core",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
