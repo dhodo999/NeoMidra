@@ -52,6 +52,15 @@ const settingsTransferStatus = document.getElementById("settings-transfer-status
 const settingsTestRyuu = document.getElementById("settings-test-ryuu");
 const settingsTestRyuuApi = document.getElementById("settings-test-ryuu-api");
 const settingsKeyStatus = document.getElementById("settings-key-status");
+const autobackupInterval = document.getElementById("autobackup-interval");
+const autobackupProvider = document.getElementById("autobackup-provider");
+const autobackupDest = document.getElementById("autobackup-dest");
+const autobackupRemote = document.getElementById("autobackup-remote");
+const autobackupRcloneRemotes = document.getElementById("autobackup-rclone-remotes");
+const autobackupLoadRemotes = document.getElementById("autobackup-load-remotes");
+const autobackupSave = document.getElementById("autobackup-save");
+const autobackupRun = document.getElementById("autobackup-run");
+const autobackupStatus = document.getElementById("autobackup-status");
 const themeFilters = document.getElementById("theme-filters");
 const themeGrid = document.getElementById("theme-grid");
 const themeBackgroundInput = document.getElementById("theme-background-input");
@@ -1270,6 +1279,89 @@ async function handleSettingsKeyTest(premium) {
   }
 }
 
+function syncAutoBackupFields() {
+  const provider = autobackupProvider.value;
+  autobackupDest.disabled = provider !== "local";
+  autobackupRemote.disabled = provider !== "rclone";
+  autobackupLoadRemotes.disabled = provider !== "rclone";
+}
+
+async function loadAutoBackupSettings() {
+  if (!invoke) return;
+  try {
+    const settings = await invoke("cloud_auto_backup_settings");
+    autobackupInterval.value = String(settings.interval_minutes ?? 10);
+    const config = settings.config || {};
+    autobackupProvider.value = config.provider || "local";
+    autobackupDest.value = config.dest_path || "";
+    autobackupRemote.value = config.remote_dest || "";
+    syncAutoBackupFields();
+    autobackupStatus.textContent = `Auto backup: every ${settings.interval_minutes} min via ${autobackupProvider.value}`;
+  } catch (err) {
+    autobackupStatus.textContent = `Auto backup settings failed: ${err}`;
+  }
+}
+
+async function handleAutoBackupSave() {
+  if (!invoke) return;
+  const intervalMinutes = Math.max(0, Number(autobackupInterval.value || 0));
+  const config = {
+    provider: autobackupProvider.value,
+    dest_path: autobackupDest.value.trim(),
+    remote_dest: autobackupRemote.value.trim(),
+    rclone_exe: "",
+  };
+  autobackupSave.disabled = true;
+  try {
+    const saved = await invoke("cloud_save_auto_backup", { intervalMinutes, config });
+    autobackupStatus.textContent = `Auto backup saved: every ${saved.interval_minutes} min via ${saved.config.provider}`;
+    showToast("Auto backup settings saved");
+  } catch (err) {
+    autobackupStatus.textContent = `Save failed: ${err}`;
+    showToast(`Auto backup save failed: ${err}`);
+  } finally {
+    autobackupSave.disabled = false;
+  }
+}
+
+async function handleAutoBackupRun() {
+  if (!invoke) return;
+  autobackupRun.disabled = true;
+  autobackupStatus.textContent = "Running auto backup...";
+  try {
+    const result = await invoke("cloud_run_auto_backup");
+    autobackupStatus.textContent = result.message;
+    recordGlobalLog(`[auto-backup] ${result.message}`, "cloud-saves");
+    showToast(result.message);
+  } catch (err) {
+    autobackupStatus.textContent = `Auto backup failed: ${err}`;
+    showToast(`Auto backup failed: ${err}`);
+  } finally {
+    autobackupRun.disabled = false;
+  }
+}
+
+async function handleAutoBackupLoadRemotes() {
+  if (!invoke) return;
+  try {
+    const result = await invoke("cloud_rclone_list_remotes");
+    autobackupRcloneRemotes.replaceChildren();
+    if (!result.ok) {
+      autobackupStatus.textContent = `rclone: ${result.error || "list failed"}`;
+      return;
+    }
+    for (const remote of result.remotes || []) {
+      const option = document.createElement("option");
+      option.value = `${remote}SteaMidraBackups`;
+      option.label = remote;
+      autobackupRcloneRemotes.appendChild(option);
+    }
+    autobackupStatus.textContent = `rclone: ${(result.remotes || []).length} remote(s) found`;
+  } catch (err) {
+    autobackupStatus.textContent = `rclone list failed: ${err}`;
+  }
+}
+
 async function loadSettings() {
   if (!invoke) return;
   settingsList.replaceChildren();
@@ -1286,6 +1378,7 @@ async function loadSettings() {
     });
     syncThemeFromFields();
     renderSettings();
+    await loadAutoBackupSettings();
   } catch (err) {
     settingsList.replaceChildren();
     const error = document.createElement("p");
@@ -3923,6 +4016,10 @@ async function init() {
   settingsImport.addEventListener("click", handleSettingsImport);
   settingsTestRyuu.addEventListener("click", () => handleSettingsKeyTest(false));
   settingsTestRyuuApi.addEventListener("click", () => handleSettingsKeyTest(true));
+  autobackupProvider.addEventListener("change", syncAutoBackupFields);
+  autobackupSave.addEventListener("click", handleAutoBackupSave);
+  autobackupRun.addEventListener("click", handleAutoBackupRun);
+  autobackupLoadRemotes.addEventListener("click", handleAutoBackupLoadRemotes);
   updateSourceFields();
   updateFixGseFields();
   if (!invoke) {

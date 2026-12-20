@@ -36,18 +36,18 @@ use sff_core::steam_client::CmClient;
 use sff_core::steam_cm::SteamCmClient;
 use sff_gui::{
     ActionOutcome, AddGameRequest, AddGameResult, AddGameService, ApiKeyTestResult, AppListResult,
-    AppUpdateStatus, BatchImportReport, CloudBackupResult, CloudSavesService, CloudStatus,
-    CrackFixRequest, CrackFixResult, DlcRow, DlcStatus, DlcUnlockerRequest, DriveStatus, DrmReport,
-    FixGameRequest, FixGameResult, FixService, GameUpdateResult, INSTANCE_PORT, LanguageOption,
-    LaunchRequest, LibraryGame, LibraryService, LinuxStatus, LocaleBundle, LocaleService,
-    LumaCoreService, LumacoreResult, LumacoreStatus, LureFixResult, ManifestUpdateReport,
-    MultiplayerFixRequest, OlderVersionRequest, OlderVersionResult, OlderVersionService,
-    OnlineFixResult, ProviderPreview, QueueItemView, QueueRunResult, QueueService, QueueView,
-    RcloneCheck, RcloneRemotes, RemoveMode, RemoveResult, RestoreResult, SettingField,
-    SettingsService, ShellService, SteamAccount, SteamAutoRequest, SteamAutoResult,
-    SteamStubResult, StorePage, StoreRequest, StoreService, StoreStatus, TcpInstanceTransport,
-    ToolsService, UriStatus, UtilityService, VdfDepotKey, forward_instance_message,
-    open_in_browser, parse_launch_args, serve_instance_messages_with_uri,
+    AppUpdateStatus, AutoBackupConfig, AutoBackupResult, AutoBackupSettings, BatchImportReport,
+    CloudBackupResult, CloudSavesService, CloudStatus, CrackFixRequest, CrackFixResult, DlcRow,
+    DlcStatus, DlcUnlockerRequest, DriveStatus, DrmReport, FixGameRequest, FixGameResult,
+    FixService, GameUpdateResult, INSTANCE_PORT, LanguageOption, LaunchRequest, LibraryGame,
+    LibraryService, LinuxStatus, LocaleBundle, LocaleService, LumaCoreService, LumacoreResult,
+    LumacoreStatus, LureFixResult, ManifestUpdateReport, MultiplayerFixRequest,
+    OlderVersionRequest, OlderVersionResult, OlderVersionService, OnlineFixResult, ProviderPreview,
+    QueueItemView, QueueRunResult, QueueService, QueueView, RcloneCheck, RcloneRemotes, RemoveMode,
+    RemoveResult, RestoreResult, SettingField, SettingsService, ShellService, SteamAccount,
+    SteamAutoRequest, SteamAutoResult, SteamStubResult, StorePage, StoreRequest, StoreService,
+    StoreStatus, TcpInstanceTransport, ToolsService, UriStatus, UtilityService, VdfDepotKey,
+    forward_instance_message, open_in_browser, parse_launch_args, serve_instance_messages_with_uri,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -1080,6 +1080,37 @@ fn cloud_rclone_open_config(state: State<'_, AppState>) -> Result<ActionOutcome,
 }
 
 #[tauri::command]
+fn cloud_auto_backup_settings(state: State<'_, AppState>) -> Result<AutoBackupSettings, String> {
+    Ok(cloud_service_snapshot(&state)?.auto_backup_settings())
+}
+
+#[tauri::command]
+fn cloud_save_auto_backup(
+    state: State<'_, AppState>,
+    interval_minutes: u32,
+    config: AutoBackupConfig,
+) -> Result<AutoBackupSettings, String> {
+    cloud_service_snapshot(&state)?.save_auto_backup_settings(interval_minutes, &config)
+}
+
+#[tauri::command]
+async fn cloud_run_auto_backup(
+    state: State<'_, AppState>,
+    app: AppHandle,
+) -> Result<AutoBackupResult, String> {
+    let service = cloud_service_snapshot(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let log_app = app.clone();
+        let log = move |line: &str| {
+            let _ = log_app.emit("cloud-log", line.to_string());
+        };
+        service.run_auto_backup(&log)
+    })
+    .await
+    .map_err(|err| format!("auto backup failed: {err}"))?
+}
+
+#[tauri::command]
 fn cloud_set_custom_path(
     state: State<'_, AppState>,
     app_id: String,
@@ -1741,6 +1772,60 @@ fn main() {
         .manage(state)
         .setup(|app| {
             let handle = app.handle().clone();
+            let watcher_handle = app.handle().clone();
+            std::thread::spawn(move || {
+                let mut last_run = Some(std::time::Instant::now());
+                loop {
+                    std::thread::sleep(std::time::Duration::from_secs(30));
+                    let Some(state) = watcher_handle.try_state::<AppState>() else {
+                        break;
+                    };
+                    let interval_minutes = state
+                        .settings
+                        .get_value("save_watcher_interval")
+                        .ok()
+                        .and_then(|value| value.trim().parse::<u64>().ok())
+                        .unwrap_or(0);
+                    if interval_minutes == 0 {
+                        continue;
+                    }
+                    let config_raw = state
+                        .settings
+                        .get_value("last_backup_provider_config")
+                        .unwrap_or_default();
+                    if config_raw.trim().is_empty() {
+                        continue;
+                    }
+                    if let Some(last) = last_run
+                        && last.elapsed()
+                            < std::time::Duration::from_secs(interval_minutes.saturating_mul(60))
+                    {
+                        continue;
+                    }
+                    last_run = Some(std::time::Instant::now());
+                    let Ok(service) = service_snapshot(&state) else {
+                        continue;
+                    };
+                    let cloud = CloudSavesService::new(
+                        service.steam_path,
+                        state.data_dir.clone(),
+                        state.root.clone(),
+                    );
+                    let log_handle = watcher_handle.clone();
+                    let log = move |line: &str| {
+                        let _ = log_handle.emit("cloud-log", line.to_string());
+                    };
+                    match cloud.run_auto_backup(&log) {
+                        Ok(result) => {
+                            let _ = watcher_handle.emit("cloud-log", result.message);
+                        }
+                        Err(err) => {
+                            let _ =
+                                watcher_handle.emit("cloud-log", format!("[auto-backup] {err}"));
+                        }
+                    }
+                }
+            });
             match TcpInstanceTransport::bind(INSTANCE_PORT) {
                 Ok(transport) => {
                     std::thread::spawn(move || {
@@ -1833,6 +1918,9 @@ fn main() {
             cloud_rclone_list_remotes,
             cloud_rclone_test_remote,
             cloud_rclone_open_config,
+            cloud_auto_backup_settings,
+            cloud_save_auto_backup,
+            cloud_run_auto_backup,
             older_version,
             open_older_version_steamdb,
             lumacore_status,

@@ -693,6 +693,36 @@
                 <span id="settings-key-status" class="queue-summary">Test saved provider keys against the Ryuu probe endpoint.</span>
               </div>
             </div>
+            <div class="cloud-panel">
+              <h3 class="cloud-section-title">Auto Backup</h3>
+              <div class="cloud-toolbar">
+                <label>Interval (minutes, 0 = off)
+                  <input id="autobackup-interval" type="number" min="0" max="1440" value="10">
+                </label>
+                <label>Provider
+                  <select id="autobackup-provider">
+                    <option value="local">Local folder</option>
+                    <option value="rclone">rclone remote</option>
+                    <option value="gdrive_api">Google Drive API</option>
+                  </select>
+                </label>
+              </div>
+              <div class="cloud-toolbar">
+                <label>Local destination
+                  <input id="autobackup-dest" type="text" placeholder="Local destination folder" autocomplete="off" size="36">
+                </label>
+                <label>rclone remote
+                  <input id="autobackup-remote" type="text" list="autobackup-rclone-remotes" placeholder="remote:SteaMidraBackups" autocomplete="off" size="32">
+                  <datalist id="autobackup-rclone-remotes"></datalist>
+                </label>
+                <button id="autobackup-load-remotes" type="button">Load remotes</button>
+              </div>
+              <div class="actions">
+                <button id="autobackup-save" type="button" class="primary">Save auto backup settings</button>
+                <button id="autobackup-run" type="button">Run backup now</button>
+              </div>
+              <div id="autobackup-status" class="queue-summary">Auto backup settings loading...</div>
+            </div>
             <div id="settings-list" class="settings-list"></div>
           </div>
           <div id="settings-panel-about" class="settings-panel" hidden>

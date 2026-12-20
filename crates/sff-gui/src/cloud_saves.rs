@@ -104,6 +104,42 @@ pub struct CloudBackupResult {
     pub message: String,
 }
 
+/// Configuration for background save backups.
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct AutoBackupConfig {
+    /// Provider id: `local`, `rclone` or `gdrive_api`.
+    pub provider: String,
+    /// Local backup folder for the `local` provider.
+    pub dest_path: String,
+    /// Remote destination for the `rclone` provider.
+    pub remote_dest: String,
+    /// Explicit rclone executable, or empty to use the bundled/PATH lookup.
+    pub rclone_exe: String,
+}
+
+/// Saved auto-backup settings returned to the desktop UI.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct AutoBackupSettings {
+    /// Interval in minutes (`0` disables the background watcher).
+    pub interval_minutes: u32,
+    /// Provider configuration.
+    pub config: AutoBackupConfig,
+}
+
+/// Outcome of one automatic save backup pass.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct AutoBackupResult {
+    /// Number of scanned save locations.
+    pub checked: usize,
+    /// Number of locations backed up.
+    pub succeeded: usize,
+    /// Number of locations that failed.
+    pub failed: usize,
+    /// Summary message.
+    pub message: String,
+}
+
 /// rclone remote listing result.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RcloneRemotes {
@@ -614,6 +650,176 @@ impl CloudSavesService {
                 "No terminal emulator found. Open a terminal and run: {exe_text} config"
             ))
         }
+    }
+
+    /// Reads auto-backup interval and provider configuration from settings.
+    pub fn auto_backup_settings(&self) -> AutoBackupSettings {
+        let settings = SettingsService::new(&self.data_dir);
+        let interval_minutes = settings
+            .get_value("save_watcher_interval")
+            .ok()
+            .and_then(|value| value.trim().parse::<u32>().ok())
+            .unwrap_or(10);
+        let config = settings
+            .get_value("last_backup_provider_config")
+            .ok()
+            .and_then(|raw| serde_json::from_str::<AutoBackupConfig>(&raw).ok())
+            .map(|mut config| {
+                if config.provider.trim().is_empty() {
+                    config.provider = "local".to_string();
+                }
+                config
+            })
+            .unwrap_or_else(|| AutoBackupConfig {
+                provider: "local".to_string(),
+                ..Default::default()
+            });
+        AutoBackupSettings {
+            interval_minutes,
+            config,
+        }
+    }
+
+    /// Saves auto-backup interval and provider configuration.
+    pub fn save_auto_backup_settings(
+        &self,
+        interval_minutes: u32,
+        config: &AutoBackupConfig,
+    ) -> Result<AutoBackupSettings, String> {
+        let mut normalized = config.clone();
+        let provider = normalized.provider.trim().to_ascii_lowercase();
+        normalized.provider = if provider.is_empty() {
+            "local".to_string()
+        } else {
+            provider
+        };
+        if !matches!(
+            normalized.provider.as_str(),
+            "local" | "rclone" | "gdrive_api"
+        ) {
+            return Err(format!(
+                "Provider '{}' is not supported for auto backup.",
+                normalized.provider
+            ));
+        }
+        normalized.dest_path = normalized.dest_path.trim().to_string();
+        normalized.remote_dest = normalized.remote_dest.trim().to_string();
+        if normalized.provider == "rclone" && normalized.remote_dest.is_empty() {
+            return Err("rclone remote destination is required.".to_string());
+        }
+        normalized.rclone_exe = if normalized.rclone_exe.trim().is_empty() {
+            self.rclone_executable()
+                .map(|path| path.display().to_string())
+                .unwrap_or_default()
+        } else {
+            normalized.rclone_exe.trim().to_string()
+        };
+        let settings = SettingsService::new(&self.data_dir);
+        let encoded = serde_json::to_string(&normalized).map_err(|err| err.to_string())?;
+        settings.set_value("save_watcher_interval", &interval_minutes.to_string())?;
+        settings.set_value("last_backup_provider_config", &encoded)?;
+        Ok(AutoBackupSettings {
+            interval_minutes,
+            config: normalized,
+        })
+    }
+
+    /// Runs one auto-backup pass over the active Steam account's saves.
+    pub fn run_auto_backup_with(
+        &self,
+        config: &AutoBackupConfig,
+        now_iso: &str,
+        log: &dyn Fn(&str),
+    ) -> Result<AutoBackupResult, String> {
+        let settings = SettingsService::new(&self.data_dir);
+        let account = settings
+            .get_value("steam32_id")
+            .ok()
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .or_else(|| {
+                self.steam_accounts()
+                    .into_iter()
+                    .next()
+                    .map(|account| account.steam32_id)
+            });
+        let Some(account) = account else {
+            return Ok(AutoBackupResult {
+                checked: 0,
+                succeeded: 0,
+                failed: 0,
+                message: "Auto backup skipped: no Steam account found.".to_string(),
+            });
+        };
+        let entries = self.scan_locations(Some(&account));
+        if entries.is_empty() {
+            return Ok(AutoBackupResult {
+                checked: 0,
+                succeeded: 0,
+                failed: 0,
+                message: "Auto backup skipped: no save locations found.".to_string(),
+            });
+        }
+        let provider = config.provider.trim().to_ascii_lowercase();
+        log(&format!(
+            "[auto-backup] Backing up {} save location(s) via {}...",
+            entries.len(),
+            if provider.is_empty() {
+                "local"
+            } else {
+                &provider
+            }
+        ));
+        let result = match provider.as_str() {
+            "" | "local" => {
+                let dest = if config.dest_path.trim().is_empty() {
+                    self.backup_root()
+                } else {
+                    PathBuf::from(config.dest_path.trim())
+                };
+                self.backup_locations_local(&entries, &dest, now_iso, log)?
+            }
+            "rclone" => {
+                let exe = if config.rclone_exe.trim().is_empty() {
+                    self.rclone_executable()
+                        .ok_or_else(|| "rclone executable not found for auto backup.".to_string())?
+                } else {
+                    PathBuf::from(config.rclone_exe.trim())
+                };
+                let run = Self::rclone_default_runner(Duration::from_secs(900));
+                self.backup_locations_rclone_with(
+                    &entries,
+                    &exe,
+                    &config.remote_dest,
+                    now_iso,
+                    &run,
+                    log,
+                )?
+            }
+            "gdrive_api" => {
+                let (http, token) = self.drive_access_token()?;
+                let drive = HttpDriveClient::new(&http, token.access_token);
+                self.backup_locations_drive_with(&entries, &drive, now_iso, log)?
+            }
+            other => return Err(format!("Provider '{other}' not supported for auto backup.")),
+        };
+        Ok(AutoBackupResult {
+            checked: entries.len(),
+            succeeded: result.succeeded,
+            failed: result.failed,
+            message: format!(
+                "Auto backup complete: {} backed up, {} failed ({} checked)",
+                result.succeeded,
+                result.failed,
+                entries.len()
+            ),
+        })
+    }
+
+    /// Runs one auto-backup pass using saved settings.
+    pub fn run_auto_backup(&self, log: &dyn Fn(&str)) -> Result<AutoBackupResult, String> {
+        let settings = self.auto_backup_settings();
+        self.run_auto_backup_with(&settings.config, &now_iso(), log)
     }
 
     /// Status snapshot for the Cloud Saves tab.

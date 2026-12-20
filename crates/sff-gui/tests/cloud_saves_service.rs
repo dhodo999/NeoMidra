@@ -32,7 +32,7 @@ use sff_core::google_drive::{
     DriveClient, DriveItem, DriveOpError, DriveToken, save_token, token_path,
 };
 use sff_core::http::{HttpClient, HttpError, HttpRequest, HttpResponse};
-use sff_gui::{CloudSavesService, SaveScanOptions};
+use sff_gui::{AutoBackupConfig, CloudSavesService, SaveScanOptions};
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -699,4 +699,71 @@ fn cloud_service_rclone_backs_up_scans_and_restores() {
         &log,
     );
     assert!(missing.unwrap_err().contains("No rclone_path"));
+}
+
+#[test]
+fn cloud_service_saves_and_runs_auto_backup() {
+    let tmp = TempDir::new("autobackup");
+    let steam = tmp.path().join("steam");
+    let data = tmp.path().join("data");
+    let root = tmp.path().join("root");
+    write_acf(&steam, "730", "Counter-Strike 2", "CS2");
+    write(&steam.join("userdata/12345/730/remote/slot1.sav"), "abc");
+    sff_gui::SettingsService::new(&data)
+        .set_value("steam32_id", "12345")
+        .unwrap();
+    let service = CloudSavesService::new(&steam, &data, &root);
+    let backups = tmp.path().join("auto-backups");
+    let config = AutoBackupConfig {
+        provider: "local".to_string(),
+        dest_path: backups.display().to_string(),
+        ..Default::default()
+    };
+    let saved = service.save_auto_backup_settings(15, &config).unwrap();
+    assert_eq!(saved.interval_minutes, 15);
+    assert_eq!(saved.config.provider, "local");
+    let loaded = service.auto_backup_settings();
+    assert_eq!(loaded.interval_minutes, 15);
+    assert_eq!(loaded.config.dest_path, config.dest_path);
+    let logs = RefCell::new(Vec::new());
+    let log = |line: &str| logs.borrow_mut().push(line.to_string());
+    let no_log = |_: &str| {};
+    let result = service
+        .run_auto_backup_with(&loaded.config, "2026-01-02T03:04:05", &log)
+        .unwrap();
+    assert!(result.checked >= 1);
+    assert!(result.succeeded >= 1);
+    assert_eq!(result.failed, 0);
+    assert!(result.message.contains("Auto backup complete"));
+    let scanned = service
+        .scan_backup_root("local", Some(&backups), &no_log)
+        .unwrap();
+    let games = scanned["All Backups"]["games"].as_array().unwrap();
+    assert!(!games.is_empty());
+    assert!(
+        logs.borrow()
+            .iter()
+            .any(|line| line.contains("auto-backup"))
+    );
+
+    let bad = service
+        .save_auto_backup_settings(
+            10,
+            &AutoBackupConfig {
+                provider: "bogus".to_string(),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+    assert!(bad.contains("not supported for auto backup"));
+    let missing_remote = service
+        .save_auto_backup_settings(
+            10,
+            &AutoBackupConfig {
+                provider: "rclone".to_string(),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+    assert!(missing_remote.contains("rclone remote destination is required"));
 }

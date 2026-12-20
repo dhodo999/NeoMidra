@@ -36,8 +36,9 @@ pub use add_game::{
     BatchImportReport, BatchImportSuccess, DownloadResult, GameUpdateResult, ManifestUpdateReport,
 };
 pub use cloud_saves::{
-    CloudBackupResult, CloudGame, CloudSavesService, CloudStatus, DriveStatus, RcloneCheck,
-    RcloneRemotes, RcloneRunner, SaveScanOptions, SteamAccount,
+    AutoBackupConfig, AutoBackupResult, AutoBackupSettings, CloudBackupResult, CloudGame,
+    CloudSavesService, CloudStatus, DriveStatus, RcloneCheck, RcloneRemotes, RcloneRunner,
+    SaveScanOptions, SteamAccount,
 };
 pub use fix_game::{
     CrackFixRequest, CrackFixResult, DlcRow, DrmReport, FixGameRequest, FixGameResult, FixService,

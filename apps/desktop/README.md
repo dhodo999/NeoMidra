@@ -83,6 +83,9 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
   Google Drive API (Connect/Disconnect uses the loopback OAuth flow), or through an
   rclone remote (bundled/PATH rclone, with List remotes, Test remote and Open config);
   saved backups are browsed per location/game with restore safety copies.
+- Auto Backup panel saves the watcher interval and provider (local/rclone/Drive),
+  runs a manual backup now, and the background watcher backs up the active account
+  on the saved interval.
 - Custom save path editor per app id and `cloud-log` event streaming.
 
 ### Tools & Linux Setup
