@@ -979,6 +979,9 @@ pub struct DefaultFixGameBackend {
     pub is_windows: bool,
 }
 
+// On non-Windows every field defaults to `None`/`false`, which looks derivable to
+// clippy, but `is_windows` must stay platform-dependent.
+#[allow(clippy::derivable_impls)]
 impl Default for DefaultFixGameBackend {
     fn default() -> DefaultFixGameBackend {
         DefaultFixGameBackend {
