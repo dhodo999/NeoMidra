@@ -13,11 +13,13 @@ const dataDirEl = document.getElementById("data-dir");
 const countEl = document.getElementById("count");
 const versionEl = document.getElementById("version");
 const tabLibrary = document.getElementById("tab-library");
+const tabStore = document.getElementById("tab-store");
 const tabAdd = document.getElementById("tab-add");
 const tabFix = document.getElementById("tab-fix");
 const tabDownloads = document.getElementById("tab-downloads");
 const tabSettings = document.getElementById("tab-settings");
 const viewLibrary = document.getElementById("view-library");
+const viewStore = document.getElementById("view-store");
 const viewAdd = document.getElementById("view-add");
 const viewFix = document.getElementById("view-fix");
 const viewQueue = document.getElementById("view-queue");
@@ -100,6 +102,21 @@ const queueEnqueue = document.getElementById("queue-enqueue");
 const queueList = document.getElementById("queue-list");
 const queueStatus = document.getElementById("queue-status");
 const queueLog = document.getElementById("queue-log");
+const storeStatus = document.getElementById("store-status");
+const storeQuery = document.getElementById("store-query");
+const storeSort = document.getElementById("store-sort");
+const storeBlockNsfw = document.getElementById("store-block-nsfw");
+const storeSearch = document.getElementById("store-search");
+const storeRefreshMetadata = document.getElementById("store-refresh-metadata");
+const storeKey = document.getElementById("store-key");
+const storeConnect = document.getElementById("store-connect");
+const storeDisconnect = document.getElementById("store-disconnect");
+const storeSummary = document.getElementById("store-summary");
+const storeGrid = document.getElementById("store-grid");
+const storePrev = document.getElementById("store-prev");
+const storeNext = document.getElementById("store-next");
+const storePageLabel = document.getElementById("store-page-label");
+const storeLog = document.getElementById("store-log");
 
 let games = [];
 let settingsFields = [];
@@ -108,6 +125,19 @@ let toastTimer = null;
 let activeAddAppId = null;
 let queueView = { items: [], paused: false, concurrency: 3 };
 let queueRunning = false;
+let storeState = {
+  page: 0,
+  perPage: 20,
+  query: "",
+  sortBy: "updated",
+  blockNsfw: true,
+  total: 0,
+  games: [],
+  hasFallbackData: false,
+  hasHubcap: false,
+  loaded: false,
+  loading: false,
+};
 
 function setStatus(message, isError = false) {
   statusEl.textContent = message;
@@ -125,11 +155,13 @@ function showToast(message) {
 function switchView(view) {
   currentView = view;
   viewLibrary.hidden = view !== "library";
+  viewStore.hidden = view !== "store";
   viewAdd.hidden = view !== "add";
   viewFix.hidden = view !== "fix";
   viewQueue.hidden = view !== "queue";
   viewSettings.hidden = view !== "settings";
   tabLibrary.classList.toggle("active", view === "library");
+  tabStore.classList.toggle("active", view === "store");
   tabAdd.classList.toggle("active", view === "add");
   tabFix.classList.toggle("active", view === "fix");
   tabDownloads.classList.toggle("active", view === "queue");
@@ -137,6 +169,7 @@ function switchView(view) {
   searchEl.style.display = view === "library" ? "" : "none";
   refreshBtn.style.display = view === "library" ? "" : "none";
   if (view === "settings") loadSettings();
+  if (view === "store") initStoreView();
   if (view === "fix") populateFixGames();
   if (view === "queue") loadQueue();
 }
@@ -1013,6 +1046,255 @@ async function initQueueEvents() {
   });
 }
 
+function appendStoreLog(line) {
+  const text = String(line ?? "");
+  const prefix = storeLog.textContent && !storeLog.textContent.endsWith("\n") ? "\n" : "";
+  storeLog.textContent += prefix + text + "\n";
+  storeLog.scrollTop = storeLog.scrollHeight;
+}
+
+function renderStoreStatus(status) {
+  const data = status || {};
+  storeStatus.textContent = `${data.games || 0} games · ${data.names || 0} names · ${data.dlc_names || 0} DLC names · Hubcap ${data.has_hubcap ? "connected" : "not connected"}`;
+  storeDisconnect.disabled = !data.has_hubcap;
+}
+
+function prefillAddFromStore(game) {
+  addAppId.value = String(game.app_id || "");
+  addName.value = game.name || "";
+  addSource.value = game.source === "hubcap" ? "hubcap" : "freelua";
+  updateSourceFields();
+  switchView("add");
+  showToast(`Loaded ${game.name || game.app_id} into Add Game`);
+}
+
+function renderStoreCard(game) {
+  const card = document.createElement("article");
+  card.className = "card";
+
+  const cover = document.createElement("div");
+  cover.className = "cover";
+  const placeholder = document.createElement("span");
+  placeholder.textContent = "No cover";
+  cover.appendChild(placeholder);
+  if (game.image_url) {
+    const image = document.createElement("img");
+    image.alt = `${game.name || game.app_id} cover`;
+    image.loading = "lazy";
+    image.style.display = "none";
+    image.addEventListener("load", () => {
+      image.style.display = "block";
+      placeholder.style.display = "none";
+    });
+    image.addEventListener("error", () => {
+      image.remove();
+      placeholder.style.display = "";
+    });
+    image.src = game.image_url;
+    cover.appendChild(image);
+  }
+  const badge = document.createElement("span");
+  badge.className = "badge";
+  badge.textContent =
+    game.source === "hubcap"
+      ? "Hubcap"
+      : game.source === "steam_store"
+        ? "Steam"
+        : "Catalog";
+  cover.appendChild(badge);
+  card.appendChild(cover);
+
+  const body = document.createElement("div");
+  body.className = "body";
+  const name = document.createElement("div");
+  name.className = "name";
+  name.textContent = game.name || `App ${game.app_id}`;
+  body.appendChild(name);
+  const id = document.createElement("div");
+  id.className = "id";
+  id.textContent = `App ID ${game.app_id}${game.last_updated ? ` · ${game.last_updated}` : ""}`;
+  body.appendChild(id);
+  const tags = document.createElement("div");
+  tags.className = "store-tags";
+  const tagList = Array.isArray(game.tags) ? game.tags : [];
+  const extras = [];
+  if (game.drm) extras.push("DRM");
+  if (game.nsfw) extras.push("NSFW");
+  tags.textContent = [...tagList, ...extras].join(" · ");
+  body.appendChild(tags);
+  const spacer = document.createElement("div");
+  spacer.className = "path";
+  body.appendChild(spacer);
+  const actions = document.createElement("div");
+  actions.className = "actions";
+  actions.appendChild(
+    makeButton("Use in Add Game", "primary", () => prefillAddFromStore(game))
+  );
+  body.appendChild(actions);
+  card.appendChild(body);
+  return card;
+}
+
+function renderStore() {
+  const totalPages = Math.max(1, Math.ceil(storeState.total / storeState.perPage));
+  storePrev.disabled = storeState.page <= 0 || storeState.loading;
+  storeNext.disabled = storeState.page + 1 >= totalPages || storeState.loading;
+  storePageLabel.textContent = `Page ${storeState.page + 1} of ${totalPages} · ${storeState.total} result${storeState.total === 1 ? "" : "s"}`;
+  const bits = [`${storeState.total} result${storeState.total === 1 ? "" : "s"}`];
+  bits.push(storeState.hasFallbackData ? "local catalog" : "no local catalog");
+  bits.push(storeState.hasHubcap ? "Hubcap connected" : "Hubcap not connected");
+  storeSummary.textContent = bits.join(" · ");
+  storeGrid.replaceChildren();
+  if (!storeState.games.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty";
+    if (!storeState.hasFallbackData && !storeState.hasHubcap) {
+      empty.textContent =
+        "Store catalog is empty. Click Refresh metadata to download games.json, or connect a Hubcap API key above.";
+    } else if (storeState.query) {
+      empty.textContent = `No games matched "${storeState.query}".`;
+    } else {
+      empty.textContent = "No games found in the store.";
+    }
+    storeGrid.appendChild(empty);
+    return;
+  }
+  for (const game of storeState.games) storeGrid.appendChild(renderStoreCard(game));
+}
+
+async function loadStore() {
+  if (!invoke) {
+    storeSummary.textContent = "Tauri runtime unavailable";
+    return;
+  }
+  if (storeState.loading) return;
+  storeState.loading = true;
+  renderStore();
+  const request = {
+    query: storeState.query,
+    sort_by: storeState.sortBy,
+    offset: storeState.page * storeState.perPage,
+    per_page: storeState.perPage,
+    block_nsfw: storeState.blockNsfw,
+  };
+  try {
+    const page = await invoke("store_browse", { request });
+    storeState.games = page.games || [];
+    storeState.total = Number(page.total || 0);
+    storeState.hasFallbackData = Boolean(page.has_fallback_data);
+    storeState.hasHubcap = Boolean(page.has_hubcap);
+    storeState.loaded = true;
+  } catch (err) {
+    storeState.games = [];
+    storeState.total = 0;
+    appendStoreLog(`[error] ${err}`);
+    storeSummary.textContent = `Store load failed: ${err}`;
+  } finally {
+    storeState.loading = false;
+    renderStore();
+  }
+}
+
+async function loadStoreStatus() {
+  if (!invoke) return;
+  try {
+    const status = await invoke("store_status");
+    renderStoreStatus(status);
+    storeState.hasFallbackData = Boolean(status.has_fallback_data);
+    storeState.hasHubcap = Boolean(status.has_hubcap);
+  } catch (err) {
+    storeStatus.textContent = `Status failed: ${err}`;
+  }
+}
+
+async function initStoreView() {
+  await loadStoreStatus();
+  if (!storeState.loaded) await loadStore();
+  else renderStore();
+}
+
+async function handleStoreSearch() {
+  storeState.query = storeQuery.value.trim();
+  storeState.sortBy = storeSort.value;
+  storeState.blockNsfw = storeBlockNsfw.checked;
+  storeState.page = 0;
+  await loadStore();
+}
+
+async function handleStoreRefreshMetadata() {
+  if (!invoke) return;
+  storeRefreshMetadata.disabled = true;
+  appendStoreLog("[desktop] Refreshing store metadata...");
+  try {
+    const status = await invoke("store_refresh_metadata");
+    renderStoreStatus(status);
+    storeState.hasFallbackData = Boolean(status.has_fallback_data);
+    storeState.hasHubcap = Boolean(status.has_hubcap);
+    appendStoreLog("[desktop] Metadata refresh finished");
+    showToast("Store metadata refreshed");
+    storeState.page = 0;
+    await loadStore();
+  } catch (err) {
+    appendStoreLog(`[error] ${err}`);
+    showToast(`Metadata refresh failed: ${err}`);
+  } finally {
+    storeRefreshMetadata.disabled = false;
+  }
+}
+
+async function handleStoreConnect() {
+  if (!invoke) return;
+  const key = storeKey.value.trim();
+  if (!key) {
+    showToast("Enter a Hubcap API key first");
+    return;
+  }
+  storeConnect.disabled = true;
+  try {
+    const status = await invoke("store_connect", { key });
+    renderStoreStatus(status);
+    storeKey.value = "";
+    storeState.hasHubcap = Boolean(status.has_hubcap);
+    showToast("Hubcap connected");
+    storeState.page = 0;
+    await loadStore();
+  } catch (err) {
+    appendStoreLog(`[error] ${err}`);
+    showToast(`Hubcap connect failed: ${err}`);
+  } finally {
+    storeConnect.disabled = false;
+  }
+}
+
+async function handleStoreDisconnect() {
+  if (!invoke) return;
+  try {
+    const status = await invoke("store_disconnect");
+    renderStoreStatus(status);
+    storeState.hasHubcap = Boolean(status.has_hubcap);
+    showToast("Hubcap disconnected");
+    await loadStore();
+  } catch (err) {
+    appendStoreLog(`[error] ${err}`);
+    showToast(`Disconnect failed: ${err}`);
+  }
+}
+
+function handleStorePage(delta) {
+  const totalPages = Math.max(1, Math.ceil(storeState.total / storeState.perPage));
+  const next = Math.max(0, Math.min(totalPages - 1, storeState.page + delta));
+  if (next === storeState.page) return;
+  storeState.page = next;
+  loadStore();
+}
+
+async function initStoreEvents() {
+  if (!window.__TAURI__ || !window.__TAURI__.event) return;
+  await window.__TAURI__.event.listen("store-log", (event) => {
+    appendStoreLog(event.payload);
+  });
+}
+
 async function openFolder(game) {
   try {
     await invoke("open_folder", { path: game.path });
@@ -1044,6 +1326,7 @@ async function init() {
   searchEl.addEventListener("input", render);
   refreshBtn.addEventListener("click", loadLibrary);
   tabLibrary.addEventListener("click", () => switchView("library"));
+  tabStore.addEventListener("click", () => switchView("store"));
   tabAdd.addEventListener("click", () => switchView("add"));
   tabFix.addEventListener("click", () => switchView("fix"));
   tabDownloads.addEventListener("click", () => switchView("queue"));
@@ -1080,6 +1363,18 @@ async function init() {
   queueClearFinished.addEventListener("click", () => queueAction("queue_clear_finished"));
   queueRequeue.addEventListener("click", () => queueAction("queue_requeue_interrupted"));
   queueEnqueue.addEventListener("click", handleQueueEnqueue);
+  storeSearch.addEventListener("click", handleStoreSearch);
+  storeQuery.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      handleStoreSearch();
+    }
+  });
+  storeRefreshMetadata.addEventListener("click", handleStoreRefreshMetadata);
+  storeConnect.addEventListener("click", handleStoreConnect);
+  storeDisconnect.addEventListener("click", handleStoreDisconnect);
+  storePrev.addEventListener("click", () => handleStorePage(-1));
+  storeNext.addEventListener("click", () => handleStorePage(1));
   updateSourceFields();
   updateFixGseFields();
   if (!invoke) {
@@ -1089,6 +1384,7 @@ async function init() {
   await initAddEvents();
   await initFixEvents();
   await initQueueEvents();
+  await initStoreEvents();
   await refreshInfo();
   if (currentView === "library") await loadLibrary();
 }

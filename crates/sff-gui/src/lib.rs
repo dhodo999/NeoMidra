@@ -22,6 +22,7 @@ mod add_game;
 mod fix_game;
 mod queue;
 mod settings;
+mod store;
 
 pub use add_game::{AddGameRequest, AddGameResult, AddGameService, AddGameSource, DownloadResult};
 pub use fix_game::{
@@ -30,6 +31,7 @@ pub use fix_game::{
 };
 pub use queue::{QueueItemView, QueueRunResult, QueueService, QueueView};
 pub use settings::{SettingField, SettingsService};
+pub use store::{StoreGame, StorePage, StoreRequest, StoreService, StoreStatus};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;

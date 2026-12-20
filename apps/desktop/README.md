@@ -10,6 +10,16 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
 - Shows cached/downloaded Steam header covers as data URLs.
 - Opens the game folder and removes SteaMidra metadata or deletes a game.
 
+### Store
+
+- Browses and searches the cached SteamTools metadata catalog with sort modes,
+  pagination and NSFW filtering.
+- Connects/disconnects a Hubcap API key, refreshes metadata (`games.json`, names and DLC
+  names) into the data cache, and falls back to Hubcap library search when the local
+  catalog has no match; typed app ids resolve through the public Steam Store API.
+- Cards show header cover, tags/DRM/NSFW and source badge, with "Use in Add Game" to
+  prefill the Add Game form. Streams `store-log` events.
+
 ### Add Game
 
 - Local Lua/ZIP or Freelua/Ryuu/Hubcap/DepotBox source, optional build ID/output root.

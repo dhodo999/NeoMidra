@@ -38,7 +38,8 @@ use sff_gui::{
     AddGameRequest, AddGameResult, AddGameService, CrackFixRequest, CrackFixResult, DlcRow,
     DrmReport, FixGameRequest, FixGameResult, FixService, LibraryGame, LibraryService,
     MultiplayerFixRequest, QueueItemView, QueueRunResult, QueueService, QueueView, RemoveMode,
-    RemoveResult, RestoreResult, SettingField, SettingsService, open_in_browser,
+    RemoveResult, RestoreResult, SettingField, SettingsService, StorePage, StoreRequest,
+    StoreService, StoreStatus, open_in_browser,
 };
 use tauri::{AppHandle, Emitter, State};
 
@@ -50,6 +51,7 @@ struct AppState {
     cancel_flags: Mutex<HashMap<String, Arc<AtomicBool>>>,
     queue: Arc<DownloadQueue>,
     queue_running: Arc<AtomicBool>,
+    store: StoreService,
 }
 
 #[derive(serde::Serialize, Clone)]
@@ -81,6 +83,13 @@ fn now_secs() -> f64 {
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_secs_f64())
         .unwrap_or(0.0)
+}
+
+fn unix_now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0)
 }
 
 #[cfg(not(windows))]
@@ -599,6 +608,78 @@ async fn queue_run(
 }
 
 #[tauri::command]
+async fn store_status(state: State<'_, AppState>) -> Result<StoreStatus, String> {
+    let store = state.store.clone();
+    tauri::async_runtime::spawn_blocking(move || store.status())
+        .await
+        .map_err(|err| format!("store status failed: {err}"))
+}
+
+#[tauri::command]
+async fn store_browse(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    request: StoreRequest,
+) -> Result<StorePage, String> {
+    let store = state.store.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let http = ReqwestClient::new()
+            .map_err(|err| format!("could not initialize HTTP client: {err}"))?;
+        let log_app = app.clone();
+        let log = move |line: &str| {
+            let _ = log_app.emit("store-log", line.to_string());
+        };
+        store.browse(&request, &http, unix_now_secs(), &log)
+    })
+    .await
+    .map_err(|err| format!("store browse failed: {err}"))?
+}
+
+#[tauri::command]
+async fn store_refresh_metadata(
+    state: State<'_, AppState>,
+    app: AppHandle,
+) -> Result<StoreStatus, String> {
+    let store = state.store.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let http = ReqwestClient::new()
+            .map_err(|err| format!("could not initialize HTTP client: {err}"))?;
+        let log_app = app.clone();
+        let log = move |line: &str| {
+            let _ = log_app.emit("store-log", line.to_string());
+        };
+        Ok(store.refresh_metadata(&http, unix_now_secs(), &log))
+    })
+    .await
+    .map_err(|err| format!("store metadata refresh failed: {err}"))?
+}
+
+#[tauri::command]
+async fn store_connect(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    key: String,
+) -> Result<StoreStatus, String> {
+    let store = state.store.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let http = ReqwestClient::new()
+            .map_err(|err| format!("could not initialize HTTP client: {err}"))?;
+        let log_app = app.clone();
+        let log = move |line: &str| {
+            let _ = log_app.emit("store-log", line.to_string());
+        };
+        store.connect_hubcap(&key, &http, &log)
+    })
+    .await
+    .map_err(|err| format!("store connect failed: {err}"))?
+}
+
+#[tauri::command]
+fn store_disconnect(state: State<'_, AppState>) -> Result<StoreStatus, String> {
+    state.store.disconnect_hubcap()
+}
+
+#[tauri::command]
 fn list_settings(state: State<'_, AppState>) -> Result<Vec<SettingField>, String> {
     state.settings.list_settings()
 }
@@ -639,14 +720,17 @@ fn main() {
     let steam_path = stored_steam.unwrap_or_else(detect_steam_path);
     let service = LibraryService::new(steam_path, data_dir.clone());
     let queue = Arc::new(DownloadQueue::new(&data_dir));
+    let root = detect_app_root();
+    let store = StoreService::new(&data_dir, &root);
     let state = AppState {
         service: RwLock::new(service),
         settings,
         data_dir,
-        root: detect_app_root(),
+        root,
         cancel_flags: Mutex::new(HashMap::new()),
         queue,
         queue_running: Arc::new(AtomicBool::new(false)),
+        store,
     };
     let result = tauri::Builder::default()
         .manage(state)
@@ -676,6 +760,11 @@ fn main() {
             queue_clear_finished,
             queue_requeue_interrupted,
             queue_run,
+            store_status,
+            store_browse,
+            store_refresh_metadata,
+            store_connect,
+            store_disconnect,
             list_settings,
             get_setting,
             set_setting

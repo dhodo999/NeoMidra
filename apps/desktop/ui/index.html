@@ -238,6 +238,24 @@
       white-space: pre-wrap;
       word-break: break-word;
     }
+    .store-panel { display: flex; flex-direction: column; gap: 12px; }
+    .store-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .store-toolbar input[type="search"], .store-hubcap input, .store-toolbar select {
+      padding: 9px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--text);
+      outline: none;
+      font-size: 13px;
+    }
+    .store-toolbar input[type="search"] { width: 260px; }
+    .store-toolbar input[type="search"]:focus, .store-hubcap input:focus, .store-toolbar select:focus { border-color: var(--accent); }
+    .store-hubcap { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .store-hubcap input { width: 280px; }
+    .store-status { color: var(--muted); font-size: 12px; }
+    .store-tags { color: var(--muted); font-size: 11px; line-height: 1.35; }
+    .store-pager { display: flex; align-items: center; justify-content: center; gap: 12px; color: var(--muted); font-size: 13px; }
     .toast {
       position: fixed; bottom: 22px; right: 22px;
       background: var(--panel-2); border: 1px solid var(--border);
@@ -261,6 +279,7 @@
     <div class="toolbar">
       <div class="tabs">
         <button id="tab-library" class="tab active">Library</button>
+        <button id="tab-store" class="tab">Store</button>
         <button id="tab-add" class="tab">Add Game</button>
         <button id="tab-fix" class="tab">Fix Game</button>
         <button id="tab-downloads" class="tab">Downloads</button>
@@ -280,6 +299,44 @@
       </div>
       <div id="status">Loading library...</div>
       <div id="grid" class="grid"></div>
+    </section>
+    <section id="view-store" hidden>
+      <div class="settings-head">
+        <div>
+          <h2>Store</h2>
+          <p class="muted">Browse the cached SteamTools catalog, search Hubcap, or resolve app ids through the Steam Store.</p>
+        </div>
+        <span id="store-status" class="store-status">Loading...</span>
+      </div>
+      <div class="store-panel">
+        <div class="store-toolbar">
+          <input id="store-query" type="search" placeholder="Search games or app id..." autocomplete="off">
+          <select id="store-sort">
+            <option value="updated">Recently updated</option>
+            <option value="popular">Popular</option>
+            <option value="name_asc">Name A-Z</option>
+            <option value="name_desc">Name Z-A</option>
+            <option value="oldest">Oldest app id</option>
+            <option value="newest">Newest app id</option>
+          </select>
+          <label class="check-line"><input id="store-block-nsfw" type="checkbox" checked> Block NSFW</label>
+          <button id="store-search" type="button" class="primary">Search</button>
+          <button id="store-refresh-metadata" type="button">Refresh metadata</button>
+        </div>
+        <div class="store-hubcap">
+          <input id="store-key" type="password" placeholder="Hubcap API key (smm_...)" autocomplete="off">
+          <button id="store-connect" type="button">Connect Hubcap</button>
+          <button id="store-disconnect" type="button">Disconnect</button>
+        </div>
+        <div id="store-summary" class="queue-summary">Loading...</div>
+        <div id="store-grid" class="grid"></div>
+        <div class="store-pager">
+          <button id="store-prev" type="button">Previous</button>
+          <span id="store-page-label">Page 1</span>
+          <button id="store-next" type="button">Next</button>
+        </div>
+        <pre id="store-log" class="log-box">Ready.</pre>
+      </div>
     </section>
     <section id="view-add" hidden>
       <div class="settings-head">
