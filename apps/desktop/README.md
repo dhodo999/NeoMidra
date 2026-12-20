@@ -16,6 +16,11 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
 - Logs collects events from every workspace with ALL/INFO/DEBU/WARN/ERRO filters, copy and
   clear actions.
 - The sidebar footer has a Restart Steam button above the Steam connection status line.
+- Windows setup gating: without LumaCore, a setup-required banner and inline gates lock
+  Add Game, Downgrade, Fix Game and mutation actions while Store/Library/Cloud/Settings stay
+  open; Auto LC Setup turns into a disabled "LumaCore Installed" button once current (or an
+  optional "Update LumaCore" button when an update exists) with Deactivate always available.
+  Linux skips the LumaCore gate.
 - Settings is grouped into Theme, Preferences, Paths & Keys, Downloads & Backup and
   Updates & About tabs; Theme offers 12 palettes plus custom background image and accent
   color persisted in `settings.bin`.

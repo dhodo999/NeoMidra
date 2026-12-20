@@ -102,6 +102,7 @@ struct AppInfo {
     steam_path: String,
     data_dir: String,
     version: String,
+    platform: &'static str,
 }
 
 fn now_secs() -> f64 {
@@ -275,6 +276,7 @@ fn app_info(state: State<'_, AppState>) -> Result<AppInfo, String> {
         steam_path: service.steam_path.display().to_string(),
         data_dir: state.data_dir.display().to_string(),
         version: env!("CARGO_PKG_VERSION").to_string(),
+        platform: std::env::consts::OS,
     })
 }
 

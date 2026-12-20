@@ -82,6 +82,13 @@
       </header>
 
       <main>
+        <div id="setup-banner" class="setup-banner" hidden>
+          <div class="setup-banner-text">
+            <strong>LumaCore setup required</strong>
+            <p>Install LumaCore before adding, downgrading or fixing games. Store, Library, Cloud Saves and Settings stay available.</p>
+          </div>
+          <button id="setup-banner-open" type="button" class="primary setup-open">Open LumaCore setup</button>
+        </div>
         <section id="view-home">
           <div class="stat-grid">
             <div class="stat-card"><span class="stat-label">Games</span><span id="home-stat-games" class="stat-value">0</span><span id="home-stat-games-detail" class="stat-detail">Steam library</span></div>
@@ -118,8 +125,8 @@
                 </div>
                 <div class="lc-action-grid">
                   <button id="home-lc-setup" class="lc-action primary" type="button"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg><strong>Auto LC Setup</strong><span>One-click full setup</span></button>
-                  <button id="home-lc-online" class="lc-action" type="button"><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg><strong>LC Online Fix</strong><span id="home-lc-online-state">Select a target game</span></button>
-                  <button id="home-lc-multiplayer" class="lc-action" type="button"><svg class="icon" aria-hidden="true"><use href="#i-group"/></svg><strong>Multiplayer Fix</strong><span>Version-specific files</span></button>
+                  <button id="home-lc-online" class="lc-action" type="button" data-requires-setup><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg><strong>LC Online Fix</strong><span id="home-lc-online-state">Select a target game</span></button>
+                  <button id="home-lc-multiplayer" class="lc-action" type="button" data-requires-setup><svg class="icon" aria-hidden="true"><use href="#i-group"/></svg><strong>Multiplayer Fix</strong><span>Version-specific files</span></button>
                 </div>
                 <div class="lc-footer">
                   <label class="lc-variant-label">Build
@@ -223,6 +230,13 @@
           <p class="muted">Install Lua/manifests and optionally download game content.</p>
         </div>
       </div>
+      <div id="add-setup-gate" class="setup-gate" data-setup-view="add" hidden>
+        <div class="setup-banner-text">
+          <strong>LumaCore setup required</strong>
+          <p>Finish LumaCore setup on Home before adding games to Steam.</p>
+        </div>
+        <button type="button" class="primary setup-open">Open LumaCore setup</button>
+      </div>
       <form id="add-form" class="add-form">
         <div class="form-grid">
           <label>App ID
@@ -277,7 +291,7 @@
             </div>
           </div>
           <div class="actions">
-            <button id="add-submit" type="submit" class="primary">Add Game</button>
+            <button id="add-submit" type="submit" class="primary" data-requires-setup>Add Game</button>
             <button id="add-clear-log" type="button">Clear log</button>
           </div>
           <details class="add-activity">
@@ -312,6 +326,13 @@
           <h2>Older Version</h2>
           <p class="muted">Pin a specific Steam build id, clean extra depots, download manifests and optionally fetch the older build content.</p>
         </div>
+      </div>
+      <div id="older-setup-gate" class="setup-gate" data-setup-view="older" hidden>
+        <div class="setup-banner-text">
+          <strong>LumaCore setup required</strong>
+          <p>Finish LumaCore setup on Home before downloading older versions.</p>
+        </div>
+        <button type="button" class="primary setup-open">Open LumaCore setup</button>
       </div>
       <div class="add-form">
         <div class="form-grid">
@@ -355,7 +376,7 @@
         </div>
         <p class="muted">On Windows, ACF updates are queued and applied by Steam/LumaCore instead of rewriting the manifest directly. Find build ids on SteamDB.</p>
         <div class="actions">
-          <button id="older-submit" type="button" class="primary">Download Older Version</button>
+          <button id="older-submit" type="button" class="primary" data-requires-setup>Download Older Version</button>
           <button id="older-open-steamdb" type="button">Open SteamDB depots</button>
           <button id="older-clear-log" type="button">Clear log</button>
         </div>
@@ -372,6 +393,13 @@
           <h2>Fix Game &amp; Emulation</h2>
           <p class="muted">Apply Goldberg/ColdClient fixes, inspect DRM and DLCs, or restore backups.</p>
         </div>
+      </div>
+      <div id="fix-setup-gate" class="setup-gate" data-setup-view="fix" hidden>
+        <div class="setup-banner-text">
+          <strong>LumaCore setup required</strong>
+          <p>Finish LumaCore setup on Home before fixing or restoring games.</p>
+        </div>
+        <button type="button" class="primary setup-open">Open LumaCore setup</button>
       </div>
       <div class="add-form">
         <div class="form-grid">
@@ -430,21 +458,21 @@
           <label><input id="fix-linux-native" type="checkbox"> Native Linux build</label>
         </div>
         <div class="actions">
-          <button id="fix-submit" type="button" class="primary">Fix Game</button>
-          <button id="fix-restore" type="button">Restore / Undo</button>
+          <button id="fix-submit" type="button" class="primary" data-requires-setup>Fix Game</button>
+          <button id="fix-restore" type="button" data-requires-setup>Restore / Undo</button>
           <button id="fix-check-drm" type="button">Check DRM</button>
           <button id="fix-check-dlc" type="button">Check DLC</button>
-          <button id="fix-multiplayer" type="button">Multiplayer Fix</button>
+          <button id="fix-multiplayer" type="button" data-requires-setup>Multiplayer Fix</button>
         </div>
         <div class="actions">
-          <button id="fix-steamstub" type="button">Remove SteamStub DRM</button>
+          <button id="fix-steamstub" type="button" data-requires-setup>Remove SteamStub DRM</button>
           <label>SteamAutoCrack mode
             <select id="fix-steamauto-mode">
               <option value="steamless_only">Steamless only (achievement-safe)</option>
               <option value="full">Full (Steamless + Goldberg)</option>
             </select>
           </label>
-          <button id="fix-steamauto" type="button">Run SteamAutoCrack</button>
+          <button id="fix-steamauto" type="button" data-requires-setup>Run SteamAutoCrack</button>
         </div>
         <div class="fix-subhead">
           <h3>Crack Fix</h3>
@@ -459,7 +487,7 @@
           </label>
         </div>
         <div class="actions">
-          <button id="fix-crack-submit" type="button">Apply Crack Fix</button>
+          <button id="fix-crack-submit" type="button" data-requires-setup>Apply Crack Fix</button>
           <button id="fix-clear-log" type="button">Clear log</button>
         </div>
         <div class="tasks">
@@ -602,8 +630,8 @@
             </select>
           </label>
           <button id="tools-dlc-check" type="button">Check status</button>
-          <button id="tools-dlc-install" type="button" class="primary">Install unlocker</button>
-          <button id="tools-dlc-uninstall" type="button">Uninstall unlocker</button>
+          <button id="tools-dlc-install" type="button" class="primary" data-requires-setup>Install unlocker</button>
+          <button id="tools-dlc-uninstall" type="button" data-requires-setup>Uninstall unlocker</button>
         </div>
         <div id="tools-dlc-status" class="dlc-box">No status checked yet.</div>
 
@@ -629,7 +657,7 @@
           <label>AppList IDs
             <input id="tools-applist-input" type="text" placeholder="Comma or space separated ids" autocomplete="off" size="26">
           </label>
-          <button id="tools-applist-add" type="button">Add to AppList</button>
+          <button id="tools-applist-add" type="button" data-requires-setup>Add to AppList</button>
           <button id="tools-applist-refresh" type="button">Refresh AppList</button>
           <span id="tools-applist-status" class="queue-summary">Loading...</span>
         </div>
@@ -643,8 +671,8 @@
             <input id="tools-letupdates-appid" type="text" placeholder="e.g. 730" autocomplete="off">
           </label>
           <button id="tools-letupdates-check" type="button">Check</button>
-          <button id="tools-letupdates-enable" type="button">Enable override</button>
-          <button id="tools-letupdates-disable" type="button">Disable override</button>
+          <button id="tools-letupdates-enable" type="button" data-requires-setup>Enable override</button>
+          <button id="tools-letupdates-disable" type="button" data-requires-setup>Disable override</button>
           <span id="tools-letupdates-status" class="queue-summary">...</span>
         </div>
         <div class="cloud-toolbar">
@@ -661,7 +689,7 @@
           <button id="tools-provider-update" type="button">Update provider cache</button>
           <button id="tools-provider-submit" type="button">Submit provider keys</button>
           <button id="tools-provider-reset" type="button">Reset submitted keys</button>
-          <button id="tools-update-manifests" type="button">Update all manifests</button>
+          <button id="tools-update-manifests" type="button" data-requires-setup>Update all manifests</button>
           <button id="tools-utility-clear-log" type="button">Clear utility log</button>
         </div>
         <div id="tools-provider-status" class="dlc-box">Provider preview not loaded.</div>

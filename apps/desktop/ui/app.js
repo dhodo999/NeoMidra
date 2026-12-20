@@ -350,6 +350,8 @@ let uriStatus = null;
 let shellBusy = false;
 let lumacoreBusy = false;
 let lumacoreStatus = null;
+let appPlatform = "windows";
+let setupReady = true;
 let homeSelectedGame = null;
 let batchFiles = [];
 let utilityBusy = false;
@@ -430,6 +432,7 @@ function switchView(view) {
   if (view === "fix") populateFixGames();
   if (view === "queue") loadQueue();
   if (view === "settings") loadShellStatus();
+  updateSetupGateVisibility();
 }
 
 function visibleGames() {
@@ -744,6 +747,8 @@ async function refreshInfo() {
     sidebarSteamStatus.textContent = hasSteam ? "Steam connected" : "Steam not detected";
     homeStatSteam.textContent = hasSteam ? "Connected" : "Missing";
     homeStatSteamDetail.textContent = info.steam_path || "(not detected)";
+    appPlatform = info.platform || appPlatform;
+    applySetupGate();
   } catch (err) {
     console.debug("app_info failed", err);
   }
@@ -1063,14 +1068,104 @@ async function refreshHomeOnlineState() {
   }
 }
 
+function lumacoreIsInstalled() {
+  return Boolean(
+    lumacoreStatus && (lumacoreStatus.installed || lumacoreStatus.installed_version)
+  );
+}
+
+function setupGateLocked() {
+  if (!invoke) return false;
+  if (appPlatform !== "windows") return false;
+  if (!lumacoreStatus) return false;
+  return !lumacoreIsInstalled();
+}
+
+function updateSetupGateVisibility() {
+  const locked = setupGateLocked();
+  const inlineViews = new Set(["add", "older", "fix"]);
+  const banner = document.getElementById("setup-banner");
+  if (banner) {
+    banner.hidden = !locked || currentView === "home" || inlineViews.has(currentView);
+  }
+  document.querySelectorAll(".setup-gate").forEach((gate) => {
+    gate.hidden = !locked || gate.dataset.setupView !== currentView;
+  });
+}
+
+function applySetupGate() {
+  const locked = setupGateLocked();
+  setupReady = !locked;
+  document.body.classList.toggle("setup-locked", locked);
+  document.querySelectorAll("[data-requires-setup]").forEach((button) => {
+    if (locked) {
+      if (button.dataset.setupPrevDisabled === undefined) {
+        button.dataset.setupPrevDisabled = button.disabled ? "1" : "0";
+      }
+      button.disabled = true;
+      button.setAttribute("aria-disabled", "true");
+      if (button.dataset.setupTitle === undefined) {
+        button.dataset.setupTitle = button.title || "";
+      }
+      button.title = "Set up LumaCore on Home first";
+    } else {
+      if (button.dataset.setupPrevDisabled === "0") button.disabled = false;
+      delete button.dataset.setupPrevDisabled;
+      button.removeAttribute("aria-disabled");
+      if (button.dataset.setupTitle !== undefined) {
+        button.title = button.dataset.setupTitle;
+        delete button.dataset.setupTitle;
+      }
+    }
+  });
+  updateSetupGateVisibility();
+}
+
+function requireSetupReady() {
+  if (setupReady) return true;
+  showToast("Finish LumaCore setup on Home first");
+  switchView("home");
+  return false;
+}
+
 function renderLumacoreStatus(status) {
   if (!homeLcStatus) return;
   const data = status || {};
+  const installed = Boolean(data.installed || data.installed_version);
+  const hasUpdate = Boolean(installed && data.update_available && data.latest_version);
+  const setupStrong = homeLcSetup ? homeLcSetup.querySelector("strong") : null;
+  const setupDesc = homeLcSetup ? homeLcSetup.querySelector("span") : null;
+  if (setupStrong && setupDesc) {
+    if (!installed) {
+      setupStrong.textContent = "Auto LC Setup";
+      setupDesc.textContent = "One-click full setup";
+      if (homeLcSetup) {
+        homeLcSetup.disabled = false;
+        homeLcSetup.classList.add("primary");
+        homeLcSetup.title = "";
+      }
+    } else if (hasUpdate) {
+      setupStrong.textContent = "Update LumaCore";
+      setupDesc.textContent = `Optional update ${data.installed_version} -> ${data.latest_version}`;
+      if (homeLcSetup) {
+        homeLcSetup.disabled = false;
+        homeLcSetup.classList.add("primary");
+        homeLcSetup.title = `Optional LumaCore update to ${data.latest_version}`;
+      }
+    } else {
+      setupStrong.textContent = "LumaCore Installed";
+      setupDesc.textContent = `${data.installed_version} is active`;
+      if (homeLcSetup) {
+        homeLcSetup.disabled = true;
+        homeLcSetup.classList.remove("primary");
+        homeLcSetup.title = "LumaCore is installed and up to date";
+      }
+    }
+  }
   if (data.installed_version) {
-    homeLcStatus.textContent =
-      data.update_available && data.latest_version
-        ? `${data.installed_version} -> ${data.latest_version}`
-        : `${data.installed_version} Ready`;
+    homeLcStatus.textContent = hasUpdate
+      ? `${data.installed_version} -> ${data.latest_version}`
+      : `${data.installed_version} Ready`;
     homeLcStatus.title = `Installed ${data.installed_version}${data.latest_version ? ` - latest ${data.latest_version}` : ""}`;
   } else {
     homeLcStatus.textContent = data.latest_version ? `Not installed - latest ${data.latest_version}` : "Not installed";
@@ -1087,6 +1182,7 @@ async function loadLumacoreStatus(force = false) {
   try {
     lumacoreStatus = await invoke("lumacore_status", { force });
     renderLumacoreStatus(lumacoreStatus);
+    applySetupGate();
   } catch (err) {
     homeLcStatus.textContent = "Status failed";
     console.debug("lumacore status failed", err);
@@ -1115,7 +1211,7 @@ async function handleLcSetup() {
     homeLcStatus.textContent = "Setup failed";
   } finally {
     lumacoreBusy = false;
-    homeLcSetup.disabled = false;
+    renderLumacoreStatus(lumacoreStatus);
   }
 }
 
@@ -1141,6 +1237,7 @@ async function handleLcDeactivate() {
 
 async function handleLcOnlineFix() {
   if (!invoke || lumacoreBusy) return;
+  if (!requireSetupReady()) return;
   if (!homeSelectedGame) {
     showToast("Select a target game first");
     return;
@@ -1164,6 +1261,7 @@ async function handleLcOnlineFix() {
 }
 
 async function handleLcMultiplayer() {
+  if (!requireSetupReady()) return;
   if (!homeSelectedGame) {
     showToast("Select a target game first");
     return;
@@ -1592,6 +1690,7 @@ async function handleAddSubmit(event) {
     showToast("Tauri runtime unavailable");
     return;
   }
+  if (!requireSetupReady()) return;
   const appId = addAppId.value.trim();
   if (!/^\d+$/.test(appId)) {
     showToast("App ID must be numeric");
@@ -2055,6 +2154,7 @@ async function runFixAction(label, action) {
 }
 
 async function handleFixSubmit() {
+  if (!requireSetupReady()) return;
   const target = fixTarget();
   if (!target) return;
   const request = {
@@ -2880,6 +2980,7 @@ async function handleOlderImportHtml() {
 
 async function handleOlderSubmit() {
   if (!invoke || olderRunning) return;
+  if (!requireSetupReady()) return;
   const appId = olderAppId.value.trim();
   const buildId = olderBuildId.value.trim();
   if (!/^\d+$/.test(appId)) {
@@ -4166,6 +4267,9 @@ async function init() {
   homeLcOnline.addEventListener("click", handleLcOnlineFix);
   homeLcMultiplayer.addEventListener("click", handleLcMultiplayer);
   homeLcDeactivate.addEventListener("click", handleLcDeactivate);
+  document.querySelectorAll(".setup-open").forEach((button) => {
+    button.addEventListener("click", () => switchView("home"));
+  });
   document.getElementById("home-action-add").addEventListener("click", () => switchView("add"));
   document.getElementById("home-action-store").addEventListener("click", () => switchView("store"));
   document.getElementById("home-action-fix").addEventListener("click", () => switchView("fix"));
@@ -4233,6 +4337,7 @@ async function init() {
   await initTheme();
   await initI18n();
   await refreshInfo();
+  await loadLumacoreStatus();
   await loadLibrary();
   await refreshRecentFiles();
   await takePendingLaunchRequest();
