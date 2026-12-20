@@ -79,7 +79,7 @@ convert_icon.py
 release-note.md
 
 # Tests and test tooling
-tests/
+/tests/
 pytest.ini
 run_tests.bat
 .coverage
