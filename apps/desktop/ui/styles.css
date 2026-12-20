@@ -577,7 +577,7 @@ main { padding: 24px; width: 100%; max-width: 1500px; margin: 0 auto; }
 }
 .card:hover { border-color: var(--outline-strong); box-shadow: 0 8px 24px var(--shadow); }
 .cover { height: 132px; background: linear-gradient(135deg, var(--surface-high), var(--surface-highest)); display: grid; place-items: center; color: var(--text-muted); font-size: 13px; position: relative; }
-.cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
 .badge { position: absolute; top: 10px; left: 10px; padding: 3px 8px; border-radius: 999px; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; background: color-mix(in srgb, var(--surface-lowest) 82%, transparent); border: 1px solid var(--outline); color: var(--text); }
 .badge.managed { color: var(--success); border-color: var(--success); }
 .body { padding: 14px; display: flex; flex-direction: column; gap: 8px; flex: 1; }

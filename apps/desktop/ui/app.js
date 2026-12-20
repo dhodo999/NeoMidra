@@ -1773,10 +1773,10 @@ function renderStoreCard(game) {
     const image = document.createElement("img");
     image.alt = `${game.name || game.app_id} cover`;
     image.loading = "lazy";
-    image.style.display = "none";
+    image.style.opacity = "0";
     let urlIndex = 0;
     image.addEventListener("load", () => {
-      image.style.display = "block";
+      image.style.opacity = "1";
       placeholder.style.display = "none";
     });
     image.addEventListener("error", () => {
