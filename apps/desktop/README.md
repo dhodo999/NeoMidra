@@ -13,8 +13,8 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
 ### Add Game
 
 - Local Lua/ZIP or Freelua/Ryuu/Hubcap/DepotBox source, optional build ID/output root.
-- Streams `add-game-log` and `download-progress` events; `Cancel download`
-  signals cancellation between depots.
+- Streams `add-game-log` and byte-level `download-progress` events; `Cancel download`
+  signals cancellation checked between native downloader chunks/retries.
 - Optionally downloads content with the native CDN downloader and Steam CM
   credentials (degrades to no-CM on connection failure).
 

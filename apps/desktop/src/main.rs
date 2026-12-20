@@ -29,6 +29,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use sff_core::game_content::PlanDownloadProgress;
 use sff_core::http::{HttpClient, ReqwestClient};
 use sff_gui::{
     AddGameRequest, AddGameResult, AddGameService, LibraryGame, LibraryService, RemoveMode,
@@ -46,8 +47,11 @@ struct AppState {
 #[derive(serde::Serialize, Clone)]
 struct DownloadProgressEvent {
     app_id: String,
-    current: u64,
-    total: u64,
+    completed_depots: u64,
+    total_depots: u64,
+    depot_id: u64,
+    bytes_current: u64,
+    bytes_total: u64,
     percent: u32,
 }
 
@@ -220,18 +224,25 @@ async fn add_game(
         };
         let progress_app = app.clone();
         let progress_app_id = job_app_id.clone();
-        let progress = move |current: u64, total: u64| {
-            let percent = current
-                .saturating_mul(100)
-                .checked_div(total)
-                .unwrap_or(100)
-                .min(100) as u32;
+        let progress = move |event: PlanDownloadProgress| {
+            let total_depots = event.total_depots.max(1) as f64;
+            let depot_fraction = if event.depot_bytes_total > 0 {
+                (event.depot_bytes_done as f64 / event.depot_bytes_total as f64).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let percent = (((event.completed_depots as f64) + depot_fraction) / total_depots
+                * 100.0)
+                .clamp(0.0, 100.0) as u32;
             let _ = progress_app.emit(
                 "download-progress",
                 DownloadProgressEvent {
                     app_id: progress_app_id.clone(),
-                    current,
-                    total,
+                    completed_depots: event.completed_depots,
+                    total_depots: event.total_depots,
+                    depot_id: event.depot_id,
+                    bytes_current: event.depot_bytes_done,
+                    bytes_total: event.depot_bytes_total,
                     percent,
                 },
             );

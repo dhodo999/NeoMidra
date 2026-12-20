@@ -28,7 +28,8 @@ use sff_core::add_game::{
 use sff_core::cdn_session::SteamCdnSession;
 use sff_core::download_plan::{DownloadPlan, plan_path};
 use sff_core::game_content::{
-    DepotContentDownloader, NativeDepotDownloader, download_plan_content_with_hooks,
+    DepotContentDownloader, NativeDepotDownloader, PlanDownloadProgress,
+    download_plan_content_with_hooks,
 };
 use sff_core::http::{HttpClient, ReqwestClient};
 use sff_core::steam_cm::{CachedCmCredentials, SteamCmClient};
@@ -273,8 +274,8 @@ impl AddGameService {
         app_id: &str,
         output_root: Option<&Path>,
         downloader: &dyn DepotContentDownloader,
-        cancel: &dyn Fn() -> bool,
-        progress: &dyn Fn(u64, u64),
+        cancel: &(dyn Fn() -> bool + Sync),
+        progress: &(dyn Fn(PlanDownloadProgress) + Sync),
         log: &dyn Fn(&str),
     ) -> Result<DownloadResult, String> {
         let app_id = app_id.trim();
@@ -309,8 +310,8 @@ impl AddGameService {
         app_id: &str,
         output_root: Option<&Path>,
         use_cm: bool,
-        cancel: &dyn Fn() -> bool,
-        progress: &dyn Fn(u64, u64),
+        cancel: &(dyn Fn() -> bool + Sync),
+        progress: &(dyn Fn(PlanDownloadProgress) + Sync),
         log: &dyn Fn(&str),
     ) -> Result<DownloadResult, String> {
         let http = ReqwestClient::new()

@@ -24,7 +24,9 @@ use std::path::{Path, PathBuf};
 
 use crate::download_plan::{DownloadDepotPlan, DownloadPlan, resolve_output, validate_depot_plan};
 use crate::http::HttpClient;
-use crate::native_downloader::{CdnSession, DepotDownloadRequest, download_depot_with};
+use crate::native_downloader::{
+    CdnSession, DepotDownloadRequest, DownloadCancelFn, DownloadProgressFn, download_depot_with,
+};
 
 /// Failure while preparing a content download plan.
 #[derive(Debug)]
@@ -70,6 +72,25 @@ pub struct DepotContentRequest<'a> {
     pub depot: &'a DownloadDepotPlan,
     /// Output directory for this game.
     pub output_dir: &'a Path,
+    /// Optional cancellation probe polled between chunks.
+    pub cancel: Option<&'a DownloadCancelFn<'a>>,
+    /// Optional per-chunk progress observer `(bytes_done, total_bytes)`.
+    pub on_progress: Option<&'a DownloadProgressFn<'a>>,
+}
+
+/// Progress payload for a plan download.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlanDownloadProgress {
+    /// Depots fully finished before the current depot.
+    pub completed_depots: u64,
+    /// Total depots in the plan.
+    pub total_depots: u64,
+    /// Current depot id.
+    pub depot_id: u64,
+    /// Bytes downloaded for the current depot.
+    pub depot_bytes_done: u64,
+    /// Total bytes for the current depot (0 when not yet known).
+    pub depot_bytes_total: u64,
 }
 
 /// Content downloader implementation boundary.
@@ -109,22 +130,22 @@ pub fn download_plan_content_with(
         app_id,
         downloader,
         &|| false,
-        &|_, _| {},
+        &|_| {},
         log,
     )
 }
 
 /// Downloads every depot in `plan` with optional cancellation and progress hooks.
 ///
-/// `cancel` is checked before each depot; `progress` receives
-/// `(completed_depots, total_depots)` after each successful or failed depot.
+/// `cancel` is checked before each depot and forwarded to the downloader;
+/// `progress` receives [`PlanDownloadProgress`] before, during and after each depot.
 pub fn download_plan_content_with_hooks(
     plan: &DownloadPlan,
     output_root: &Path,
     app_id: &str,
     downloader: &dyn DepotContentDownloader,
-    cancel: &dyn Fn() -> bool,
-    progress: &dyn Fn(u64, u64),
+    cancel: &(dyn Fn() -> bool + Sync),
+    progress: &(dyn Fn(PlanDownloadProgress) + Sync),
     log: &dyn Fn(&str),
 ) -> Result<ContentDownloadReport, ContentDownloadError> {
     let app_id = app_id.trim();
@@ -151,10 +172,29 @@ pub fn download_plan_content_with_hooks(
         if cancel() {
             return Err(ContentDownloadError::Canceled);
         }
+        let completed_before = finished_depots;
+        progress(PlanDownloadProgress {
+            completed_depots: completed_before,
+            total_depots,
+            depot_id: depot.depot_id,
+            depot_bytes_done: 0,
+            depot_bytes_total: 0,
+        });
+        let depot_progress = |bytes_done: u64, bytes_total: u64| {
+            progress(PlanDownloadProgress {
+                completed_depots: completed_before,
+                total_depots,
+                depot_id: depot.depot_id,
+                depot_bytes_done: bytes_done,
+                depot_bytes_total: bytes_total,
+            });
+        };
         let request = DepotContentRequest {
             app_id: depot.app_id.unwrap_or(fallback_app_id),
             depot,
             output_dir: &output_dir,
+            cancel: Some(cancel),
+            on_progress: Some(&depot_progress),
         };
         match downloader.download_depot(&request, log) {
             Ok(bytes) => {
@@ -171,7 +211,16 @@ pub fn download_plan_content_with_hooks(
             }
         }
         finished_depots = finished_depots.saturating_add(1);
-        progress(finished_depots, total_depots);
+        progress(PlanDownloadProgress {
+            completed_depots: finished_depots,
+            total_depots,
+            depot_id: depot.depot_id,
+            depot_bytes_done: 0,
+            depot_bytes_total: 0,
+        });
+    }
+    if cancel() {
+        return Err(ContentDownloadError::Canceled);
     }
     Ok(ContentDownloadReport {
         output_dir,
@@ -234,8 +283,8 @@ impl DepotContentDownloader for NativeDepotDownloader<'_> {
             } else {
                 request.depot.max_workers
             },
-            cancel: None,
-            on_progress: None,
+            cancel: request.cancel,
+            on_progress: request.on_progress,
         };
         let outcome = download_depot_with(self.http, self.cdn, &depot_request, log);
         if outcome.ok {

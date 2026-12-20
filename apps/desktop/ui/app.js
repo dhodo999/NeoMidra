@@ -333,6 +333,18 @@ function appendAddLog(line) {
   addLog.scrollTop = addLog.scrollHeight;
 }
 
+function formatBytes(value) {
+  let bytes = Number(value || 0);
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let unit = -1;
+  do {
+    bytes /= 1024;
+    unit += 1;
+  } while (bytes >= 1024 && unit < units.length - 1);
+  return `${bytes.toFixed(bytes >= 10 ? 1 : 2)} ${units[unit]}`;
+}
+
 function updateSourceFields() {
   const kind = addSource.value;
   addLocalField.hidden = kind !== "local";
@@ -460,8 +472,17 @@ async function initAddEvents() {
   await window.__TAURI__.event.listen("download-progress", (event) => {
     const data = event.payload || {};
     const percent = Number(data.percent || 0);
+    const totalDepots = Number(data.total_depots || 0);
+    const completed = Number(data.completed_depots || 0);
+    const currentDepot = totalDepots ? Math.min(completed + 1, totalDepots) : 0;
+    const bytesTotal = Number(data.bytes_total || 0);
+    const bytesText = bytesTotal > 0
+      ? ` — ${formatBytes(data.bytes_current)} / ${formatBytes(bytesTotal)}`
+      : "";
     addProgressBar.style.width = `${percent}%`;
-    addProgressText.textContent = `${percent}% (${data.current}/${data.total} depots)`;
+    addProgressText.textContent = totalDepots
+      ? `Depot ${currentDepot}/${totalDepots}${bytesText} (${percent}%)`
+      : `${percent}%`;
   });
 }
 
