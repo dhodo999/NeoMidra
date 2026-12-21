@@ -19,13 +19,15 @@
 //! Desktop service for downgrading the Steam client and blocking updates.
 
 use std::path::{Path, PathBuf};
+#[cfg(windows)]
 use std::time::Duration;
 
 use sff_core::http::HttpClient;
+#[cfg(windows)]
 use sff_core::process_runner::{ProcessRequest, run_process};
-use sff_core::processes::{
-    is_proc_running, kill_process_by_name, launch_steam_unelevated, resolve_steam_exe,
-};
+use sff_core::processes::resolve_steam_exe;
+#[cfg(windows)]
+use sff_core::processes::{is_proc_running, kill_process_by_name, launch_steam_unelevated};
 use sff_core::steam_downgrade::{
     SteamClientVersion, downgrade_args, fetch_downgrade_versions, load_versions_cache,
     override_url, read_current_build, remove_update_block, reset_installed_manifest_version,

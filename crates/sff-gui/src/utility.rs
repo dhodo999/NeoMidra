@@ -21,6 +21,7 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+#[cfg(windows)]
 use std::time::Duration;
 
 use sff_core::game_overrides;
@@ -30,7 +31,9 @@ use sff_core::lua_provider::{
     submit_items,
 };
 use sff_core::lumacore;
+#[cfg(windows)]
 use sff_core::process_runner::{ProcessRequest, run_process};
+#[cfg(windows)]
 use sff_core::processes::{
     is_proc_running, kill_process_by_name, launch_steam_unelevated, resolve_steam_exe,
 };

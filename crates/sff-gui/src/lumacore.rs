@@ -19,6 +19,7 @@
 //! Desktop LumaCore setup, version and Online Fix service.
 
 use std::path::{Path, PathBuf};
+#[cfg(windows)]
 use std::time::Duration;
 
 use sff_core::http::HttpClient;
@@ -30,6 +31,7 @@ use sff_core::lumacore_setup::{
     InstallCloseSteamFn, KEY_INSTALLED_VERSION, check_for_lumacore_update,
     deactivate_lumacore_with, fetch_latest_release_tag, install_lumacore_with,
 };
+#[cfg(windows)]
 use sff_core::processes::{is_proc_running, kill_process_by_name};
 
 use crate::SettingsService;
