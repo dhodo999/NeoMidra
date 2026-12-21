@@ -45,6 +45,7 @@
       "nsis": {
         "installMode": "currentUser",
         "compression": "zlib",
+        "template": "installer.nsi",
         "installerHooks": "installer-hooks.nsh"
       }
     }
