@@ -42,6 +42,10 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
 - Settings is grouped into Theme, Preferences, Paths & Keys, Downloads & Backup and
   Updates & About tabs; Theme offers 12 palettes plus custom background image and accent
   color persisted in `settings.bin`.
+- Native file/folder pickers use the Tauri dialog plugin: Add Game, Older Version, Fix
+  Game, Cloud Saves, Tools, Settings, custom background and auto-backup path fields have
+  Browse buttons (Settings uses Save As for export), with file-type filters and immediate
+  persistence for path settings.
 - Styles live in `styles.css` (design tokens/common) and `screens.css` (view-specific).
 
 ### Library

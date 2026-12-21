@@ -1966,6 +1966,7 @@ fn main() {
         launch: Mutex::new(Some(initial_request)),
     };
     let result = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(state)
         .setup(|app| {
             let handle = app.handle().clone();

@@ -2,6 +2,7 @@
 const invoke = window.__TAURI__ && window.__TAURI__.core
   ? window.__TAURI__.core.invoke
   : null;
+const nativePickers = window.SteaMidraPickers || null;
 
 const grid = document.getElementById("grid");
 const statusEl = document.getElementById("status");
@@ -446,6 +447,26 @@ function showToast(message) {
   toastEl.classList.add("show");
   if (toastTimer) clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toastEl.classList.remove("show"), 4200);
+}
+
+function reportPickerError(err) {
+  recordGlobalLog(`[picker] ${err}`, "ui");
+  showToast(`Picker failed: ${err}`);
+}
+
+function initNativePickers() {
+  if (!nativePickers) return;
+  const pickedHandlers = {
+    "theme-background-input": () => handleThemeApply(),
+  };
+  for (const [id, spec] of Object.entries(nativePickers.PICKER_SPECS)) {
+    const input = document.getElementById(id);
+    if (!input) continue;
+    nativePickers.attachPickerButton(input, spec, {
+      onPicked: pickedHandlers[id],
+      onError: reportPickerError,
+    });
+  }
 }
 
 function switchView(view) {
@@ -2353,6 +2374,7 @@ function renderSettings() {
       input.disabled = field.kind === "dict";
       if (field.kind === "dict") input.placeholder = "(map value)";
     }
+    if (!input.id) input.id = `setting-${field.key}`;
     control.appendChild(input);
     row.appendChild(control);
 
@@ -2388,6 +2410,19 @@ function renderSettings() {
     const save = makeButton(t("Save"), "primary", saveCurrent);
     if (field.key === "language") {
       input.addEventListener("change", saveCurrent);
+    }
+    if (nativePickers && field.kind !== "bool" && field.kind !== "dict") {
+      const pickerSpec = nativePickers.SETTING_PICKERS[field.key];
+      if (pickerSpec) {
+        nativePickers.attachPickerButton(input, pickerSpec, {
+          ariaLabel: field.label || field.key,
+          onPicked: async () => {
+            await saveCurrent();
+            if (field.key === "custom_background_image") syncThemeFromFields();
+          },
+          onError: reportPickerError,
+        });
+      }
     }
     row.appendChild(save);
     settingsList.appendChild(row);
@@ -4175,6 +4210,8 @@ function syncCloudProviderFields() {
   } else {
     cloudBackupRoot.placeholder = "Local backup folder";
   }
+  const backupRootBrowse = document.querySelector('[data-picker-for="cloud-backup-root"]');
+  if (backupRootBrowse) backupRootBrowse.disabled = cloudBusy || provider !== "local";
   cloudRcloneList.disabled = cloudBusy || provider !== "rclone";
   cloudRcloneTest.disabled = cloudBusy || provider !== "rclone";
   cloudRcloneConfig.disabled = cloudBusy || provider !== "rclone";
@@ -4906,6 +4943,7 @@ function scheduleIdleTask(task, delay = 900) {
 }
 
 async function init() {
+  initNativePickers();
   window.addEventListener("error", (event) => {
     recordGlobalLog(`[error] ${event.message || event.error || "unknown error"}`, "ui");
   });

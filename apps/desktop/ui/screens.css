@@ -181,6 +181,11 @@ button.primary[data-requires-setup]:disabled:not(.lc-action) { background: var(-
 .cloud-source-list { color: var(--text-muted); font-size: 11px; line-height: 1.4; word-break: break-word; }
 .cloud-section-title { margin: 4px 0 0; font-size: 14px; font-weight: 650; }
 .cloud-toolbar > label:only-child { width: 100%; }
+.path-input-group { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; }
+.path-input-group > input { flex: 1; min-width: 0; }
+.browse-btn { flex-shrink: 0; white-space: nowrap; padding: 9px 10px; font-size: 12px; }
+.cloud-toolbar .path-input-group { flex: 1; }
+.cloud-toolbar .path-input-group input[type="text"] { min-width: 120px; }
 
 /* Settings */
 .settings-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--outline); }
@@ -195,6 +200,7 @@ button.primary[data-requires-setup]:disabled:not(.lc-action) { background: var(-
 .setting-key { display: block; color: var(--text-muted); font-size: 11px; font-weight: 400; margin-top: 2px; }
 .setting-heading { display: flex; align-items: center; }
 .setting-control { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.setting-control .path-input-group { flex: 1; }
 .setting-row .tag { font-size: 10px; text-transform: uppercase; letter-spacing: 0.4px; color: var(--text-muted); margin-left: 8px; }
 
 .theme-filter-row { display: flex; gap: 6px; flex-wrap: wrap; }
