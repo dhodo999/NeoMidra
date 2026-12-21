@@ -330,3 +330,26 @@ button.primary[data-requires-setup]:disabled:not(.lc-action) { background: var(-
 @media (max-width: 700px) {
   .quickstart-grid { grid-template-columns: 1fr; }
 }
+
+/* Progressive loading skeletons */
+.skeleton { position: relative; overflow: hidden; background: var(--surface-high); border-radius: 6px; }
+.skeleton::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--text) 9%, transparent), transparent); transform: translateX(-100%); animation: skeleton-sweep 1.35s ease-in-out infinite; }
+@keyframes skeleton-sweep { 100% { transform: translateX(100%); } }
+.skeleton-line { display: block; height: 11px; width: 100%; }
+.skeleton-line.short { width: 48%; }
+.skeleton-line.tiny { width: 32%; }
+.skeleton-card { pointer-events: none; }
+.skeleton-card .cover.skeleton { border-radius: 0; }
+.skeleton-card .body { gap: 10px; }
+.skeleton-row { pointer-events: none; cursor: default; }
+.home-skeleton-row { display: flex; flex-direction: column; gap: 7px; padding: 10px; border-radius: 8px; border: 1px solid var(--outline); background: var(--surface-low); }
+.home-skeleton-row .skeleton-line { height: 10px; width: 68%; }
+.home-skeleton-row .skeleton-line.short { width: 40%; }
+.home-game-list[aria-busy="true"] { overflow: hidden; }
+button.is-loading .icon { animation: icon-spin 0.9s linear infinite; }
+button.is-loading { cursor: progress; }
+@keyframes icon-spin { 100% { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .skeleton::after { animation: none; }
+  button.is-loading .icon { animation: none; }
+}

@@ -91,8 +91,8 @@
         </div>
         <section id="view-home">
           <div class="stat-grid">
-            <div class="stat-card"><span class="stat-label">Games</span><span id="home-stat-games" class="stat-value">0</span><span id="home-stat-games-detail" class="stat-detail">Steam library</span></div>
-            <div class="stat-card"><span class="stat-label">Queue</span><span id="home-stat-queue" class="stat-value">0</span><span id="home-stat-queue-detail" class="stat-detail">Idle</span></div>
+            <div class="stat-card"><span class="stat-label">Games</span><span id="home-stat-games" class="stat-value">—</span><span id="home-stat-games-detail" class="stat-detail">Loading...</span></div>
+            <div class="stat-card"><span class="stat-label">Queue</span><span id="home-stat-queue" class="stat-value">—</span><span id="home-stat-queue-detail" class="stat-detail">Checking...</span></div>
             <div class="stat-card"><span class="stat-label">Shell</span><span id="home-stat-version" class="stat-value">v6.10.1</span><span class="stat-detail">Rust desktop</span></div>
             <div class="stat-card"><span class="stat-label">Steam</span><span id="home-stat-steam" class="stat-value">Detecting</span><span id="home-stat-steam-detail" class="stat-detail">Library root</span></div>
           </div>
@@ -108,7 +108,7 @@
               <div class="panel-card">
                 <div class="card-head">
                   <div><h3>Target Game</h3><p>Select an installed or managed game to act on.</p></div>
-                  <span id="home-game-count" class="pill-count">0 games</span>
+                  <span id="home-game-count" class="pill-count">Loading...</span>
                 </div>
                 <div class="home-search-row">
                   <input id="home-game-search" type="search" placeholder="Search games..." autocomplete="off">
@@ -152,7 +152,7 @@
               <div class="panel-card quickstart-card">
                 <div class="card-head">
                   <div><h3>Quick Start</h3><p>One-click actions for the selected target game.</p></div>
-                  <span id="quickstart-target" class="pill-count">No game selected</span>
+                  <span id="quickstart-target" class="pill-count">Loading games...</span>
                 </div>
                 <div class="quickstart-grid">
                   <button id="quick-goldberg" class="quickstart-btn" type="button" data-requires-setup>

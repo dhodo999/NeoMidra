@@ -389,6 +389,26 @@ pub struct StoreMetadata {
     popular_rank_time: u64,
 }
 
+/// Loads only the cached app/software name map without parsing `games.json`.
+pub fn load_cached_name_map(cache_dir: &Path, bundled: Option<&Path>) -> BTreeMap<String, String> {
+    let mut names = BTreeMap::new();
+    let mut dirs = vec![cache_dir.to_path_buf()];
+    if let Some(bundled_dir) = bundled {
+        dirs.push(bundled_dir.to_path_buf());
+    }
+    for (fname, _) in NAME_JSON_URLS {
+        for dir in &dirs {
+            let path = dir.join(fname);
+            if let Ok(text) = std::fs::read_to_string(&path)
+                && let Ok(data) = serde_json::from_str::<Value>(&text)
+            {
+                names.extend(normalize_name_data(&data));
+            }
+        }
+    }
+    names
+}
+
 impl StoreMetadata {
     /// Creates an empty cache.
     pub fn new() -> StoreMetadata {

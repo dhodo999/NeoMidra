@@ -16,6 +16,11 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
   brand mark uses the app icon.
 - Home fits one viewport with a two-column card grid (Target Game + LumaCore above Live Log
   + Quick Start); the footer info banner is gone to cut clutter.
+- Startup is progressive: the shell paints immediately, cached library games render before
+  scanning, and panels show skeleton rows/cards instead of fake zeros or empty states. A
+  fast local scan updates the library first, official names refresh in the background
+  without overwriting newer scans, Store skeletons appear only when the tab opens, and
+  downgrade/recent/update checks wait for Tools or idle time.
 - Quick Start acts on the selected target game: Apply Goldberg Emu, Remove SteamStub DRM,
   SteamAutoCrack (safe/full mode picker), DLC Check, Auto Update Games and Crack Files.
   Auto Update Games opens a searchable Let Games Update modal that toggles `setManifestid`
@@ -41,7 +46,8 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
 
 ### Library
 
-- Scans Steam libraries for installed games and managed Lua entries.
+- Scans Steam libraries for installed games and managed Lua entries, rendering the last
+  cached library immediately and refreshing local results before background name enrichment.
 - Shows cached/downloaded Steam header covers as data URLs, falling back to the
   resolved Steam Store `header_image` asset URL for hashed/new CDN paths.
 - Resolves games with official Steam Store names via batched `GetItems` lookups and
@@ -53,7 +59,8 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
 ### Store
 
 - Browses and searches the cached SteamTools metadata catalog with sort modes,
-  pagination and NSFW filtering.
+  pagination and NSFW filtering; first load and searches show skeleton or keep prior cards
+  while running.
 - Connects/disconnects a Hubcap API key, refreshes metadata (`games.json`, names and DLC
   names) into the data cache, and falls back to Hubcap library search when the local
   catalog has no match; typed app ids resolve through the public Steam Store API.

@@ -336,6 +336,15 @@ const uriRegister = document.getElementById("uri-register");
 const uriUnregister = document.getElementById("uri-unregister");
 
 let games = [];
+let libraryReady = false;
+let libraryStatus = "loading";
+let libraryError = "";
+let libraryLiveRunning = false;
+let libraryRevision = 0;
+let libraryCacheTimestamp = 0;
+let queueStatLoaded = false;
+let steamDowngradeLoaded = false;
+const LIBRARY_CACHE_KEY = "steamidra:library-cache:v1";
 let settingsFields = [];
 let currentView = "home";
 let globalLogs = [];
@@ -423,6 +432,7 @@ let storeState = {
   hasHubcap: false,
   loaded: false,
   loading: false,
+  error: "",
 };
 
 function setStatus(message, isError = false) {
@@ -500,16 +510,83 @@ function makeButton(label, className, onClick) {
   return button;
 }
 
+function makeSkeletonLine(extraClass = "") {
+  const line = document.createElement("span");
+  line.className = `skeleton skeleton-line${extraClass ? ` ${extraClass}` : ""}`;
+  return line;
+}
+
+function appendLibrarySkeletons(count = 6) {
+  for (let index = 0; index < count; index += 1) {
+    const card = document.createElement("article");
+    card.className = "card skeleton-card";
+    const cover = document.createElement("div");
+    cover.className = "cover skeleton";
+    card.appendChild(cover);
+    const body = document.createElement("div");
+    body.className = "body";
+    body.append(
+      makeSkeletonLine(),
+      makeSkeletonLine("short"),
+      makeSkeletonLine("tiny"),
+      makeSkeletonLine("short")
+    );
+    card.appendChild(body);
+    grid.appendChild(card);
+  }
+}
+
+function appendStoreSkeletons(count = 6) {
+  for (let index = 0; index < count; index += 1) {
+    const card = document.createElement("article");
+    card.className = "card skeleton-card";
+    const cover = document.createElement("div");
+    cover.className = "cover skeleton";
+    card.appendChild(cover);
+    const body = document.createElement("div");
+    body.className = "body";
+    body.append(
+      makeSkeletonLine(),
+      makeSkeletonLine("short"),
+      makeSkeletonLine("tiny"),
+      makeSkeletonLine("short")
+    );
+    card.appendChild(body);
+    storeGrid.appendChild(card);
+  }
+}
+
+function appendHomeSkeletons(count = 2) {
+  for (let index = 0; index < count; index += 1) {
+    const row = document.createElement("div");
+    row.className = "home-skeleton-row skeleton-row";
+    row.append(makeSkeletonLine(), makeSkeletonLine("short"));
+    homeGameList.appendChild(row);
+  }
+}
+
 function render() {
   grid.replaceChildren();
+  if (!libraryReady && libraryStatus === "loading" && !games.length) {
+    grid.setAttribute("aria-busy", "true");
+    countEl.textContent = "Loading...";
+    appendLibrarySkeletons();
+    return;
+  }
+  grid.setAttribute("aria-busy", "false");
   const rows = visibleGames();
   countEl.textContent = `${games.length} game${games.length === 1 ? "" : "s"}`;
   if (!rows.length) {
     const empty = document.createElement("div");
     empty.className = "empty";
-    empty.textContent = games.length
-      ? "No games match your search."
-      : "No games found in your Steam libraries.";
+    if (!libraryReady && libraryStatus === "error" && !games.length) {
+      countEl.textContent = "—";
+      empty.textContent = "Could not load your library. Click Refresh to retry.";
+    } else {
+      empty.textContent = games.length
+        ? "No games match your search."
+        : "No games found in your Steam libraries.";
+    }
     grid.appendChild(empty);
     return;
   }
@@ -632,29 +709,134 @@ async function refreshLibraryDiskInfo() {
   }
 }
 
-async function loadLibrary() {
+function saveLibraryCache() {
+  try {
+    localStorage.setItem(
+      LIBRARY_CACHE_KEY,
+      JSON.stringify({ timestamp: Date.now(), games })
+    );
+  } catch (err) {
+    console.debug("library cache save failed", err);
+  }
+}
+
+function restoreCachedLibrary() {
+  try {
+    const raw = localStorage.getItem(LIBRARY_CACHE_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    if (!parsed || !Array.isArray(parsed.games) || !parsed.games.length) return false;
+    games = parsed.games;
+    libraryCacheTimestamp = Number(parsed.timestamp || 0);
+    libraryStatus = "refreshing";
+    return true;
+  } catch (err) {
+    console.debug("library cache restore failed", err);
+    return false;
+  }
+}
+
+function setLibraryBusy(busy) {
+  for (const button of [refreshBtn, homeRefreshGames]) {
+    if (!button) continue;
+    button.disabled = busy;
+    button.classList.toggle("is-loading", busy);
+    button.setAttribute("aria-busy", busy ? "true" : "false");
+  }
+}
+
+async function startBackgroundLibraryRefresh() {
+  if (!invoke) return;
+  if (libraryLiveRunning) return;
+  libraryLiveRunning = true;
+  const revision = libraryRevision;
+  try {
+    const enriched = await invoke("scan_library");
+    if (revision !== libraryRevision) return;
+    const changed =
+      Array.isArray(enriched) && JSON.stringify(enriched) !== JSON.stringify(games);
+    if (changed) {
+      games = enriched;
+      saveLibraryCache();
+      populateFixGames();
+      render();
+      if (typeof refreshHome === "function") refreshHome();
+      if (games.length) loadCovers();
+    }
+    libraryStatus = "ready";
+    if (!games.length) {
+      setStatus("No games found in your Steam libraries.");
+    } else {
+      setStatus("");
+    }
+  } catch (err) {
+    console.debug("background library refresh failed", err);
+    if (revision === libraryRevision) {
+      libraryStatus = "ready";
+      if (currentView === "library") {
+        setStatus(
+          games.length
+            ? "Showing local library — official names refresh failed."
+            : `Library scan failed: ${err}`,
+          !games.length
+        );
+      }
+    }
+  } finally {
+    libraryLiveRunning = false;
+    if (revision === libraryRevision) {
+      if (typeof refreshHome === "function") refreshHome();
+    } else if (libraryStatus === "refreshing" && invoke) {
+      startBackgroundLibraryRefresh();
+    }
+  }
+}
+
+async function loadLibrary(options = {}) {
+  const live = !(options && options.live === false);
   if (!invoke) {
     setStatus("Tauri runtime unavailable - run inside the desktop shell.", true);
     return;
   }
-  refreshBtn.disabled = true;
-  setStatus("Scanning Steam libraries...");
+  const revision = ++libraryRevision;
+  setLibraryBusy(true);
+  if (!libraryReady && !games.length) {
+    libraryStatus = "loading";
+    setStatus("Scanning Steam libraries...");
+    render();
+    renderHomeGames();
+    updateQuickstartTarget();
+  }
   try {
-    games = await invoke("scan_library");
+    const localGames = await invoke("scan_library_local");
+    if (revision !== libraryRevision) return;
+    games = Array.isArray(localGames) ? localGames : [];
+    libraryReady = true;
+    libraryError = "";
+    libraryStatus = live ? "refreshing" : "ready";
+    saveLibraryCache();
     populateFixGames();
     render();
     refreshLibraryDiskInfo();
     if (typeof refreshHome === "function") refreshHome();
     if (games.length) {
-      setStatus("");
+      setStatus(live ? "Library loaded — refreshing official names..." : "");
       loadCovers();
     } else {
       setStatus("No games found in your Steam libraries.");
     }
+    if (live) startBackgroundLibraryRefresh();
   } catch (err) {
+    if (revision !== libraryRevision) return;
+    libraryError = String(err);
+    libraryReady = games.length > 0;
+    libraryStatus = "error";
     setStatus(`Library scan failed: ${err}`, true);
+    render();
+    refreshHomeStats();
+    updateQuickstartTarget();
   } finally {
-    refreshBtn.disabled = false;
+    if (revision === libraryRevision) setLibraryBusy(false);
   }
 }
 
@@ -1044,11 +1226,23 @@ function renderHomeGames() {
     return String(game.name || "").toLowerCase().includes(query) || String(game.app_id).includes(query);
   });
   homeGameList.replaceChildren();
-  homeGameCount.textContent = `${filtered.length} game${filtered.length === 1 ? "" : "s"}`;
+  if (!libraryReady && libraryStatus === "loading" && !games.length) {
+    homeGameList.setAttribute("aria-busy", "true");
+    homeGameCount.textContent = "Loading...";
+    appendHomeSkeletons(2);
+    return;
+  }
+  homeGameList.setAttribute("aria-busy", "false");
+  const refreshing = libraryStatus === "refreshing" ? " · refreshing" : "";
+  homeGameCount.textContent = `${filtered.length} game${filtered.length === 1 ? "" : "s"}${refreshing}`;
   if (!filtered.length) {
     const empty = document.createElement("div");
     empty.className = "empty";
-    empty.textContent = games.length ? "No games match your search." : "No games found in your Steam libraries.";
+    empty.textContent = games.length
+      ? "No games match your search."
+      : libraryStatus === "error"
+        ? "Library scan failed. Click Refresh to retry."
+        : "No games found in your Steam libraries.";
     homeGameList.appendChild(empty);
     return;
   }
@@ -1089,6 +1283,10 @@ function selectHomeGame(game) {
 
 function updateQuickstartTarget() {
   if (!quickstartTarget) return;
+  if (!libraryReady && libraryStatus === "loading" && !games.length) {
+    quickstartTarget.textContent = "Loading games...";
+    return;
+  }
   quickstartTarget.textContent = homeSelectedGame
     ? homeSelectedGame.name || `App ${homeSelectedGame.app_id}`
     : "No game selected";
@@ -1350,6 +1548,7 @@ async function loadSteamDowngradeStatus(force = false) {
   if (!invoke || appPlatform !== "windows" || !steamDowngradeCard) return;
   try {
     const status = await invoke("steam_downgrade_status", { force });
+    steamDowngradeLoaded = true;
     renderSteamDowngradeStatus(status);
     if (force) {
       appendSteamDowngradeLog(
@@ -1848,21 +2047,41 @@ function openGameInDowngrade(game) {
   if (option) olderGameSelect.value = option.value;
 }
 
-async function refreshHome() {
+function refreshHomeStats() {
   if (!homeStatGames) return;
-  homeStatGames.textContent = String(games.length);
-  const installed = games.filter((game) => game.installed).length;
-  homeStatGamesDetail.textContent = `${installed} installed`;
+  if (!libraryReady && !games.length) {
+    homeStatGames.textContent = "—";
+    homeStatGamesDetail.textContent =
+      libraryStatus === "error" ? "Scan failed" : "Loading...";
+  } else {
+    const installed = games.filter((game) => game.installed).length;
+    homeStatGames.textContent = String(games.length);
+    homeStatGamesDetail.textContent = `${installed} installed${
+      libraryStatus === "refreshing"
+        ? " · refreshing"
+        : libraryStatus === "error"
+          ? " · refresh failed"
+          : ""
+    }`;
+  }
   homeStatVersion.textContent = versionEl.textContent || "desktop";
   renderHomeGames();
+}
+
+async function refreshHome() {
+  if (!homeStatGames) return;
+  refreshHomeStats();
   updateHomeOnlineLabel();
   refreshHomeOnlineState();
-  loadLumacoreStatus();
-  loadSteamDowngradeStatus(false);
   renderHomeLiveLog();
+  if (!queueStatLoaded) {
+    homeStatQueue.textContent = "—";
+    homeStatQueueDetail.textContent = "Checking...";
+  }
   if (!invoke) return;
   try {
     queueView = await invoke("queue_state");
+    queueStatLoaded = true;
     const active = queueView.items.filter((item) => item.state === "downloading" || item.state === "queued").length;
     const downloading = queueView.items.filter((item) => item.state === "downloading").length;
     homeStatQueue.textContent = String(active);
@@ -1870,6 +2089,10 @@ async function refreshHome() {
       ? `${downloading} downloading${queueView.paused ? " - paused" : ""}`
       : "Idle";
   } catch (err) {
+    if (!queueStatLoaded) {
+      homeStatQueue.textContent = "—";
+      homeStatQueueDetail.textContent = "Unavailable";
+    }
     console.debug("home queue load failed", err);
   }
 }
@@ -3263,16 +3486,21 @@ function renderStore() {
   bits.push(storeState.hasHubcap ? "Hubcap connected" : "Hubcap not connected");
   if (storeState.loading && !storeState.games.length) {
     storeSummary.textContent = "Loading store catalog...";
+  } else if (storeState.loading) {
+    storeSummary.textContent = `Searching store... · ${storeState.query || storeState.tag || "catalog"}`;
   } else {
     storeSummary.textContent = bits.join(" · ");
   }
   storeGrid.replaceChildren();
+  storeGrid.setAttribute("aria-busy", storeState.loading ? "true" : "false");
   if (!storeState.games.length) {
+    if (storeState.loading) {
+      appendStoreSkeletons();
+      return;
+    }
     const empty = document.createElement("div");
     empty.className = "empty";
-    if (storeState.loading) {
-      empty.textContent = "Loading store catalog...";
-    } else if (!storeState.hasFallbackData && !storeState.hasHubcap) {
+    if (!storeState.hasFallbackData && !storeState.hasHubcap) {
       empty.textContent =
         "Store catalog is empty. Click Refresh metadata to download games.json, or connect a Hubcap API key above.";
     } else if (storeState.query) {
@@ -3320,14 +3548,20 @@ async function loadStore() {
       }
     }
     storeState.loaded = true;
+    storeState.error = "";
   } catch (err) {
-    storeState.games = [];
-    storeState.total = 0;
     appendStoreLog(`[error] ${err}`);
-    storeSummary.textContent = `Store load failed: ${err}`;
+    storeState.error = String(err);
+    if (!storeState.loaded) {
+      storeState.games = [];
+      storeState.total = 0;
+    }
   } finally {
     storeState.loading = false;
     renderStore();
+    if (storeState.error) {
+      storeSummary.textContent = `Store load failed: ${storeState.error}`;
+    }
   }
 }
 
@@ -3343,9 +3577,10 @@ async function loadStoreStatus() {
   }
 }
 
-async function initStoreView() {
-  await loadStoreStatus();
-  if (!storeState.loaded) await loadStore();
+function initStoreView() {
+  renderStore();
+  loadStoreStatus();
+  if (!storeState.loaded) loadStore();
   else renderStore();
 }
 
@@ -4278,11 +4513,16 @@ async function handleToolsLinuxSetUpdates(blocked) {
 
 async function initToolsView() {
   populateToolsGames();
-  await loadToolsLinuxStatus();
-  await loadToolsUtilityStatus();
-  if (toolsAppId.value.trim() && toolsGameDir.value.trim()) {
-    await refreshToolsDlcStatus();
+  if (appPlatform === "windows" && !steamDowngradeLoaded) {
+    loadSteamDowngradeStatus(false);
   }
+  await Promise.allSettled([
+    loadToolsLinuxStatus(),
+    loadToolsUtilityStatus(),
+    toolsAppId.value.trim() && toolsGameDir.value.trim()
+      ? refreshToolsDlcStatus()
+      : Promise.resolve(),
+  ]);
 }
 
 async function initToolsEvents() {
@@ -4652,6 +4892,19 @@ async function removeGame(game, mode) {
   }
 }
 
+function scheduleIdleTask(task, delay = 900) {
+  setTimeout(() => {
+    try {
+      const result = task();
+      if (result && typeof result.catch === "function") {
+        result.catch((err) => console.debug("idle task failed", err));
+      }
+    } catch (err) {
+      console.debug("idle task failed", err);
+    }
+  }, delay);
+}
+
 async function init() {
   window.addEventListener("error", (event) => {
     recordGlobalLog(`[error] ${event.message || event.error || "unknown error"}`, "ui");
@@ -4924,24 +5177,39 @@ async function init() {
     await loadLibrary();
     return;
   }
-  await initAddEvents();
-  await initFixEvents();
-  await initLumacoreEvents();
-  await initQueueEvents();
-  await initStoreEvents();
-  await initOlderEvents();
-  await initCloudEvents();
-  await initToolsEvents();
-  await initShellEvents();
-  await initTheme();
-  await initI18n();
-  await refreshInfo();
-  await loadLumacoreStatus();
-  if (appPlatform === "windows") await loadSteamDowngradeStatus(false);
-  await loadLibrary();
-  await refreshRecentFiles();
-  await takePendingLaunchRequest();
-  await maybeAutoCheckUpdate();
+  const eventsReady = Promise.allSettled([
+    initAddEvents(),
+    initFixEvents(),
+    initLumacoreEvents(),
+    initQueueEvents(),
+    initStoreEvents(),
+    initOlderEvents(),
+    initCloudEvents(),
+    initToolsEvents(),
+    initShellEvents(),
+  ]);
+  initTheme();
+  initI18n();
+  if (restoreCachedLibrary()) {
+    populateFixGames();
+    render();
+    setStatus("Showing cached library — refreshing...");
+  } else {
+    renderHomeGames();
+    updateQuickstartTarget();
+  }
+  refreshHome();
+  const infoReady = refreshInfo();
+  infoReady
+    .then(() => loadLumacoreStatus())
+    .catch((err) => console.debug("startup info failed", err));
+  (async () => {
+    await loadLibrary();
+    await eventsReady;
+    await takePendingLaunchRequest();
+    scheduleIdleTask(refreshRecentFiles, 900);
+    scheduleIdleTask(maybeAutoCheckUpdate, 1600);
+  })();
 }
 
 init();

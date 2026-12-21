@@ -311,6 +311,14 @@ fn get_disk_usage(
 }
 
 #[tauri::command]
+async fn scan_library_local(state: State<'_, AppState>) -> Result<Vec<LibraryGame>, String> {
+    let service = service_snapshot(&state)?;
+    tauri::async_runtime::spawn_blocking(move || service.scan())
+        .await
+        .map_err(|err| format!("local library scan failed: {err}"))
+}
+
+#[tauri::command]
 async fn scan_library(state: State<'_, AppState>) -> Result<Vec<LibraryGame>, String> {
     let service = service_snapshot(&state)?;
     tauri::async_runtime::spawn_blocking(move || {
@@ -2053,6 +2061,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             app_info,
+            scan_library_local,
             scan_library,
             get_disk_usage,
             get_cover,

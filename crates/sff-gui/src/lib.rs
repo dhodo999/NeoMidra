@@ -81,7 +81,7 @@ use sff_core::remove_game::{RemoveGameScope, remove_game};
 use sff_core::steam_store::{
     fetch_store_items_batch, load_official_items_cache, save_official_items_cache,
 };
-use sff_core::store_metadata::StoreMetadata;
+use sff_core::store_metadata::load_cached_name_map;
 
 /// One game row returned to the desktop UI.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -156,9 +156,20 @@ impl LibraryService {
     /// Scans installed games and managed-but-not-installed entries.
     pub fn scan(&self) -> Vec<LibraryGame> {
         let managed_sources = self.collect_managed_sources();
-        let mut metadata = StoreMetadata::new();
-        metadata.load_cached(&self.data_dir.join("store_metadata"), None);
         let official = load_official_items_cache(&self.data_dir);
+        let mut cached_names: Option<BTreeMap<String, String>> = None;
+        let mut name_from_cache = |app_id: &str| -> String {
+            if cached_names.is_none() {
+                cached_names = Some(load_cached_name_map(
+                    &self.data_dir.join("store_metadata"),
+                    None,
+                ));
+            }
+            cached_names
+                .as_ref()
+                .and_then(|names| names.get(app_id).cloned())
+                .unwrap_or_default()
+        };
         let mut games: Vec<LibraryGame> = Vec::new();
         let mut seen: BTreeSet<u64> = BTreeSet::new();
 
@@ -204,7 +215,7 @@ impl LibraryService {
                 let resolved_name = if let Some(name) = official_name {
                     name
                 } else if game_name.is_empty() {
-                    let from_metadata = metadata.app_name(&app_id.to_string());
+                    let from_metadata = name_from_cache(&app_id.to_string());
                     if from_metadata.is_empty() {
                         lua_comment_name(&self.steam_path, &self.data_dir, app_id)
                             .unwrap_or_else(|| format!("App {app_id}"))
@@ -242,7 +253,7 @@ impl LibraryService {
                 .get(&(id as i64))
                 .map(|info| info.name.trim().to_string())
                 .filter(|name| !name.is_empty());
-            let from_metadata = metadata.app_name(app_id);
+            let from_metadata = name_from_cache(app_id);
             let name = if let Some(name) = official_name {
                 name
             } else if from_metadata.is_empty() {
