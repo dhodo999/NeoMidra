@@ -27,7 +27,7 @@ use sff_core::strings::{
 
 #[test]
 fn version_and_repo_constants_match_predecessor() {
-    assert_eq!(VERSION, "6.10.1");
+    assert_eq!(VERSION, "6.11.0");
     assert_eq!(GITHUB_USERNAME, "Midrags");
     assert_eq!(REPO_NAME, "sff");
     assert_eq!(GITHUB_UPDATE_USERNAME, "drappula");
