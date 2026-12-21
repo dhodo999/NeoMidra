@@ -102,6 +102,55 @@ fn is_importable_file(path: &Path) -> bool {
         })
 }
 
+/// Store direct-download request sent from the desktop UI.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct StoreDownloadRequest {
+    /// Steam app id.
+    pub app_id: String,
+    /// Display name override.
+    #[serde(default)]
+    pub game_name: Option<String>,
+    /// Lua source.
+    pub source: AddGameSource,
+    /// `library` registers the game with Steam, `native` also downloads content.
+    pub mode: String,
+    /// Native download destination; defaults to the Steam root.
+    #[serde(default)]
+    pub destination: Option<String>,
+    /// Target OS (`windows`, `linux`, `all` or `custom`).
+    #[serde(default)]
+    pub target_os: String,
+    /// Custom selected depot ids.
+    #[serde(default)]
+    pub custom_depots: Vec<String>,
+    /// Optional per-depot file/directory filters.
+    #[serde(default)]
+    pub file_filters: BTreeMap<String, Vec<String>>,
+    /// Use Steam CM credentials for native content downloads.
+    #[serde(default = "default_true")]
+    pub use_cm: bool,
+    /// Optional local `.manifest` folder to stage before resolving.
+    #[serde(default)]
+    pub manifest_folder: Option<String>,
+}
+
+/// Result of a Store direct-download run.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct StoreDownloadOutcome {
+    /// Add Game metadata result.
+    pub added: AddGameResult,
+    /// Native content download summary when applicable.
+    pub download: Option<DownloadResult>,
+    /// Native destination path used.
+    pub destination: Option<String>,
+    /// True when the destination is a registered Steam library.
+    pub dest_is_library: bool,
+    /// Depot ids downloaded or queued by the filtered plan.
+    pub plan_depots: Vec<u64>,
+    /// Human-readable summary.
+    pub message: String,
+}
+
 /// Add Game request sent from the desktop UI.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct AddGameRequest {
@@ -920,6 +969,263 @@ impl AddGameService {
         Ok((depot.to_string(), String::new()))
     }
 
+    /// Runs a Store direct download (library registration or native content)
+    /// through an injected downloader.
+    pub fn store_download_with_downloader(
+        &self,
+        request: &StoreDownloadRequest,
+        http: &dyn HttpClient,
+        downloader: &dyn DepotContentDownloader,
+        cancel: &(dyn Fn() -> bool + Sync),
+        progress: &(dyn Fn(PlanDownloadProgress) + Sync),
+        log: &dyn Fn(&str),
+    ) -> Result<StoreDownloadOutcome, String> {
+        let app_id = request.app_id.trim();
+        if app_id.is_empty() || !app_id.bytes().all(|byte| byte.is_ascii_digit()) {
+            return Err(format!("invalid app id: {app_id}"));
+        }
+        let mode = request.mode.trim().to_ascii_lowercase();
+        if !matches!(mode.as_str(), "library" | "native") {
+            return Err(format!("unknown download mode: {}", request.mode));
+        }
+        if let Some(folder) = request
+            .manifest_folder
+            .as_deref()
+            .map(str::trim)
+            .filter(|folder| !folder.is_empty())
+        {
+            self.stage_manifest_folder(Path::new(folder), log);
+        }
+        let native = mode == "native";
+        let libraries = steam_libs(&self.steam_path).unwrap_or_default();
+        let requested_destination = request
+            .destination
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from);
+        let (dest_is_library, library_path, output_root, write_acf, destination) = if !native {
+            (true, None, None, true, None)
+        } else {
+            let destination = requested_destination.unwrap_or_else(|| self.steam_path.clone());
+            let dest_is_library = same_path(&self.steam_path, &destination)
+                || libraries
+                    .iter()
+                    .any(|library| same_path(library, &destination));
+            if dest_is_library {
+                let library_path = if same_path(&self.steam_path, &destination) {
+                    None
+                } else {
+                    Some(destination.clone())
+                };
+                let output_root = destination.join("steamapps").join("common");
+                (
+                    true,
+                    library_path,
+                    Some(output_root),
+                    true,
+                    Some(destination.display().to_string()),
+                )
+            } else {
+                (
+                    false,
+                    None,
+                    Some(destination.clone()),
+                    false,
+                    Some(destination.display().to_string()),
+                )
+            }
+        };
+        let settings = crate::SettingsService::new(&self.data_dir);
+        let configured_key = |key: &str| {
+            settings
+                .get_value(key)
+                .ok()
+                .map(|value| value.trim().to_string())
+                .filter(|value| !value.is_empty())
+        };
+        let mut source = request.source.clone();
+        match &mut source {
+            AddGameSource::Hubcap { key } if key.trim().is_empty() => {
+                *key = configured_key("morrenus_key")
+                    .ok_or_else(|| "Hubcap API key is not configured in Settings.".to_string())?;
+            }
+            AddGameSource::Depotbox { key } if key.trim().is_empty() => {
+                *key = configured_key("depotbox_key")
+                    .ok_or_else(|| "DepotBox API key is not configured in Settings.".to_string())?;
+            }
+            AddGameSource::Ryuu { key, .. } if key.trim().is_empty() => {
+                *key = configured_key("ryuu_key")
+                    .ok_or_else(|| "Ryuu key is not configured in Settings.".to_string())?;
+            }
+            _ => {}
+        }
+        let source_hubcap_key = match &source {
+            AddGameSource::Hubcap { key } => Some(key.clone()),
+            _ => None,
+        };
+        let added_request = AddGameRequest {
+            app_id: app_id.to_string(),
+            game_name: request.game_name.clone(),
+            source,
+            library_path: library_path.map(|path| path.display().to_string()),
+            build_id: None,
+            manifest_overrides: BTreeMap::new(),
+            pin_manifests: true,
+            write_acf,
+            use_hubcap: source_hubcap_key.is_some(),
+            hubcap_key: source_hubcap_key,
+            manifesthub_key: None,
+            download_content: false,
+            use_cm: request.use_cm,
+            output_root: output_root.as_ref().map(|path| path.display().to_string()),
+        };
+        let added = self.add_game_with(&added_request, http, log)?;
+        if !native {
+            return Ok(StoreDownloadOutcome {
+                message: "Added to your Steam library — install the game through Steam."
+                    .to_string(),
+                added,
+                download: None,
+                destination: None,
+                dest_is_library: true,
+                plan_depots: Vec::new(),
+            });
+        }
+        let plan_file = added
+            .plan_path
+            .as_deref()
+            .map(PathBuf::from)
+            .filter(|path| path.is_file())
+            .ok_or_else(|| {
+                "No manifest IDs available for any depot. Pick another source or add local manifests."
+                    .to_string()
+            })?;
+        let mut plan = DownloadPlan::load(&plan_file)?;
+        let target_os = {
+            let trimmed = request.target_os.trim().to_ascii_lowercase();
+            if trimmed.is_empty() {
+                "all".to_string()
+            } else {
+                trimmed
+            }
+        };
+        if target_os == "custom" {
+            let allowed: std::collections::BTreeSet<String> = request
+                .custom_depots
+                .iter()
+                .map(|id| id.trim().to_string())
+                .filter(|id| !id.is_empty())
+                .collect();
+            if allowed.is_empty() {
+                return Err("Tick at least one depot for a custom download.".to_string());
+            }
+            plan.depots
+                .retain(|depot| allowed.contains(&depot.depot_id.to_string()));
+            if plan.depots.is_empty() {
+                return Err(
+                    "None of the selected depots exist in this app's download plan.".to_string(),
+                );
+            }
+        } else if matches!(target_os.as_str(), "windows" | "linux") {
+            let cache_path = self.data_dir.join("appinfo_cache.json");
+            let cache =
+                ApiCache::open(cache_path.clone()).unwrap_or_else(|_| ApiCache::empty(cache_path));
+            let provider = SteamInfoProvider::new(Arc::new(cache));
+            let info =
+                provider.get_single_app_info_http_only(http, app_id.parse::<u64>().unwrap_or(0));
+            let ids: Vec<i64> = plan
+                .depots
+                .iter()
+                .filter_map(|depot| i64::try_from(depot.depot_id).ok())
+                .collect();
+            let allowed =
+                sff_core::depot_downloader::filter_depots_by_os(&ids, &info, log, Some(&target_os));
+            let allowed: std::collections::BTreeSet<u64> = allowed
+                .into_iter()
+                .filter_map(|id| u64::try_from(id).ok())
+                .collect();
+            plan.depots
+                .retain(|depot| allowed.contains(&depot.depot_id));
+            if plan.depots.is_empty() {
+                return Err(format!("No depots match target OS '{target_os}'."));
+            }
+        }
+        for depot in &mut plan.depots {
+            let id = depot.depot_id.to_string();
+            depot.os_filter = if target_os == "custom" {
+                "all".to_string()
+            } else {
+                target_os.clone()
+            };
+            if let Some(files) = request.file_filters.get(&id) {
+                depot.include_dirs = files.clone();
+            }
+        }
+        let plan_depots: Vec<u64> = plan.depots.iter().map(|depot| depot.depot_id).collect();
+        plan.save(&plan_file)?;
+        let download = self.download_game_with_downloader(
+            app_id,
+            output_root.as_deref(),
+            downloader,
+            cancel,
+            progress,
+            log,
+        )?;
+        let message = if download.failed_depots.is_empty() {
+            format!(
+                "Downloaded {} of {} depot(s) to {}",
+                download.completed_depots, download.total_depots, download.output_dir
+            )
+        } else {
+            format!(
+                "Downloaded {} of {} depot(s); failed: {:?}",
+                download.completed_depots, download.total_depots, download.failed_depots
+            )
+        };
+        Ok(StoreDownloadOutcome {
+            added,
+            download: Some(download),
+            destination,
+            dest_is_library,
+            plan_depots,
+            message,
+        })
+    }
+
+    fn stage_manifest_folder(&self, folder: &Path, log: &dyn Fn(&str)) {
+        if !folder.is_dir() {
+            log(&format!("Manifest folder not found: {}", folder.display()));
+            return;
+        }
+        let depotcache = self.steam_path.join("depotcache");
+        let staging = self.data_dir.join("manifests");
+        let _ = std::fs::create_dir_all(&depotcache);
+        let _ = std::fs::create_dir_all(&staging);
+        let Ok(entries) = std::fs::read_dir(folder) else {
+            return;
+        };
+        let mut copied = 0usize;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("manifest"))
+            {
+                continue;
+            }
+            let Some(name) = path.file_name() else {
+                continue;
+            };
+            if std::fs::copy(&path, depotcache.join(name)).is_ok() {
+                let _ = std::fs::copy(&path, staging.join(name));
+                copied += 1;
+            }
+        }
+        log(&format!("Staged {copied} local manifest file(s)"));
+    }
+
     /// Downloads the persisted plan for `app_id` through `downloader`.
     pub fn download_game_with_downloader(
         &self,
@@ -1041,6 +1347,19 @@ impl AppInfoProvider for GuiUpdateProvider<'_> {
             None
         }
     }
+}
+
+fn same_path(left: &Path, right: &Path) -> bool {
+    if let (Ok(left), Ok(right)) = (std::fs::canonicalize(left), std::fs::canonicalize(right)) {
+        return left == right;
+    }
+    let normalize = |path: &Path| {
+        path.to_string_lossy()
+            .replace('\\', "/")
+            .trim_end_matches('/')
+            .to_ascii_lowercase()
+    };
+    normalize(left) == normalize(right)
 }
 
 fn find_installed_acf(steam_path: &Path, app_id: &str) -> Option<PathBuf> {

@@ -68,10 +68,15 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
 - Connects/disconnects a Hubcap API key, refreshes metadata (`games.json`, names and DLC
   names) into the data cache, and falls back to Hubcap library search when the local
   catalog has no match; typed app ids resolve through the public Steam Store API.
-- Cards show header cover, tags/DRM/NSFW and source badge, with "Use in Add Game" to
-  prefill the Add Game form. Streams `store-log` events. Browse/search resolves official
-  Steam Store names/images in batches and merges official `storesearch` results, so
-  renamed games are searchable by their current Steam name.
+- Cards show header cover, tags/DRM/NSFW and source badge, with a Download modal (Add to
+  Library through Steam or Native Download with target OS, custom depots/files,
+  destination and CM toggle) and "Use in Add Game" to prefill the Add Game form.
+  Grid/list views, hide-images and NSFW toggles persist in settings; select mode queues
+  multiple games with a chosen source. The depot picker loads appinfo depots and reads
+  depot manifests into an expandable file tree for per-file filtering. Streams
+  `store-log`, `store-download-log` and `store-download-progress` events. Browse/search
+  resolves official Steam Store names/images in batches and merges official
+  `storesearch` results, so renamed games are searchable by their current Steam name.
 
 ### Add Game
 
@@ -121,8 +126,11 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
 - Lists persistent queue rows with state/progress/error, worker count and queue pause state.
 - Start the queue (native CDN downloader through persisted Add Game plans), pause/resume the
   queue or a single row, cancel, retry, remove, clear finished and requeue interrupted rows.
-- Manual enqueue and an Add Game option to queue a download instead of running it inline;
-  streams `queue-log` and `queue-progress` events.
+  Starting a queue prepares missing plans from each row's source (MidraEveryDay, Hubcap,
+  Ryuu, DepotBox or the saved Lua for local rows).
+- Manual and multi-select Store enqueue (`queue_enqueue_many`) and an Add Game option to
+  queue a download instead of running it inline; streams `queue-log` and
+  `queue-progress` events.
 
 ### Cloud Saves
 

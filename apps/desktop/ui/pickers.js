@@ -128,6 +128,19 @@
       title: "Select Auto Backup Folder",
       directory: true,
     },
+    "store-download-local-path": {
+      title: "Select Lua File",
+      directory: false,
+      filters: [LUA_FILTER, ALL_FILES_FILTER],
+    },
+    "store-download-manifest-folder": {
+      title: "Select Manifest Folder",
+      directory: true,
+    },
+    "store-download-destination": {
+      title: "Select Download Destination",
+      directory: true,
+    },
   };
 
   const SETTING_PICKERS = {

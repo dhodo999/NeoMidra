@@ -22,21 +22,22 @@
 //! views and thin action helpers. The production worker downloads persisted
 //! per-app plans through the same native CDN path as Add Game.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use sff_core::cdn_session::SteamCdnSession;
+use sff_core::download_plan::plan_path;
 use sff_core::download_queue::{DownloadQueue, QueueItem, QueueSnapshot};
 use sff_core::game_content::{NativeDepotDownloader, PlanDownloadProgress};
-use sff_core::http::ReqwestClient;
+use sff_core::http::{HttpClient, ReqwestClient};
 use sff_core::steam_cm::{CachedCmCredentials, SteamCmClient};
 use sff_core::worker_pool::{
     QueueJobFn, QueuePoolConfig, QueueProgressFn, QueueRunSummary, run_queue_pool,
 };
 
-use crate::AddGameService;
-use crate::SettingsService;
+use crate::{AddGameRequest, AddGameService, AddGameSource, SettingsService};
 
 const DEFAULT_CONCURRENCY: u32 = 3;
 const DEFAULT_MAX_RETRIES: u32 = 1;
@@ -106,6 +107,15 @@ impl QueueView {
             concurrency: snapshot.concurrency,
         }
     }
+}
+
+/// Result of enqueueing a batch of games.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct QueueEnqueueResult {
+    /// Number of newly added rows.
+    pub added: usize,
+    /// Affected queue rows.
+    pub items: Vec<QueueItemView>,
 }
 
 /// Summary of one queue pool run.
@@ -206,6 +216,135 @@ impl QueueService {
             .map_err(|err| err.to_string())?
             .ok_or_else(|| format!("invalid app id: {}", app_id.trim()))?;
         Ok(QueueItemView::from(item))
+    }
+
+    /// Enqueues several games at once, skipping duplicates and invalid ids.
+    pub fn enqueue_many(
+        &self,
+        entries: &[(String, String)],
+        source: &str,
+    ) -> Result<QueueEnqueueResult, String> {
+        let _ = std::fs::create_dir_all(&self.data_dir);
+        let mut active: BTreeSet<String> = self
+            .queue
+            .load()
+            .into_iter()
+            .filter(|item| matches!(item.state.as_str(), "queued" | "downloading"))
+            .map(|item| item.app_id)
+            .collect();
+        let mut added = 0usize;
+        let mut items = Vec::new();
+        for (app_id, name) in entries {
+            let trimmed = app_id.trim();
+            if trimmed.is_empty() || !trimmed.bytes().all(|byte| byte.is_ascii_digit()) {
+                continue;
+            }
+            let existed = active.contains(trimmed);
+            let item = self.enqueue(trimmed, name, source)?;
+            if !existed {
+                added += 1;
+                active.insert(trimmed.to_string());
+            }
+            items.push(item);
+        }
+        Ok(QueueEnqueueResult { added, items })
+    }
+
+    /// Generates a missing download plan for a queued item using its source.
+    pub fn prepare_queue_plan_with(
+        &self,
+        app_id: &str,
+        source: &str,
+        http: &dyn HttpClient,
+        log: &dyn Fn(&str),
+    ) -> Result<PathBuf, String> {
+        let app_id = app_id.trim();
+        if app_id.is_empty() || !app_id.bytes().all(|byte| byte.is_ascii_digit()) {
+            return Err(format!("invalid app id: {app_id}"));
+        }
+        let plan_file = plan_path(&self.data_dir.join("plans"), app_id);
+        if plan_file.is_file() {
+            return Ok(plan_file);
+        }
+        let settings = SettingsService::new(&self.data_dir);
+        let source = source.trim().to_ascii_lowercase();
+        let lua_source = match source.as_str() {
+            "hubcap" => {
+                let key = settings
+                    .get_value("morrenus_key")
+                    .ok()
+                    .map(|value| value.trim().to_string())
+                    .filter(|value| !value.is_empty())
+                    .ok_or_else(|| "Hubcap API key is not set".to_string())?;
+                AddGameSource::Hubcap { key }
+            }
+            "ryuu" => {
+                let key = settings
+                    .get_value("ryuu_key")
+                    .ok()
+                    .map(|value| value.trim().to_string())
+                    .filter(|value| !value.is_empty())
+                    .ok_or_else(|| "Ryuu key is not set".to_string())?;
+                AddGameSource::Ryuu {
+                    key,
+                    premium: false,
+                    branch: None,
+                    file_type: None,
+                }
+            }
+            "depotbox" => {
+                let key = settings
+                    .get_value("depotbox_key")
+                    .ok()
+                    .map(|value| value.trim().to_string())
+                    .filter(|value| !value.is_empty())
+                    .ok_or_else(|| "DepotBox API key is not set".to_string())?;
+                AddGameSource::Depotbox { key }
+            }
+            "local" => {
+                let path = self
+                    .data_dir
+                    .join("saved_lua")
+                    .join(format!("{app_id}.lua"));
+                if !path.is_file() {
+                    return Err(format!(
+                        "Queued local download has no saved Lua file for App {app_id}"
+                    ));
+                }
+                AddGameSource::Local {
+                    path: path.display().to_string(),
+                }
+            }
+            _ => AddGameSource::Freelua,
+        };
+        let use_hubcap = source == "hubcap";
+        let hubcap_key = match &lua_source {
+            AddGameSource::Hubcap { key } => Some(key.clone()),
+            _ => None,
+        };
+        let request = AddGameRequest {
+            app_id: app_id.to_string(),
+            game_name: None,
+            source: lua_source,
+            library_path: None,
+            build_id: None,
+            manifest_overrides: BTreeMap::new(),
+            pin_manifests: true,
+            write_acf: true,
+            use_hubcap,
+            hubcap_key,
+            manifesthub_key: None,
+            download_content: false,
+            use_cm: false,
+            output_root: None,
+        };
+        let added = AddGameService::new(&self.steam_path, &self.data_dir)
+            .add_game_with(&request, http, log)?;
+        added.plan_path.map(PathBuf::from).ok_or_else(|| {
+            format!(
+                "No manifest IDs available for App {app_id}; the download plan was not created."
+            )
+        })
     }
 
     /// Pauses the whole queue.
@@ -341,12 +480,14 @@ impl QueueService {
         };
         let steam_path = self.steam_path.clone();
         let data_dir = self.data_dir.clone();
+        let plan_service = self.clone();
         let shared_cm_ref = shared_cm.as_ref();
         let job = move |app_id: &str,
-                        _source: &str,
+                        source: &str,
                         job_progress: &(dyn Fn(u64, u64) + Sync),
                         cancel: &(dyn Fn() -> bool + Sync)|
               -> Result<(), String> {
+            plan_service.prepare_queue_plan_with(app_id, source, &http, log)?;
             let cm_log = |line: &str| log(line);
             let credentials = shared_cm_ref.map(|client| {
                 CachedCmCredentials::new(

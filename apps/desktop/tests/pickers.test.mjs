@@ -40,6 +40,9 @@ test("path field registry covers every desktop path input", () => {
     "settings-export-path",
     "settings-import-path",
     "autobackup-dest",
+    "store-download-local-path",
+    "store-download-manifest-folder",
+    "store-download-destination",
   ];
   for (const id of expected) {
     assert.ok(pickers.PICKER_SPECS[id], `missing picker spec for ${id}`);
@@ -63,6 +66,9 @@ test("path field registry covers every desktop path input", () => {
     "jpeg",
     "webp",
   ]);
+  assert.equal(pickers.PICKER_SPECS["store-download-local-path"].directory, false);
+  assert.equal(pickers.PICKER_SPECS["store-download-manifest-folder"].directory, true);
+  assert.equal(pickers.PICKER_SPECS["store-download-destination"].directory, true);
   assert.equal(pickers.PICKER_SPECS["settings-export-path"].save, true);
   assert.equal(pickers.PICKER_SPECS["settings-export-path"].defaultPath, "settings_export.json");
 });

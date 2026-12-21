@@ -220,11 +220,33 @@
           <label class="check-line"><input id="store-block-nsfw" type="checkbox" checked> Block NSFW</label>
           <button id="store-search" type="button" class="primary">Search</button>
           <button id="store-refresh-metadata" type="button">Refresh metadata</button>
+          <button id="store-select-mode" type="button">Select</button>
+        </div>
+        <div class="store-view-bar">
+          <div class="segmented" role="group" aria-label="Store view">
+            <button id="store-view-grid" class="active" type="button">Grid</button>
+            <button id="store-view-list" type="button">List</button>
+          </div>
+          <button id="store-toggle-images" type="button">Hide images</button>
         </div>
         <div class="store-hubcap">
           <input id="store-key" type="password" placeholder="Hubcap API key (smm_...)" autocomplete="off">
           <button id="store-connect" type="button">Connect Hubcap</button>
           <button id="store-disconnect" type="button">Disconnect</button>
+        </div>
+        <div id="store-select-bar" class="store-select-bar" hidden>
+          <label>Queue source
+            <select id="store-select-source">
+              <option value="freelua">MidraEveryDay</option>
+              <option value="hubcap">Hubcap</option>
+              <option value="ryuu">Ryuu</option>
+              <option value="depotbox">DepotBox</option>
+            </select>
+          </label>
+          <span id="store-select-count" class="queue-summary">0 selected</span>
+          <button id="store-select-all-page" type="button">Select page</button>
+          <button id="store-select-clear" type="button">Clear</button>
+          <button id="store-select-download" type="button" class="primary">Queue selected</button>
         </div>
         <div id="store-categories" class="store-categories" role="group" aria-label="Categories">
           <button class="category-chip active" data-tag="" type="button">All</button>
@@ -900,6 +922,101 @@
           </div>
         </section>
       </main>
+    </div>
+  </div>
+
+  <div id="store-download-modal" class="modal-backdrop" hidden>
+    <div class="modal-card modal-lg" role="dialog" aria-modal="true" aria-labelledby="store-download-title">
+      <div class="modal-head">
+        <div><h3 id="store-download-title">Download Game</h3><p>Register the game with Steam or download depot content directly.</p></div>
+      </div>
+      <div class="modal-body">
+        <div class="store-dl-grid">
+          <label>Source
+            <select id="store-download-source">
+              <option value="freelua">MidraEveryDay</option>
+              <option value="hubcap">Hubcap</option>
+              <option value="ryuu">Ryuu</option>
+              <option value="depotbox">DepotBox</option>
+              <option value="local">Local file</option>
+            </select>
+          </label>
+          <label id="store-download-local-field" hidden>Local .lua / archive
+            <input id="store-download-local-path" type="text" placeholder="Path to .lua, .zip, .rar or .7z" autocomplete="off">
+          </label>
+          <label id="store-download-manifest-field" hidden>Manifest folder (optional)
+            <input id="store-download-manifest-folder" type="text" placeholder="Folder with .manifest files" autocomplete="off">
+          </label>
+          <label id="store-download-ryuu-field" hidden>
+            <span class="check-line"><input id="store-download-ryuu-premium" type="checkbox"> Ryuu premium endpoint</span>
+          </label>
+          <label>Target OS
+            <select id="store-download-target-os">
+              <option value="windows">Windows</option>
+              <option value="linux">Linux</option>
+              <option value="all">All depots</option>
+              <option value="custom">Custom depots...</option>
+            </select>
+          </label>
+          <label>Native destination (optional)
+            <input id="store-download-destination" type="text" placeholder="Defaults to Steam library" autocomplete="off">
+          </label>
+          <label class="check-line"><input id="store-download-use-cm" type="checkbox" checked> Use Steam CM credentials</label>
+        </div>
+        <div class="store-dl-depot-row">
+          <button id="store-download-pick-depots" type="button">Choose depots / files...</button>
+          <span id="store-download-depot-summary" class="muted-inline">Using target OS depot selection.</span>
+        </div>
+        <div class="store-dl-progress">
+          <div id="store-download-status" class="progress-label">Choose how to add or download this game.</div>
+          <div class="queue-progress-track"><div id="store-download-progress-bar" class="queue-progress-bar"></div></div>
+        </div>
+        <pre id="store-download-log" class="log-box store-dl-log">Ready.</pre>
+        <div class="actions">
+          <button id="store-download-library" type="button" class="primary">Add to Library (Through Steam)</button>
+          <button id="store-download-native" type="button">Native Download</button>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="store-download-stop" type="button" class="danger" hidden>Cancel download</button>
+        <button id="store-download-close" type="button">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="depot-picker-modal" class="modal-backdrop" hidden>
+    <div class="modal-card modal-lg" role="dialog" aria-modal="true" aria-labelledby="depot-picker-title">
+      <div class="modal-head">
+        <div><h3 id="depot-picker-title">Select Depots</h3><p>Choose which depots and files to download.</p></div>
+      </div>
+      <div class="modal-body">
+        <div id="depot-picker-loading" class="muted">Loading depots...</div>
+        <div id="depot-picker-empty" class="muted" hidden>Steam has no depot list for this App ID.</div>
+        <div id="depot-picker-list" class="depot-picker-list" hidden></div>
+      </div>
+      <div class="modal-footer">
+        <button id="depot-picker-steamdb" type="button">Open SteamDB</button>
+        <button id="depot-picker-ok" type="button" class="primary" disabled>Apply selection</button>
+        <button id="depot-picker-cancel" type="button">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="depot-files-modal" class="modal-backdrop" hidden>
+    <div class="modal-card modal-lg" role="dialog" aria-modal="true" aria-labelledby="depot-files-title">
+      <div class="modal-head">
+        <div><h3 id="depot-files-title">Depot Files</h3><p>Pick the files and folders to include for this depot.</p></div>
+      </div>
+      <div class="modal-body">
+        <div id="depot-files-loading" class="muted">Reading depot manifest... This can take a moment.</div>
+        <div id="depot-files-empty" class="muted" hidden></div>
+        <div id="depot-files-list" class="depot-files-list" hidden></div>
+      </div>
+      <div class="modal-footer">
+        <button id="depot-files-deselect" type="button">Deselect all</button>
+        <button id="depot-files-ok" type="button" class="primary" disabled>OK</button>
+        <button id="depot-files-cancel" type="button">Cancel</button>
+      </div>
     </div>
   </div>
 

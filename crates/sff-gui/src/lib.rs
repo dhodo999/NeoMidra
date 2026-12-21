@@ -29,12 +29,14 @@ mod settings;
 mod shell;
 mod steam_downgrade;
 mod store;
+mod store_download;
 mod tools;
 mod utility;
 
 pub use add_game::{
     AddGameRequest, AddGameResult, AddGameService, AddGameSource, BatchImportFailure,
     BatchImportReport, BatchImportSuccess, DownloadResult, GameUpdateResult, ManifestUpdateReport,
+    StoreDownloadOutcome, StoreDownloadRequest,
 };
 pub use cloud_saves::{
     AutoBackupConfig, AutoBackupResult, AutoBackupSettings, CloudBackupResult, CloudGame,
@@ -52,7 +54,7 @@ pub use lumacore::{LumaCoreService, LumacoreResult, LumacoreStatus, OnlineFixRes
 pub use older_version::{
     OlderVersionDeps, OlderVersionRequest, OlderVersionResult, OlderVersionService,
 };
-pub use queue::{QueueItemView, QueueRunResult, QueueService, QueueView};
+pub use queue::{QueueEnqueueResult, QueueItemView, QueueRunResult, QueueService, QueueView};
 pub use settings::{SettingField, SettingsService};
 pub use shell::{
     AppUpdateStatus, INSTANCE_PORT, LaunchRequest, ShellService, SystemUriRegistry,
@@ -61,6 +63,7 @@ pub use shell::{
 };
 pub use steam_downgrade::{SteamDowngradeHooks, SteamDowngradeService, SteamDowngradeStatus};
 pub use store::{StoreGame, StorePage, StoreRequest, StoreService, StoreStatus};
+pub use store_download::{AppDepot, AppDepotList, DepotFiletreeResult, StoreDownloadService};
 pub use tools::{DlcStatus, DlcUnlockerRequest, LinuxStatus, LinuxStatusOptions, ToolsService};
 pub use utility::{
     ActionOutcome, ApiKeyTestResult, AppListResult, LetUpdatesApplyResult, LetUpdatesGame,

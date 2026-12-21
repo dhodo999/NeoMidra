@@ -233,6 +233,53 @@ const storeSort = document.getElementById("store-sort");
 const storeBlockNsfw = document.getElementById("store-block-nsfw");
 const storeSearch = document.getElementById("store-search");
 const storeRefreshMetadata = document.getElementById("store-refresh-metadata");
+const storeSelectMode = document.getElementById("store-select-mode");
+const storeViewGrid = document.getElementById("store-view-grid");
+const storeViewList = document.getElementById("store-view-list");
+const storeToggleImages = document.getElementById("store-toggle-images");
+const storeSelectBar = document.getElementById("store-select-bar");
+const storeSelectSource = document.getElementById("store-select-source");
+const storeSelectCount = document.getElementById("store-select-count");
+const storeSelectAllPage = document.getElementById("store-select-all-page");
+const storeSelectClear = document.getElementById("store-select-clear");
+const storeSelectDownload = document.getElementById("store-select-download");
+const storeDownloadModal = document.getElementById("store-download-modal");
+const storeDownloadTitle = document.getElementById("store-download-title");
+const storeDownloadSource = document.getElementById("store-download-source");
+const storeDownloadLocalField = document.getElementById("store-download-local-field");
+const storeDownloadLocalPath = document.getElementById("store-download-local-path");
+const storeDownloadManifestField = document.getElementById("store-download-manifest-field");
+const storeDownloadManifestFolder = document.getElementById("store-download-manifest-folder");
+const storeDownloadRyuuField = document.getElementById("store-download-ryuu-field");
+const storeDownloadRyuuPremium = document.getElementById("store-download-ryuu-premium");
+const storeDownloadTargetOs = document.getElementById("store-download-target-os");
+const storeDownloadDestination = document.getElementById("store-download-destination");
+const storeDownloadUseCm = document.getElementById("store-download-use-cm");
+const storeDownloadPickDepots = document.getElementById("store-download-pick-depots");
+const storeDownloadDepotSummary = document.getElementById("store-download-depot-summary");
+const storeDownloadStatus = document.getElementById("store-download-status");
+const storeDownloadProgressBar = document.getElementById("store-download-progress-bar");
+const storeDownloadLog = document.getElementById("store-download-log");
+const storeDownloadLibrary = document.getElementById("store-download-library");
+const storeDownloadNative = document.getElementById("store-download-native");
+const storeDownloadStop = document.getElementById("store-download-stop");
+const storeDownloadClose = document.getElementById("store-download-close");
+const depotPickerModal = document.getElementById("depot-picker-modal");
+const depotPickerTitle = document.getElementById("depot-picker-title");
+const depotPickerLoading = document.getElementById("depot-picker-loading");
+const depotPickerEmpty = document.getElementById("depot-picker-empty");
+const depotPickerList = document.getElementById("depot-picker-list");
+const depotPickerSteamdb = document.getElementById("depot-picker-steamdb");
+const depotPickerOk = document.getElementById("depot-picker-ok");
+const depotPickerCancel = document.getElementById("depot-picker-cancel");
+const depotFilesModal = document.getElementById("depot-files-modal");
+const depotFilesTitle = document.getElementById("depot-files-title");
+const depotFilesLoading = document.getElementById("depot-files-loading");
+const depotFilesEmpty = document.getElementById("depot-files-empty");
+const depotFilesList = document.getElementById("depot-files-list");
+const depotFilesDeselect = document.getElementById("depot-files-deselect");
+const depotFilesOk = document.getElementById("depot-files-ok");
+const depotFilesCancel = document.getElementById("depot-files-cancel");
 const storeKey = document.getElementById("store-key");
 const storeConnect = document.getElementById("store-connect");
 const storeDisconnect = document.getElementById("store-disconnect");
@@ -427,6 +474,9 @@ let storeState = {
   sortBy: "oldest",
   tag: "",
   blockNsfw: true,
+  viewMode: "grid",
+  imagesHidden: false,
+  selectMode: false,
   total: 0,
   games: [],
   hasFallbackData: false,
@@ -435,6 +485,18 @@ let storeState = {
   loading: false,
   error: "",
 };
+const storeSelection = new Map();
+const storeCustomPicks = new Map();
+let storeDownloadGame = null;
+let storeDownloadRunning = false;
+let storeDepotList = [];
+let storeDepotAppId = "";
+let storeDepotGameName = "";
+let depotExplorerAppId = "";
+let depotExplorerDepotId = "";
+let depotExplorerTree = null;
+let depotExplorerSelected = new Set();
+let depotExplorerDirty = false;
 
 function setStatus(message, isError = false) {
   statusEl.textContent = message;
@@ -3412,73 +3474,106 @@ function storeCoverUrls(game) {
   return urls;
 }
 
+function attachStoreCover(container, game) {
+  const placeholder = document.createElement("span");
+  placeholder.textContent = storeState.imagesHidden ? "Images hidden" : "No cover";
+  container.appendChild(placeholder);
+  if (storeState.imagesHidden) return;
+  const coverUrls = storeCoverUrls(game);
+  if (!coverUrls.length) return;
+  const image = document.createElement("img");
+  image.alt = `${game.name || game.app_id} cover`;
+  image.loading = "lazy";
+  image.style.opacity = "0";
+  let urlIndex = 0;
+  let resolving = false;
+  image.addEventListener("load", () => {
+    image.style.opacity = "1";
+    placeholder.style.display = "none";
+  });
+  image.addEventListener("error", async () => {
+    urlIndex += 1;
+    if (urlIndex < coverUrls.length) {
+      image.src = coverUrls[urlIndex];
+      return;
+    }
+    if (resolving || !game.app_id) {
+      image.remove();
+      placeholder.style.display = "";
+      return;
+    }
+    resolving = true;
+    const cacheKey = String(game.app_id);
+    let resolved = storeCoverCache.get(cacheKey);
+    if (resolved === undefined) {
+      resolved = "";
+      if (invoke) {
+        try {
+          resolved = (await invoke("store_cover", { appId: Number(game.app_id) })) || "";
+        } catch (err) {
+          console.debug("store cover lookup failed", game.app_id, err);
+        }
+      }
+      storeCoverCache.set(cacheKey, resolved);
+    }
+    if (resolved) {
+      image.src = resolved;
+    } else {
+      image.remove();
+      placeholder.style.display = "";
+    }
+  });
+  image.src = coverUrls[0];
+  container.appendChild(image);
+}
+
+function storeSourceBadge(game) {
+  return game.source === "hubcap"
+    ? "Hubcap"
+    : game.source === "steam_store"
+      ? "Steam"
+      : "Catalog";
+}
+
+function storeGameTags(game) {
+  const tagList = Array.isArray(game.tags) ? game.tags : [];
+  const extras = [];
+  if (game.drm) extras.push("DRM");
+  if (game.nsfw) extras.push("NSFW");
+  return [...tagList, ...extras].join(" · ");
+}
+
+function attachStoreActions(container, game) {
+  container.appendChild(
+    makeButton("Download", "primary", (event) => {
+      event.stopPropagation();
+      openStoreDownloadModal(game);
+    })
+  );
+  container.appendChild(
+    makeButton("Use in Add Game", "", (event) => {
+      event.stopPropagation();
+      prefillAddFromStore(game);
+    })
+  );
+}
+
 function renderStoreCard(game) {
   const card = document.createElement("article");
-  card.className = "card";
-
+  card.className = "card store-card";
+  card.dataset.appId = String(game.app_id);
+  card.addEventListener("click", (event) => {
+    if (!storeState.selectMode || event.target.closest("button")) return;
+    toggleStoreSelection(game);
+  });
   const cover = document.createElement("div");
   cover.className = "cover";
-  const placeholder = document.createElement("span");
-  placeholder.textContent = "No cover";
-  cover.appendChild(placeholder);
-  const coverUrls = storeCoverUrls(game);
-  if (coverUrls.length) {
-    const image = document.createElement("img");
-    image.alt = `${game.name || game.app_id} cover`;
-    image.loading = "lazy";
-    image.style.opacity = "0";
-    let urlIndex = 0;
-    let resolving = false;
-    image.addEventListener("load", () => {
-      image.style.opacity = "1";
-      placeholder.style.display = "none";
-    });
-    image.addEventListener("error", async () => {
-      urlIndex += 1;
-      if (urlIndex < coverUrls.length) {
-        image.src = coverUrls[urlIndex];
-        return;
-      }
-      if (resolving || !game.app_id) {
-        image.remove();
-        placeholder.style.display = "";
-        return;
-      }
-      resolving = true;
-      const cacheKey = String(game.app_id);
-      let resolved = storeCoverCache.get(cacheKey);
-      if (resolved === undefined) {
-        resolved = "";
-        if (invoke) {
-          try {
-            resolved = (await invoke("store_cover", { appId: Number(game.app_id) })) || "";
-          } catch (err) {
-            console.debug("store cover lookup failed", game.app_id, err);
-          }
-        }
-        storeCoverCache.set(cacheKey, resolved);
-      }
-      if (resolved) {
-        image.src = resolved;
-      } else {
-        image.remove();
-        placeholder.style.display = "";
-      }
-    });
-    image.src = coverUrls[0];
-    cover.appendChild(image);
-  }
+  attachStoreCover(cover, game);
   const badge = document.createElement("span");
   badge.className = "badge";
-  badge.textContent =
-    game.source === "hubcap"
-      ? "Hubcap"
-      : game.source === "steam_store"
-        ? "Steam"
-        : "Catalog";
+  badge.textContent = storeSourceBadge(game);
   cover.appendChild(badge);
   card.appendChild(cover);
-
   const body = document.createElement("div");
   body.className = "body";
   const name = document.createElement("div");
@@ -3491,23 +3586,172 @@ function renderStoreCard(game) {
   body.appendChild(id);
   const tags = document.createElement("div");
   tags.className = "store-tags";
-  const tagList = Array.isArray(game.tags) ? game.tags : [];
-  const extras = [];
-  if (game.drm) extras.push("DRM");
-  if (game.nsfw) extras.push("NSFW");
-  tags.textContent = [...tagList, ...extras].join(" · ");
+  tags.textContent = storeGameTags(game);
   body.appendChild(tags);
   const spacer = document.createElement("div");
   spacer.className = "path";
   body.appendChild(spacer);
   const actions = document.createElement("div");
   actions.className = "actions";
-  actions.appendChild(
-    makeButton("Use in Add Game", "primary", () => prefillAddFromStore(game))
-  );
+  attachStoreActions(actions, game);
   body.appendChild(actions);
   card.appendChild(body);
   return card;
+}
+
+function renderStoreListRow(game) {
+  const row = document.createElement("article");
+  row.className = "card store-card store-list-row";
+  row.dataset.appId = String(game.app_id);
+  row.addEventListener("click", (event) => {
+    if (!storeState.selectMode || event.target.closest("button")) return;
+    toggleStoreSelection(game);
+  });
+  const thumb = document.createElement("div");
+  thumb.className = "store-list-thumb";
+  attachStoreCover(thumb, game);
+  row.appendChild(thumb);
+  const info = document.createElement("div");
+  info.className = "store-list-info";
+  const name = document.createElement("div");
+  name.className = "name";
+  name.textContent = game.name || `App ${game.app_id}`;
+  info.appendChild(name);
+  const id = document.createElement("div");
+  id.className = "id";
+  id.textContent = `App ID ${game.app_id} · ${storeSourceBadge(game)}${game.last_updated ? ` · ${game.last_updated}` : ""}`;
+  info.appendChild(id);
+  const tags = document.createElement("div");
+  tags.className = "store-tags";
+  tags.textContent = storeGameTags(game);
+  info.appendChild(tags);
+  row.appendChild(info);
+  const actions = document.createElement("div");
+  actions.className = "store-list-actions";
+  attachStoreActions(actions, game);
+  row.appendChild(actions);
+  return row;
+}
+
+function updateStoreSelectionUi() {
+  const count = storeSelection.size;
+  storeSelectCount.textContent = `${count} selected`;
+  storeSelectMode.classList.toggle("active", storeState.selectMode);
+  storeSelectBar.hidden = !storeState.selectMode;
+  storeGrid.classList.toggle("store-list", storeState.viewMode === "list");
+  storeViewGrid.classList.toggle("active", storeState.viewMode === "grid");
+  storeViewList.classList.toggle("active", storeState.viewMode === "list");
+  storeToggleImages.classList.toggle("active", storeState.imagesHidden);
+  storeToggleImages.textContent = storeState.imagesHidden ? "Show images" : "Hide images";
+  storeGrid.querySelectorAll(".store-card").forEach((card) => {
+    const selected = storeSelection.has(card.dataset.appId);
+    card.classList.toggle("selected", selected);
+    let marker = card.querySelector(".store-select-marker");
+    if (selected && !marker) {
+      marker = document.createElement("span");
+      marker.className = "store-select-marker";
+      marker.textContent = "\u2713";
+      card.appendChild(marker);
+    } else if (!selected && marker) {
+      marker.remove();
+    }
+  });
+}
+
+function toggleStoreSelection(game) {
+  const appId = String(game.app_id);
+  if (storeSelection.has(appId)) {
+    storeSelection.delete(appId);
+  } else {
+    storeSelection.set(appId, { app_id: appId, name: game.name || "" });
+  }
+  updateStoreSelectionUi();
+}
+
+function handleStoreSelectMode() {
+  storeState.selectMode = !storeState.selectMode;
+  if (!storeState.selectMode) storeSelection.clear();
+  updateStoreSelectionUi();
+}
+
+function handleStoreSelectAllPage() {
+  for (const game of storeState.games) {
+    const appId = String(game.app_id);
+    storeSelection.set(appId, { app_id: appId, name: game.name || "" });
+  }
+  updateStoreSelectionUi();
+}
+
+function handleStoreSelectClear() {
+  storeSelection.clear();
+  updateStoreSelectionUi();
+}
+
+async function handleStoreQueueSelected() {
+  if (!invoke) return;
+  const entries = [...storeSelection.values()].map((entry) => ({
+    app_id: String(entry.app_id),
+    name: entry.name || "",
+  }));
+  if (!entries.length) {
+    showToast("Select at least one game first.");
+    return;
+  }
+  storeSelectDownload.disabled = true;
+  try {
+    const result = await invoke("queue_enqueue_many", {
+      entries,
+      source: storeSelectSource.value,
+    });
+    appendStoreLog(`[desktop] Queued ${result.added} game(s) from Store`);
+    showToast(`Added ${result.added} game(s) to the download queue`);
+    storeSelection.clear();
+    storeState.selectMode = false;
+    updateStoreSelectionUi();
+    switchView("queue");
+    await loadQueue();
+  } catch (err) {
+    appendStoreLog(`[error] ${err}`);
+    showToast(`Queue failed: ${err}`);
+  } finally {
+    storeSelectDownload.disabled = false;
+  }
+}
+
+function handleStoreViewMode(mode) {
+  storeState.viewMode = mode;
+  renderStore();
+}
+
+async function handleStoreToggleImages() {
+  storeState.imagesHidden = !storeState.imagesHidden;
+  if (invoke) {
+    try {
+      await invoke("set_setting", {
+        key: "hide_store_images",
+        value: storeState.imagesHidden ? "True" : "False",
+      });
+    } catch (err) {
+      console.debug("save hide_store_images failed", err);
+    }
+  }
+  renderStore();
+}
+
+async function handleStoreBlockNsfw() {
+  storeState.blockNsfw = storeBlockNsfw.checked;
+  storeState.page = 0;
+  if (invoke) {
+    try {
+      await invoke("set_setting", {
+        key: "store_block_nsfw",
+        value: storeState.blockNsfw ? "True" : "False",
+      });
+    } catch (err) {
+      console.debug("save store_block_nsfw failed", err);
+    }
+  }
+  await loadStore();
 }
 
 function renderStore() {
@@ -3529,6 +3773,7 @@ function renderStore() {
   storeGrid.replaceChildren();
   storeGrid.setAttribute("aria-busy", storeState.loading ? "true" : "false");
   if (!storeState.games.length) {
+    updateStoreSelectionUi();
     if (storeState.loading) {
       appendStoreSkeletons();
       return;
@@ -3548,7 +3793,478 @@ function renderStore() {
     storeGrid.appendChild(empty);
     return;
   }
-  for (const game of storeState.games) storeGrid.appendChild(renderStoreCard(game));
+  for (const game of storeState.games) {
+    storeGrid.appendChild(
+      storeState.viewMode === "list" ? renderStoreListRow(game) : renderStoreCard(game)
+    );
+  }
+  updateStoreSelectionUi();
+}
+
+function currentStorePicks(appId) {
+  const key = String(appId || "");
+  let picks = storeCustomPicks.get(key);
+  if (!picks) {
+    picks = { depots: new Set(), files: new Map() };
+    storeCustomPicks.set(key, picks);
+  }
+  return picks;
+}
+
+function syncStoreDownloadSourceFields() {
+  const source = storeDownloadSource.value;
+  storeDownloadLocalField.hidden = source !== "local";
+  storeDownloadManifestField.hidden = source !== "local";
+  storeDownloadRyuuField.hidden = source !== "ryuu";
+}
+
+function updateStoreDownloadSummary() {
+  if (!storeDownloadGame) return;
+  const target = storeDownloadTargetOs.value;
+  const picks = currentStorePicks(storeDownloadGame.app_id);
+  if (target === "custom") {
+    let fileCount = 0;
+    for (const [depot, files] of picks.files) {
+      if (picks.depots.has(depot) && files.length) fileCount += 1;
+    }
+    storeDownloadDepotSummary.textContent = picks.depots.size
+      ? `Custom: ${picks.depots.size} depot(s)${fileCount ? `, ${fileCount} file-filtered` : ""}`
+      : "No depots selected — choose depots first.";
+  } else {
+    storeDownloadDepotSummary.textContent = `Target OS: ${target}`;
+  }
+}
+
+function updateStoreDownloadButtons() {
+  const running = storeDownloadRunning;
+  storeDownloadLibrary.disabled = running;
+  storeDownloadNative.disabled = running;
+  storeDownloadPickDepots.disabled = running;
+  storeDownloadStop.hidden = !running;
+  storeDownloadStop.disabled = !running;
+  storeDownloadClose.disabled = running;
+  storeDownloadSource.disabled = running;
+  storeDownloadTargetOs.disabled = running;
+  storeDownloadDestination.disabled = running;
+  storeDownloadUseCm.disabled = running;
+}
+
+function openStoreDownloadModal(game) {
+  storeDownloadGame = {
+    app_id: String(game.app_id),
+    name: game.name || `App ${game.app_id}`,
+  };
+  storeDownloadTitle.textContent = `Download: ${storeDownloadGame.name} (${storeDownloadGame.app_id})`;
+  storeDownloadSource.value = "freelua";
+  storeDownloadLocalPath.value = "";
+  storeDownloadManifestFolder.value = "";
+  storeDownloadRyuuPremium.checked = false;
+  storeDownloadTargetOs.value = appPlatform === "linux" ? "linux" : "windows";
+  storeDownloadDestination.value = "";
+  storeDownloadUseCm.checked = true;
+  storeDownloadStatus.textContent = "Choose how to add or download this game.";
+  storeDownloadProgressBar.style.width = "0%";
+  storeDownloadLog.textContent = "Ready.";
+  storeDownloadRunning = false;
+  syncStoreDownloadSourceFields();
+  updateStoreDownloadSummary();
+  updateStoreDownloadButtons();
+  storeDownloadModal.hidden = false;
+}
+
+function closeStoreDownloadModal() {
+  if (storeDownloadRunning) return;
+  storeDownloadModal.hidden = true;
+  storeDownloadGame = null;
+}
+
+function appendStoreDownloadLog(line) {
+  const text = String(line ?? "");
+  if (!text.trim()) return;
+  const prefix =
+    storeDownloadLog.textContent && !storeDownloadLog.textContent.endsWith("\n") ? "\n" : "";
+  storeDownloadLog.textContent += prefix + text + "\n";
+  storeDownloadLog.scrollTop = storeDownloadLog.scrollHeight;
+  appendStoreLog(text);
+}
+
+function buildStoreDownloadSource() {
+  const kind = storeDownloadSource.value;
+  if (kind === "local") {
+    const path = storeDownloadLocalPath.value.trim();
+    if (!path) throw new Error("Select a local .lua or archive file first.");
+    return { kind: "local", path };
+  }
+  if (kind === "freelua") return { kind: "freelua" };
+  if (kind === "hubcap") return { kind: "hubcap", key: "" };
+  if (kind === "depotbox") return { kind: "depotbox", key: "" };
+  if (kind === "ryuu") {
+    return {
+      kind: "ryuu",
+      key: "",
+      premium: storeDownloadRyuuPremium.checked,
+      branch: null,
+      file_type: null,
+    };
+  }
+  throw new Error(`Unknown source: ${kind}`);
+}
+
+async function startStoreDownload(mode) {
+  if (!invoke || !storeDownloadGame || storeDownloadRunning) return;
+  let request;
+  try {
+    const source = buildStoreDownloadSource();
+    const targetOs = storeDownloadTargetOs.value;
+    const customDepots = [];
+    const fileFilters = {};
+    if (targetOs === "custom") {
+      const picks = currentStorePicks(storeDownloadGame.app_id);
+      for (const depot of picks.depots) customDepots.push(String(depot));
+      if (!customDepots.length) {
+        throw new Error("Tick at least one depot for a custom download.");
+      }
+      for (const [depot, files] of picks.files) {
+        if (customDepots.includes(String(depot)) && files.length) {
+          fileFilters[String(depot)] = files;
+        }
+      }
+    }
+    request = {
+      app_id: storeDownloadGame.app_id,
+      game_name: storeDownloadGame.name,
+      source,
+      mode,
+      destination: storeDownloadDestination.value.trim() || null,
+      target_os: targetOs,
+      custom_depots: customDepots,
+      file_filters: fileFilters,
+      use_cm: storeDownloadUseCm.checked,
+      manifest_folder:
+        source.kind === "local" ? storeDownloadManifestFolder.value.trim() || null : null,
+    };
+  } catch (err) {
+    showToast(err.message || String(err));
+    return;
+  }
+  storeDownloadRunning = true;
+  updateStoreDownloadButtons();
+  storeDownloadProgressBar.style.width = "0%";
+  storeDownloadStatus.textContent =
+    mode === "library" ? "Adding game to Steam library..." : "Starting native download...";
+  appendStoreDownloadLog(
+    mode === "library"
+      ? `[store] Registering ${storeDownloadGame.name} with Steam`
+      : `[store] Starting native download for ${storeDownloadGame.name}`
+  );
+  try {
+    const outcome = await invoke("store_download", { request });
+    storeDownloadStatus.textContent = outcome.message || "Done";
+    appendStoreDownloadLog(`[store] ${outcome.message || "Done"}`);
+    if (mode === "native") storeDownloadProgressBar.style.width = "100%";
+    showToast(outcome.message || "Done");
+    await loadLibrary();
+  } catch (err) {
+    storeDownloadStatus.textContent = `Failed: ${err}`;
+    appendStoreDownloadLog(`[error] ${err}`);
+    showToast(`Store download failed: ${err}`);
+  } finally {
+    storeDownloadRunning = false;
+    updateStoreDownloadButtons();
+  }
+}
+
+async function handleStoreDownloadStop() {
+  if (!invoke || !storeDownloadGame || !storeDownloadRunning) return;
+  storeDownloadStop.disabled = true;
+  storeDownloadStatus.textContent = "Cancelling download...";
+  try {
+    await invoke("cancel_download", { appId: storeDownloadGame.app_id });
+  } catch (err) {
+    appendStoreDownloadLog(`[error] ${err}`);
+  }
+}
+
+function depotPickerChecked() {
+  const boxes = [...depotPickerList.querySelectorAll(".depot-pick")];
+  if (!boxes.length) return null;
+  return new Set(boxes.filter((box) => box.checked).map((box) => box.value));
+}
+
+function renderDepotPickerRows() {
+  const live = depotPickerChecked();
+  const saved = currentStorePicks(storeDepotAppId).depots;
+  const selected = live || saved;
+  depotPickerList.replaceChildren();
+  if (!storeDepotList.length) return;
+  for (const depot of storeDepotList) {
+    const row = document.createElement("div");
+    row.className = "depot-row";
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.className = "depot-pick";
+    checkbox.value = depot.id;
+    checkbox.checked = selected.has(depot.id);
+    row.appendChild(checkbox);
+    const fileButton = document.createElement("button");
+    fileButton.type = "button";
+    fileButton.textContent = "Files";
+    fileButton.title = "Pick which files to download";
+    fileButton.addEventListener("click", () => openDepotFiles(depot.id, depot.name));
+    row.appendChild(fileButton);
+    const label = document.createElement("span");
+    label.className = "depot-row-name";
+    const files = currentStorePicks(storeDepotAppId).files.get(depot.id) || [];
+    label.textContent = `${depot.name ? `${depot.name} (${depot.id})` : `Depot ${depot.id}`}${
+      files.length ? ` (${files.length} selected)` : ""
+    }`;
+    row.appendChild(label);
+    const os = document.createElement("span");
+    os.className = "depot-row-meta";
+    os.textContent = depot.oslist || "—";
+    row.appendChild(os);
+    const size = document.createElement("span");
+    size.className = "depot-row-meta";
+    size.textContent = depot.size ? formatBytes(depot.size) : "—";
+    row.appendChild(size);
+    depotPickerList.appendChild(row);
+  }
+}
+
+async function openStoreDepotPicker(appId, gameName) {
+  if (!invoke || !appId) {
+    showToast("No App ID selected.");
+    return;
+  }
+  storeDepotAppId = String(appId);
+  storeDepotGameName = gameName || `App ${appId}`;
+  depotPickerTitle.textContent = `Select Depots for ${storeDepotGameName}`;
+  depotPickerLoading.hidden = false;
+  depotPickerEmpty.hidden = true;
+  depotPickerList.hidden = true;
+  depotPickerList.replaceChildren();
+  depotPickerOk.disabled = true;
+  depotPickerModal.hidden = false;
+  try {
+    const result = await invoke("store_app_depots", { appId: storeDepotAppId });
+    storeDepotList = result.depots || [];
+    if (!storeDepotList.length) {
+      depotPickerLoading.hidden = true;
+      depotPickerEmpty.hidden = false;
+      depotPickerEmpty.textContent = "Steam has no depot list for this App ID.";
+      return;
+    }
+    renderDepotPickerRows();
+    depotPickerLoading.hidden = true;
+    depotPickerList.hidden = false;
+    depotPickerOk.disabled = false;
+  } catch (err) {
+    depotPickerLoading.hidden = true;
+    depotPickerEmpty.hidden = false;
+    depotPickerEmpty.textContent = `Could not load depots: ${err}`;
+  }
+}
+
+function handleDepotPickerOk() {
+  const checked = depotPickerChecked();
+  if (!checked || !checked.size) {
+    showToast("Tick at least one depot.");
+    return;
+  }
+  const picks = currentStorePicks(storeDepotAppId);
+  picks.depots = checked;
+  if (storeDownloadGame && String(storeDownloadGame.app_id) === String(storeDepotAppId)) {
+    storeDownloadTargetOs.value = "custom";
+    updateStoreDownloadSummary();
+  }
+  depotPickerModal.hidden = true;
+}
+
+function closeDepotPicker() {
+  depotPickerModal.hidden = true;
+}
+
+function depotFilesUnder(node) {
+  if (!node) return [];
+  if (!node.children) return node.path ? [node.path] : [];
+  const out = [];
+  for (const child of node.children) out.push(...depotFilesUnder(child));
+  return out;
+}
+
+function depotFileState(node, path, selected) {
+  if (!node.children) return selected.has(node.path) ? "all" : "none";
+  const files = depotFilesUnder(node);
+  let count = 0;
+  for (const file of files) if (selected.has(file)) count += 1;
+  if (count === 0) return "none";
+  return count === files.length ? "all" : "part";
+}
+
+function renderDepotFileNode(node, path, depth, container) {
+  const isFolder = Boolean(node.children);
+  const files = isFolder ? depotFilesUnder(node) : [node.path];
+  const state = depotFileState(node, path, depotExplorerSelected);
+  const row = document.createElement("div");
+  row.className = "depot-file-row";
+  row.style.paddingLeft = `${depth * 18}px`;
+  const checkbox = document.createElement("input");
+  checkbox.type = "checkbox";
+  checkbox.checked = state === "all";
+  checkbox.indeterminate = state === "part";
+  row.appendChild(checkbox);
+  const label = document.createElement("span");
+  label.className = `depot-file-name${isFolder ? " folder" : ""}`;
+  label.textContent = `${isFolder ? (node.open ? "\u25be " : "\u25b8 ") : "· "}${node.name}`;
+  label.title = path;
+  row.appendChild(label);
+  const size = document.createElement("span");
+  size.className = "depot-file-size";
+  size.textContent = formatBytes(node.size || 0);
+  row.appendChild(size);
+  container.appendChild(row);
+  checkbox.addEventListener("change", () => {
+    depotExplorerDirty = true;
+    for (const file of files) {
+      if (checkbox.checked) depotExplorerSelected.add(file);
+      else depotExplorerSelected.delete(file);
+    }
+    renderDepotFileTree();
+  });
+  if (isFolder) {
+    label.addEventListener("click", () => {
+      node.open = !node.open;
+      renderDepotFileTree();
+    });
+    if (node.open) {
+      for (const child of node.children) {
+        const childPath = path ? `${path}/${child.name}` : child.name;
+        renderDepotFileNode(child, childPath, depth + 1, container);
+      }
+    }
+  }
+}
+
+function renderDepotFileTree() {
+  depotFilesList.replaceChildren();
+  if (!depotExplorerTree || !Array.isArray(depotExplorerTree.children)) return;
+  for (const child of depotExplorerTree.children) {
+    renderDepotFileNode(child, child.name, 0, depotFilesList);
+  }
+}
+
+function collapseDepotSelection(node, path) {
+  if (!node.children) return depotExplorerSelected.has(node.path) ? [node.path] : [];
+  const files = depotFilesUnder(node);
+  const allSelected = files.length > 0 && files.every((file) => depotExplorerSelected.has(file));
+  if (allSelected || depotExplorerSelected.size === 0) {
+    return path ? [path] : [];
+  }
+  const out = [];
+  for (const child of node.children) {
+    const childPath = path ? `${path}/${child.name}` : child.name;
+    if (child.children) {
+      out.push(...collapseDepotSelection(child, childPath));
+    } else if (depotExplorerSelected.has(child.path)) {
+      out.push(child.path);
+    }
+  }
+  return out;
+}
+
+async function openDepotFiles(depotId, depotName) {
+  if (!invoke) return;
+  depotExplorerAppId = storeDepotAppId;
+  depotExplorerDepotId = String(depotId);
+  depotExplorerTree = null;
+  depotExplorerSelected = new Set();
+  depotExplorerDirty = false;
+  depotFilesTitle.textContent = `Files in depot ${depotId}${depotName ? ` - ${depotName}` : ""}`;
+  depotFilesEmpty.hidden = true;
+  depotFilesList.hidden = true;
+  depotFilesLoading.hidden = false;
+  depotFilesOk.disabled = true;
+  depotFilesModal.hidden = false;
+  const luaPath =
+    storeDownloadSource.value === "local" ? storeDownloadLocalPath.value.trim() : "";
+  try {
+    const result = await invoke("store_depot_filetree", {
+      appId: depotExplorerAppId,
+      depotId: depotExplorerDepotId,
+      luaPath,
+    });
+    depotFilesLoading.hidden = true;
+    if (!result.ok) {
+      depotFilesEmpty.textContent = result.error || "Could not read this depot.";
+      depotFilesEmpty.hidden = false;
+      return;
+    }
+    depotExplorerTree = result.tree;
+    const allFiles = depotFilesUnder(depotExplorerTree);
+    if (!allFiles.length) {
+      depotFilesEmpty.textContent = "This depot is empty.";
+      depotFilesEmpty.hidden = false;
+      return;
+    }
+    const saved = currentStorePicks(depotExplorerAppId).files.get(depotExplorerDepotId);
+    depotExplorerSelected = Array.isArray(saved) && saved.length
+      ? new Set(saved.filter((file) => allFiles.includes(file)))
+      : new Set(allFiles);
+    depotFilesList.hidden = false;
+    depotFilesOk.disabled = false;
+    renderDepotFileTree();
+  } catch (err) {
+    depotFilesLoading.hidden = true;
+    depotFilesEmpty.textContent = `Could not read this depot: ${err}`;
+    depotFilesEmpty.hidden = false;
+  }
+}
+
+function handleDepotFilesDeselect() {
+  if (!depotExplorerTree) return;
+  depotExplorerSelected.clear();
+  depotExplorerDirty = true;
+  renderDepotFileTree();
+}
+
+function handleDepotFilesOk() {
+  if (!depotExplorerTree) return;
+  const picks = currentStorePicks(depotExplorerAppId);
+  const allFiles = depotFilesUnder(depotExplorerTree);
+  let chosen = [];
+  if (depotExplorerSelected.size > 0 && depotExplorerSelected.size < allFiles.length) {
+    chosen = collapseDepotSelection(depotExplorerTree, "");
+  }
+  picks.files.set(depotExplorerDepotId, chosen);
+  if (depotExplorerDirty || chosen.length) picks.depots.add(depotExplorerDepotId);
+  if (storeDownloadGame && String(storeDownloadGame.app_id) === String(depotExplorerAppId)) {
+    storeDownloadTargetOs.value = "custom";
+  }
+  depotFilesModal.hidden = true;
+  renderDepotPickerRows();
+  updateStoreDownloadSummary();
+}
+
+function closeDepotFiles() {
+  depotFilesModal.hidden = true;
+  depotExplorerTree = null;
+}
+
+async function loadStoreSettings() {
+  if (!invoke) return;
+  try {
+    const [hideRaw, blockRaw] = await Promise.all([
+      invoke("get_setting", { key: "hide_store_images" }),
+      invoke("get_setting", { key: "store_block_nsfw" }),
+    ]);
+    storeState.imagesHidden = /^true$/i.test(String(hideRaw || "").trim());
+    if (String(blockRaw || "").trim() !== "") {
+      storeState.blockNsfw = !/^false$/i.test(String(blockRaw || "").trim());
+      storeBlockNsfw.checked = storeState.blockNsfw;
+    }
+  } catch (err) {
+    console.debug("store settings load failed", err);
+  }
 }
 
 async function loadStore() {
@@ -3613,10 +4329,14 @@ async function loadStoreStatus() {
 }
 
 function initStoreView() {
+  syncStoreDownloadSourceFields();
+  updateStoreSelectionUi();
   renderStore();
   loadStoreStatus();
-  if (!storeState.loaded) loadStore();
-  else renderStore();
+  loadStoreSettings().then(() => {
+    if (!storeState.loaded) loadStore();
+    else renderStore();
+  });
 }
 
 async function handleStoreSearch() {
@@ -3709,6 +4429,18 @@ async function initStoreEvents() {
   if (!window.__TAURI__ || !window.__TAURI__.event) return;
   await window.__TAURI__.event.listen("store-log", (event) => {
     appendStoreLog(event.payload);
+  });
+  await window.__TAURI__.event.listen("store-download-log", (event) => {
+    appendStoreDownloadLog(event.payload);
+  });
+  await window.__TAURI__.event.listen("store-download-progress", (event) => {
+    const payload = event.payload || {};
+    if (!storeDownloadGame || String(payload.app_id) !== String(storeDownloadGame.app_id)) {
+      return;
+    }
+    const percent = Math.max(0, Math.min(100, Number(payload.percent || 0)));
+    storeDownloadProgressBar.style.width = `${percent}%`;
+    storeDownloadStatus.textContent = `Downloading depot ${payload.depot_id} (${percent}%)`;
   });
 }
 
@@ -5030,10 +5762,45 @@ async function init() {
     storeState.page = 0;
     loadStore();
   });
-  storeBlockNsfw.addEventListener("change", () => {
-    storeState.blockNsfw = storeBlockNsfw.checked;
-    storeState.page = 0;
-    loadStore();
+  storeBlockNsfw.addEventListener("change", handleStoreBlockNsfw);
+  storeSelectMode.addEventListener("click", handleStoreSelectMode);
+  storeViewGrid.addEventListener("click", () => handleStoreViewMode("grid"));
+  storeViewList.addEventListener("click", () => handleStoreViewMode("list"));
+  storeToggleImages.addEventListener("click", handleStoreToggleImages);
+  storeSelectAllPage.addEventListener("click", handleStoreSelectAllPage);
+  storeSelectClear.addEventListener("click", handleStoreSelectClear);
+  storeSelectDownload.addEventListener("click", handleStoreQueueSelected);
+  storeDownloadSource.addEventListener("change", syncStoreDownloadSourceFields);
+  storeDownloadTargetOs.addEventListener("change", updateStoreDownloadSummary);
+  storeDownloadPickDepots.addEventListener("click", () => {
+    if (storeDownloadGame) {
+      openStoreDepotPicker(storeDownloadGame.app_id, storeDownloadGame.name);
+    }
+  });
+  storeDownloadLibrary.addEventListener("click", () => startStoreDownload("library"));
+  storeDownloadNative.addEventListener("click", () => startStoreDownload("native"));
+  storeDownloadStop.addEventListener("click", handleStoreDownloadStop);
+  storeDownloadClose.addEventListener("click", closeStoreDownloadModal);
+  storeDownloadModal.addEventListener("click", (event) => {
+    if (event.target === storeDownloadModal) closeStoreDownloadModal();
+  });
+  depotPickerOk.addEventListener("click", handleDepotPickerOk);
+  depotPickerCancel.addEventListener("click", closeDepotPicker);
+  depotPickerSteamdb.addEventListener("click", () => {
+    if (invoke && storeDepotAppId) {
+      invoke("open_steam_url", {
+        url: `https://steamdb.info/app/${storeDepotAppId}/depots/`,
+      }).catch((err) => showToast(`Could not open SteamDB: ${err}`));
+    }
+  });
+  depotPickerModal.addEventListener("click", (event) => {
+    if (event.target === depotPickerModal) closeDepotPicker();
+  });
+  depotFilesDeselect.addEventListener("click", handleDepotFilesDeselect);
+  depotFilesOk.addEventListener("click", handleDepotFilesOk);
+  depotFilesCancel.addEventListener("click", closeDepotFiles);
+  depotFilesModal.addEventListener("click", (event) => {
+    if (event.target === depotFilesModal) closeDepotFiles();
   });
   storeRefreshMetadata.addEventListener("click", handleStoreRefreshMetadata);
   storeConnect.addEventListener("click", handleStoreConnect);

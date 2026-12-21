@@ -51,6 +51,10 @@ use sff_gui::{
     UtilityService, VdfDepotKey, forward_instance_message, open_in_browser, parse_launch_args,
     serve_instance_messages_with_uri,
 };
+use sff_gui::{
+    AppDepotList, DepotFiletreeResult, QueueEnqueueResult, StoreDownloadOutcome,
+    StoreDownloadRequest, StoreDownloadService,
+};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 struct AppState {
@@ -790,6 +794,13 @@ fn queue_state(state: State<'_, AppState>) -> Result<QueueView, String> {
     queue_service_snapshot(&state)?.snapshot()
 }
 
+#[derive(serde::Deserialize)]
+struct QueueEnqueueEntry {
+    app_id: String,
+    #[serde(default)]
+    name: String,
+}
+
 #[tauri::command]
 fn queue_enqueue(
     state: State<'_, AppState>,
@@ -798,6 +809,19 @@ fn queue_enqueue(
     source: String,
 ) -> Result<QueueItemView, String> {
     queue_service_snapshot(&state)?.enqueue(&app_id, &name, &source)
+}
+
+#[tauri::command]
+fn queue_enqueue_many(
+    state: State<'_, AppState>,
+    entries: Vec<QueueEnqueueEntry>,
+    source: String,
+) -> Result<QueueEnqueueResult, String> {
+    let entries: Vec<(String, String)> = entries
+        .into_iter()
+        .map(|entry| (entry.app_id, entry.name))
+        .collect();
+    queue_service_snapshot(&state)?.enqueue_many(&entries, &source)
 }
 
 #[tauri::command]
@@ -1293,6 +1317,119 @@ fn open_older_version_steamdb(app_id: String) -> Result<(), String> {
         return Err(format!("invalid app id: {trimmed}"));
     }
     open_in_browser(&sff_core::older_version::steamdb_depots_url(trimmed))
+}
+
+fn store_download_service(state: &State<'_, AppState>) -> Result<StoreDownloadService, String> {
+    let service = service_snapshot(state)?;
+    Ok(StoreDownloadService::new(
+        service.steam_path,
+        state.data_dir.clone(),
+    ))
+}
+
+#[tauri::command]
+async fn store_app_depots(
+    state: State<'_, AppState>,
+    app_id: String,
+) -> Result<AppDepotList, String> {
+    let service = store_download_service(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let http = ReqwestClient::new()
+            .map_err(|err| format!("could not initialize HTTP client: {err}"))?;
+        Ok(service.app_depots(&app_id, &http))
+    })
+    .await
+    .map_err(|err| format!("depot list failed: {err}"))?
+}
+
+#[tauri::command]
+async fn store_depot_filetree(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    app_id: String,
+    depot_id: String,
+    lua_path: Option<String>,
+) -> Result<DepotFiletreeResult, String> {
+    let service = store_download_service(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let http = ReqwestClient::new()
+            .map_err(|err| format!("could not initialize HTTP client: {err}"))?;
+        let log_app = app.clone();
+        let log = move |line: &str| {
+            let _ = log_app.emit("store-log", line.to_string());
+        };
+        Ok(service.depot_filetree(
+            &app_id,
+            &depot_id,
+            lua_path.as_deref().unwrap_or(""),
+            &http,
+            &log,
+        ))
+    })
+    .await
+    .map_err(|err| format!("depot filetree failed: {err}"))?
+}
+
+#[tauri::command]
+async fn store_download(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    request: StoreDownloadRequest,
+) -> Result<StoreDownloadOutcome, String> {
+    let service = store_download_service(&state)?;
+    let app_id = request.app_id.trim().to_string();
+    if app_id.is_empty() || !app_id.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(format!("invalid app id: {app_id}"));
+    }
+    let cancel = Arc::new(AtomicBool::new(false));
+    state
+        .cancel_flags
+        .lock()
+        .map_err(|_| "cancel state lock poisoned".to_string())?
+        .insert(app_id.clone(), Arc::clone(&cancel));
+    let job_app_id = app_id.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let http = ReqwestClient::new()
+            .map_err(|err| format!("could not initialize HTTP client: {err}"))?;
+        let log_app = app.clone();
+        let log = move |line: &str| {
+            let _ = log_app.emit("store-download-log", line.to_string());
+        };
+        let progress_app = app.clone();
+        let progress_app_id = job_app_id;
+        let progress = move |event: PlanDownloadProgress| {
+            let total_depots = event.total_depots.max(1) as f64;
+            let depot_fraction = if event.depot_bytes_total > 0 {
+                (event.depot_bytes_done as f64 / event.depot_bytes_total as f64).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let percent = (((event.completed_depots as f64) + depot_fraction) / total_depots
+                * 100.0)
+                .clamp(0.0, 100.0) as u32;
+            let _ = progress_app.emit(
+                "store-download-progress",
+                DownloadProgressEvent {
+                    app_id: progress_app_id.clone(),
+                    completed_depots: event.completed_depots,
+                    total_depots: event.total_depots,
+                    depot_id: event.depot_id,
+                    bytes_current: event.depot_bytes_done,
+                    bytes_total: event.depot_bytes_total,
+                    percent,
+                },
+            );
+        };
+        let cancel_ref = &cancel;
+        let cancel_fn = || cancel_ref.load(Ordering::Relaxed);
+        service.store_download(&request, &http, &cancel_fn, &progress, &log)
+    })
+    .await
+    .map_err(|err| format!("store download failed: {err}"))?;
+    if let Ok(mut flags) = state.cancel_flags.lock() {
+        flags.remove(&app_id);
+    }
+    result
 }
 
 #[tauri::command]
@@ -2083,6 +2220,7 @@ fn main() {
             check_game_update,
             queue_state,
             queue_enqueue,
+            queue_enqueue_many,
             queue_pause_all,
             queue_resume_all,
             queue_pause_item,
@@ -2137,6 +2275,9 @@ fn main() {
             store_status,
             store_browse,
             store_cover,
+            store_app_depots,
+            store_depot_filetree,
+            store_download,
             store_refresh_metadata,
             store_connect,
             store_disconnect,

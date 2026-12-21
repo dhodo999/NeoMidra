@@ -359,3 +359,43 @@ button.is-loading { cursor: progress; }
   .skeleton::after { animation: none; }
   button.is-loading .icon { animation: none; }
 }
+
+/* Store download flow */
+.store-view-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.store-view-bar button.active { background: var(--secondary-container); color: var(--on-secondary-container); border-color: transparent; }
+.store-select-bar { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid var(--outline); border-radius: 10px; background: var(--surface-low); }
+.store-select-bar[hidden] { display: none; }
+.store-select-bar label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--text-muted); }
+.store-select-bar select { min-width: 150px; }
+.store-card { position: relative; }
+.store-card.selected { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
+.store-select-marker { position: absolute; top: 10px; right: 10px; z-index: 2; width: 24px; height: 24px; border-radius: 999px; display: grid; place-items: center; background: var(--primary); color: var(--on-primary); font-size: 13px; font-weight: 700; }
+.store-grid.store-list { display: flex; flex-direction: column; gap: 8px; }
+.store-list-row { flex-direction: row; align-items: center; min-height: 0; padding: 8px 10px; gap: 12px; position: relative; }
+.store-list-row .store-list-thumb { width: 96px; height: 54px; flex-shrink: 0; border-radius: 6px; overflow: hidden; background: var(--surface-high); display: grid; place-items: center; color: var(--text-muted); font-size: 10px; position: relative; }
+.store-list-row .store-list-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.store-list-row .store-list-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.store-list-row .store-list-info .name { font-size: 13px; }
+.store-list-row .store-list-info .id, .store-list-row .store-list-info .store-tags { font-size: 11px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.store-list-row .store-list-actions { display: flex; gap: 6px; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; }
+.store-list-row .store-list-actions button { padding: 6px 9px; font-size: 11px; min-width: 0; flex: none; }
+.store-list-row .store-select-marker { top: 50%; right: 8px; transform: translateY(-50%); }
+.modal-card.modal-lg { width: min(840px, 100%); }
+.store-dl-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; align-items: end; }
+.store-dl-grid label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--text-muted); }
+.store-dl-grid label.check-line { flex-direction: row; align-items: center; gap: 7px; }
+.store-dl-depot-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.store-dl-progress { display: flex; flex-direction: column; gap: 6px; }
+.store-dl-log { min-height: 96px; max-height: 170px; }
+.depot-picker-list { display: flex; flex-direction: column; gap: 4px; max-height: 360px; overflow: auto; }
+.depot-row { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border: 1px solid var(--outline); border-radius: 8px; background: var(--surface-low); font-size: 12px; }
+.depot-row input[type="checkbox"] { width: 16px; height: 16px; margin: 0; flex-shrink: 0; }
+.depot-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.depot-row-meta { color: var(--text-muted); font-size: 11px; white-space: nowrap; }
+.depot-row button { padding: 4px 8px; font-size: 11px; flex-shrink: 0; }
+.depot-files-list { max-height: 380px; overflow: auto; border: 1px solid var(--outline); border-radius: 8px; padding: 6px 8px; font-size: 12px; background: var(--surface-low); }
+.depot-file-row { display: flex; align-items: center; gap: 6px; padding: 2px 0; }
+.depot-file-row input[type="checkbox"] { width: 15px; height: 15px; margin: 0; flex-shrink: 0; }
+.depot-file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.depot-file-name.folder { font-weight: 600; cursor: pointer; }
+.depot-file-size { color: var(--text-muted); font-size: 10px; min-width: 70px; text-align: right; }

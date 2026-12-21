@@ -17,6 +17,7 @@ rmpv.workspace = true
 sff-core = { path = "../sff-core" }
 
 [dev-dependencies]
+prost.workspace = true
 zip.workspace = true
 
 [target.'cfg(windows)'.dependencies]
