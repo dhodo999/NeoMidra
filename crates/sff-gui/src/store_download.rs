@@ -36,7 +36,9 @@ use sff_core::manifest::parse_manifest;
 use sff_core::steam_client::SteamInfoProvider;
 use sff_core::steam_cm::{CachedCmCredentials, SteamCmClient};
 
-use crate::{AddGameService, SettingsService, StoreDownloadOutcome, StoreDownloadRequest};
+use crate::{
+    AddGameService, AddGameSource, SettingsService, StoreDownloadOutcome, StoreDownloadRequest,
+};
 
 /// One depot row shown by the Store depot picker.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -108,8 +110,47 @@ impl StoreDownloadService {
         progress: &(dyn Fn(PlanDownloadProgress) + Sync),
         log: &dyn Fn(&str),
     ) -> Result<StoreDownloadOutcome, String> {
-        AddGameService::new(&self.steam_path, &self.data_dir)
-            .store_download_with_downloader(request, http, downloader, cancel, progress, log)
+        let add_service = AddGameService::new(&self.steam_path, &self.data_dir);
+        let result = add_service
+            .store_download_with_downloader(request, http, downloader, cancel, progress, log);
+        if request.mode.trim().eq_ignore_ascii_case("native") {
+            let source = match &request.source {
+                AddGameSource::Local { .. } => "local",
+                AddGameSource::Hubcap { .. } => "hubcap",
+                AddGameSource::Depotbox { .. } => "depotbox",
+                AddGameSource::Ryuu { .. } => "ryuu",
+                AddGameSource::Freelua => "freelua",
+            };
+            let game_name = request
+                .game_name
+                .clone()
+                .filter(|name| !name.trim().is_empty())
+                .unwrap_or_else(|| format!("App {}", request.app_id));
+            let recorded = match &result {
+                Ok(outcome) => match &outcome.download {
+                    Some(download) => add_service.record_download_history(
+                        &request.app_id,
+                        &game_name,
+                        source,
+                        Ok(download),
+                    ),
+                    None => Ok(()),
+                },
+                Err(err) => add_service.record_download_history(
+                    &request.app_id,
+                    &game_name,
+                    source,
+                    Err(err),
+                ),
+            };
+            if let Err(err) = recorded {
+                log(&format!(
+                    "[history] Could not record {}: {err}",
+                    request.app_id
+                ));
+            }
+        }
+        result
     }
 
     /// Runs a Store direct download with the real native CDN downloader.

@@ -399,3 +399,12 @@ button.is-loading { cursor: progress; }
 .depot-file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .depot-file-name.folder { font-weight: 600; cursor: pointer; }
 .depot-file-size { color: var(--text-muted); font-size: 10px; min-width: 70px; text-align: right; }
+
+/* Downloads view sections */
+.downloads-section { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--outline); border-radius: 12px; background: var(--surface-low); }
+.downloads-section-head { display: flex; align-items: center; gap: 10px; }
+.downloads-section-head h3 { margin: 0; font-size: 14px; font-weight: 650; }
+.downloads-section-head .queue-summary { margin-right: auto; }
+.downloads-section-head button { padding: 5px 9px; font-size: 11px; }
+.history-row .queue-path { color: var(--text-muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-row .queue-meta { display: flex; gap: 8px; flex-wrap: wrap; }

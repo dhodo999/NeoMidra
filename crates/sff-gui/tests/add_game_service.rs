@@ -30,7 +30,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use sff_core::download_plan::{DownloadDepotPlan, DownloadPlan};
 use sff_core::game_content::{DepotContentDownloader, DepotContentRequest, PlanDownloadProgress};
 use sff_core::http::{HttpClient, HttpError, HttpRequest, HttpResponse};
-use sff_gui::{AddGameRequest, AddGameService, AddGameSource};
+use sff_gui::{AddGameRequest, AddGameService, AddGameSource, DownloadHistoryService};
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 const KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -239,6 +239,24 @@ fn download_game_streams_progress_and_honors_cancel() {
     assert!(result.output_dir.ends_with("Test Game"));
     assert!(Path::new(&result.output_dir).join("731.bin").exists());
     assert!(Path::new(&result.output_dir).join("732.bin").exists());
+
+    service
+        .record_download_history("730", "Test Game", "native", Ok(&result))
+        .unwrap();
+    let history = DownloadHistoryService::new(&data).list();
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].app_id, "730");
+    assert_eq!(history[0].name, "Test Game");
+    assert_eq!(history[0].status, "completed");
+    assert_eq!(history[0].size, 20);
+    assert_eq!(history[0].dest_path, result.output_dir);
+    service
+        .record_download_history("730", "Test Game", "native", Err("boom"))
+        .unwrap();
+    let history = DownloadHistoryService::new(&data).list();
+    assert_eq!(history.len(), 2);
+    assert_eq!(history[0].status, "failed");
+    assert_eq!(history[0].error, "boom");
 
     let canceled = AtomicBool::new(true);
     let cancel = || canceled.load(Ordering::Relaxed);

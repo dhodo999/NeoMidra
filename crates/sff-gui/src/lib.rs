@@ -20,6 +20,7 @@
 
 mod add_game;
 mod cloud_saves;
+mod download_history;
 mod fix_game;
 mod locale;
 mod lumacore;
@@ -43,6 +44,7 @@ pub use cloud_saves::{
     CloudSavesService, CloudStatus, DriveStatus, RcloneCheck, RcloneRemotes, RcloneRunner,
     SaveScanOptions, SteamAccount,
 };
+pub use download_history::{DownloadHistoryItem, DownloadHistoryService};
 pub use fix_game::{
     CrackFixCandidate, CrackFixRequest, CrackFixResult, DlcRow, DrmReport, FixGameRequest,
     FixGameResult, FixService, LureFixResult, MultiplayerFixRequest, RestoreResult,

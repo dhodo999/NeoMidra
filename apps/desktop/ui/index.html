@@ -577,8 +577,8 @@
     <section id="view-queue" hidden>
       <div class="settings-head">
         <div>
-          <h2>Downloads &amp; Queue</h2>
-          <p class="muted">Queue download plans produced by Add Game and run them with the native downloader.</p>
+          <h2>Downloads</h2>
+          <p class="muted">Active downloads, queued and failed items, and download history.</p>
         </div>
       </div>
       <div class="queue-panel">
@@ -609,7 +609,31 @@
           </label>
           <button id="queue-enqueue" type="button">Add to queue</button>
         </div>
-        <div id="queue-list" class="queue-list"></div>
+        <div class="downloads-section">
+          <div class="downloads-section-head">
+            <h3>Active Downloads</h3>
+            <span id="downloads-active-count" class="queue-summary">0</span>
+          </div>
+          <div id="downloads-active-list" class="queue-list"></div>
+          <div id="downloads-active-empty" class="empty">No active downloads.</div>
+        </div>
+        <div class="downloads-section">
+          <div class="downloads-section-head">
+            <h3>Download Queue</h3>
+            <span id="downloads-queue-count" class="queue-summary">0</span>
+          </div>
+          <div id="downloads-queue-list" class="queue-list"></div>
+          <div id="downloads-queue-empty" class="empty">Queue is empty. Add a game with Queue download instead, or enqueue an app id above.</div>
+        </div>
+        <div class="downloads-section">
+          <div class="downloads-section-head">
+            <h3>Download History</h3>
+            <span id="downloads-history-count" class="queue-summary">0</span>
+            <button id="downloads-clear-history" type="button">Clear history</button>
+          </div>
+          <div id="downloads-history-list" class="queue-list"></div>
+          <div id="downloads-history-empty" class="empty">No download history yet.</div>
+        </div>
         <div class="tasks">
           <div id="queue-status" class="progress-label">Idle</div>
           <pre id="queue-log" class="log-box">Ready.</pre>

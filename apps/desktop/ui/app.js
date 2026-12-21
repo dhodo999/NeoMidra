@@ -224,7 +224,16 @@ const queueAppId = document.getElementById("queue-app-id");
 const queueName = document.getElementById("queue-name");
 const queueSource = document.getElementById("queue-source");
 const queueEnqueue = document.getElementById("queue-enqueue");
-const queueList = document.getElementById("queue-list");
+const queueActiveList = document.getElementById("downloads-active-list");
+const queueActiveEmpty = document.getElementById("downloads-active-empty");
+const queueActiveCount = document.getElementById("downloads-active-count");
+const queueQueuedList = document.getElementById("downloads-queue-list");
+const queueQueuedEmpty = document.getElementById("downloads-queue-empty");
+const queueQueueCount = document.getElementById("downloads-queue-count");
+const queueHistoryList = document.getElementById("downloads-history-list");
+const queueHistoryEmpty = document.getElementById("downloads-history-empty");
+const queueHistoryCount = document.getElementById("downloads-history-count");
+const queueClearHistory = document.getElementById("downloads-clear-history");
 const queueStatus = document.getElementById("queue-status");
 const queueLog = document.getElementById("queue-log");
 const storeStatus = document.getElementById("store-status");
@@ -433,6 +442,7 @@ let toastTimer = null;
 let activeAddAppId = null;
 let activeAddCancelling = false;
 let queueView = { items: [], paused: false, concurrency: 3 };
+let queueHistory = [];
 let queueRunning = false;
 let olderRunning = false;
 let cloudBusy = false;
@@ -3222,6 +3232,24 @@ function appendQueueLog(line) {
   recordGlobalLog(text, "downloads");
 }
 
+const QUEUE_SOURCE_LABELS = { freelua: "MidraEveryDay" };
+
+function queueSourceLabel(source) {
+  const text = String(source || "").trim();
+  if (!text) return "Unknown";
+  return QUEUE_SOURCE_LABELS[text.toLowerCase()] || text;
+}
+
+function queueTimestampText(value) {
+  const timestamp = Number(value || 0);
+  if (!timestamp) return "";
+  try {
+    return new Date(timestamp * 1000).toLocaleString();
+  } catch (err) {
+    return "";
+  }
+}
+
 function queueItemBadge(item) {
   if (item.paused) return "paused";
   return item.state || "queued";
@@ -3253,8 +3281,7 @@ function renderQueueRow(item) {
   const progressText = document.createElement("span");
   progressText.className = "queue-progress-text";
   progressText.textContent = `${Math.round(Number(item.progress || 0))}%`;
-  const sourceLabel = !item.source || item.source === "freelua" ? "MidraEveryDay" : item.source;
-  meta.textContent = `Source: ${sourceLabel} · `;
+  meta.textContent = `Source: ${queueSourceLabel(item.source)} · `;
   meta.appendChild(progressText);
   row.appendChild(meta);
 
@@ -3294,34 +3321,122 @@ function renderQueueRow(item) {
       addAction("Pause", "", "queue_pause_item");
     }
     addAction("Cancel", "danger", "queue_cancel_item");
-  } else {
+  } else if (item.state === "failed") {
     addAction("Retry", "primary", "queue_retry_item");
+    addAction("Remove", "danger", "queue_remove_item");
+  } else {
     addAction("Remove", "danger", "queue_remove_item");
   }
   row.appendChild(actions);
   return row;
 }
 
+function renderHistoryEntry(entry) {
+  const row = document.createElement("div");
+  row.className = "queue-row history-row";
+  const top = document.createElement("div");
+  top.className = "queue-row-top";
+  const name = document.createElement("span");
+  name.className = "queue-name";
+  name.textContent = entry.name || `App ${entry.app_id}`;
+  top.appendChild(name);
+  const appId = document.createElement("span");
+  appId.className = "queue-appid";
+  appId.textContent = `App ${entry.app_id}`;
+  top.appendChild(appId);
+  const badge = document.createElement("span");
+  const completed = entry.status === "completed";
+  badge.className = `queue-state ${completed ? "done" : "failed"}`;
+  badge.textContent = entry.status || (completed ? "completed" : "failed");
+  top.appendChild(badge);
+  row.appendChild(top);
+
+  const meta = document.createElement("div");
+  meta.className = "queue-meta";
+  const parts = [`Source: ${queueSourceLabel(entry.mode)}`];
+  const when = queueTimestampText(entry.timestamp);
+  if (when) parts.push(when);
+  if (Number(entry.size || 0) > 0) parts.push(formatBytes(Number(entry.size)));
+  meta.textContent = parts.join(" · ");
+  row.appendChild(meta);
+
+  if (entry.dest_path) {
+    const path = document.createElement("div");
+    path.className = "queue-path";
+    path.textContent = entry.dest_path;
+    path.title = entry.dest_path;
+    row.appendChild(path);
+  }
+  if (entry.error) {
+    const error = document.createElement("div");
+    error.className = "queue-error";
+    error.textContent = entry.error;
+    row.appendChild(error);
+  }
+  if (entry.dest_path) {
+    const actions = document.createElement("div");
+    actions.className = "queue-actions";
+    actions.appendChild(
+      makeButton("Open folder", "", async () => {
+        if (!invoke) return;
+        try {
+          await invoke("open_folder", { path: entry.dest_path });
+        } catch (err) {
+          showToast(`Could not open folder: ${err}`);
+        }
+      })
+    );
+    row.appendChild(actions);
+  }
+  return row;
+}
+
 function renderQueue() {
   const items = queueView.items || [];
-  const active = items.filter((item) =>
-    ["queued", "downloading"].includes(item.state)
-  ).length;
-  const done = items.filter((item) => item.state === "done").length;
+  const active = items.filter((item) => item.state === "downloading");
+  const queued = items.filter((item) => item.state === "queued" || item.state === "failed");
+  const done = items.filter((item) => item.state === "done");
+  const doneKeys = new Set(done.map((item) => `${item.app_id}|completed`));
+  const persistent = (queueHistory || []).filter(
+    (entry) => !doneKeys.has(`${entry.app_id}|${entry.status}`)
+  );
+  const combinedHistory = [
+    ...done.map((item) => ({
+      kind: "queue",
+      timestamp: Number(item.started_at || item.added_at || 0),
+      item,
+    })),
+    ...persistent.map((entry) => ({
+      kind: "entry",
+      timestamp: Number(entry.timestamp || 0),
+      entry,
+    })),
+  ].sort((left, right) => right.timestamp - left.timestamp);
   const failed = items.filter((item) => item.state === "failed").length;
-  queueSummary.textContent = `${items.length} item${items.length === 1 ? "" : "s"} · ${active} active · ${done} done · ${failed} failed · ${queueView.concurrency} worker${queueView.concurrency === 1 ? "" : "s"}${queueView.paused ? " · paused" : ""}`;
+  queueSummary.textContent = `${active.length} active · ${queued.length} queued/failed · ${combinedHistory.length} history · ${queueView.concurrency} worker${queueView.concurrency === 1 ? "" : "s"}${queueView.paused ? " · paused" : ""}${failed ? ` · ${failed} failed` : ""}`;
   queuePauseAll.disabled = queueView.paused || queueRunning;
   queueResumeAll.disabled = !queueView.paused || queueRunning;
   queueStart.disabled = queueRunning;
-  queueList.replaceChildren();
-  if (!items.length) {
-    const empty = document.createElement("div");
-    empty.className = "empty";
-    empty.textContent = "No queued downloads. Add a game with Queue download instead, or enqueue an app id above.";
-    queueList.appendChild(empty);
-    return;
+  queueActiveCount.textContent = String(active.length);
+  queueQueueCount.textContent = String(queued.length);
+  queueHistoryCount.textContent = String(combinedHistory.length);
+  queueClearHistory.disabled = combinedHistory.length === 0;
+
+  queueActiveList.replaceChildren();
+  for (const item of active) queueActiveList.appendChild(renderQueueRow(item));
+  queueActiveEmpty.hidden = active.length > 0;
+
+  queueQueuedList.replaceChildren();
+  for (const item of queued) queueQueuedList.appendChild(renderQueueRow(item));
+  queueQueuedEmpty.hidden = queued.length > 0;
+
+  queueHistoryList.replaceChildren();
+  for (const entry of combinedHistory) {
+    queueHistoryList.appendChild(
+      entry.kind === "queue" ? renderQueueRow(entry.item) : renderHistoryEntry(entry.entry)
+    );
   }
-  for (const item of items) queueList.appendChild(renderQueueRow(item));
+  queueHistoryEmpty.hidden = combinedHistory.length > 0;
 }
 
 async function loadQueue() {
@@ -3330,7 +3445,15 @@ async function loadQueue() {
     return;
   }
   try {
-    queueView = await invoke("queue_state");
+    const [view, history] = await Promise.all([
+      invoke("queue_state"),
+      invoke("download_history").catch((err) => {
+        console.debug("download history load failed", err);
+        return [];
+      }),
+    ]);
+    queueView = view;
+    queueHistory = Array.isArray(history) ? history : [];
     renderQueue();
   } catch (err) {
     queueSummary.textContent = `Queue load failed: ${err}`;
@@ -3368,7 +3491,6 @@ async function handleQueueStart() {
     appendQueueLog(`[desktop] ${result.message}`);
     queueStatus.textContent = result.message;
     showToast(result.message);
-    await loadQueue();
     await loadLibrary();
   } catch (err) {
     appendQueueLog(`[error] ${err}`);
@@ -3377,7 +3499,27 @@ async function handleQueueStart() {
   } finally {
     queueRunning = false;
     queueStart.disabled = false;
+    await loadQueue();
     renderQueue();
+  }
+}
+
+async function handleQueueClearHistory() {
+  if (!invoke) return;
+  try {
+    queueView = await invoke("queue_state");
+    const doneIds = (queueView.items || [])
+      .filter((item) => item.state === "done")
+      .map((item) => item.id);
+    for (const itemId of doneIds) {
+      queueView = await invoke("queue_remove_item", { itemId });
+    }
+    await invoke("download_history_clear");
+    await loadQueue();
+    showToast("Download history cleared");
+  } catch (err) {
+    appendQueueLog(`[error] ${err}`);
+    showToast(`Clear history failed: ${err}`);
   }
 }
 
@@ -3412,7 +3554,12 @@ function updateQueueProgress(payload) {
   );
   if (!item) return;
   item.progress = Number(payload.percent || 0);
-  const row = [...queueList.children].find(
+  if (item.state !== "downloading" && !item.paused) {
+    item.state = "downloading";
+    renderQueue();
+    return;
+  }
+  const row = [...document.querySelectorAll(".queue-row")].find(
     (element) => element.dataset.queueId === item.id
   );
   if (!row) return;
@@ -3429,6 +3576,13 @@ async function initQueueEvents() {
   });
   await window.__TAURI__.event.listen("queue-progress", (event) => {
     updateQueueProgress(event.payload || {});
+  });
+  await window.__TAURI__.event.listen("queue-state", (event) => {
+    const payload = event.payload || {};
+    if (payload && Array.isArray(payload.items)) {
+      queueView = payload;
+      renderQueue();
+    }
   });
 }
 
@@ -5747,6 +5901,7 @@ async function init() {
   queuePauseAll.addEventListener("click", () => queueAction("queue_pause_all"));
   queueResumeAll.addEventListener("click", () => queueAction("queue_resume_all"));
   queueClearFinished.addEventListener("click", () => queueAction("queue_clear_finished"));
+  queueClearHistory.addEventListener("click", handleQueueClearHistory);
   queueRequeue.addEventListener("click", () => queueAction("queue_requeue_interrupted"));
   queueEnqueue.addEventListener("click", handleQueueEnqueue);
   storeSearch.addEventListener("click", handleStoreSearch);

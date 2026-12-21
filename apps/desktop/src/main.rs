@@ -38,17 +38,18 @@ use sff_gui::{
     ActionOutcome, AddGameRequest, AddGameResult, AddGameService, ApiKeyTestResult, AppListResult,
     AppUpdateStatus, AutoBackupConfig, AutoBackupResult, AutoBackupSettings, BatchImportReport,
     CloudBackupResult, CloudSavesService, CloudStatus, CrackFixCandidate, CrackFixRequest,
-    CrackFixResult, DlcRow, DlcStatus, DlcUnlockerRequest, DriveStatus, DrmReport, FixGameRequest,
-    FixGameResult, FixService, GameUpdateResult, INSTANCE_PORT, LanguageOption, LaunchRequest,
-    LetUpdatesApplyResult, LetUpdatesHelperResult, LetUpdatesList, LibraryGame, LibraryService,
-    LinuxStatus, LocaleBundle, LocaleService, LumaCoreService, LumacoreResult, LumacoreStatus,
-    LureFixResult, ManifestUpdateReport, MultiplayerFixRequest, OlderVersionRequest,
-    OlderVersionResult, OlderVersionService, OnlineFixResult, ProviderPreview, QueueItemView,
-    QueueRunResult, QueueService, QueueView, RcloneCheck, RcloneRemotes, RemoveMode, RemoveResult,
-    RestoreResult, SettingField, SettingsService, ShellService, SteamAccount, SteamAutoRequest,
-    SteamAutoResult, SteamDowngradeService, SteamDowngradeStatus, SteamStubResult, StorePage,
-    StoreRequest, StoreService, StoreStatus, TcpInstanceTransport, ToolsService, UriStatus,
-    UtilityService, VdfDepotKey, forward_instance_message, open_in_browser, parse_launch_args,
+    CrackFixResult, DlcRow, DlcStatus, DlcUnlockerRequest, DownloadHistoryItem,
+    DownloadHistoryService, DriveStatus, DrmReport, FixGameRequest, FixGameResult, FixService,
+    GameUpdateResult, INSTANCE_PORT, LanguageOption, LaunchRequest, LetUpdatesApplyResult,
+    LetUpdatesHelperResult, LetUpdatesList, LibraryGame, LibraryService, LinuxStatus, LocaleBundle,
+    LocaleService, LumaCoreService, LumacoreResult, LumacoreStatus, LureFixResult,
+    ManifestUpdateReport, MultiplayerFixRequest, OlderVersionRequest, OlderVersionResult,
+    OlderVersionService, OnlineFixResult, ProviderPreview, QueueItemView, QueueRunResult,
+    QueueService, QueueView, RcloneCheck, RcloneRemotes, RemoveMode, RemoveResult, RestoreResult,
+    SettingField, SettingsService, ShellService, SteamAccount, SteamAutoRequest, SteamAutoResult,
+    SteamDowngradeService, SteamDowngradeStatus, SteamStubResult, StorePage, StoreRequest,
+    StoreService, StoreStatus, TcpInstanceTransport, ToolsService, UriStatus, UtilityService,
+    VdfDepotKey, forward_instance_message, open_in_browser, parse_launch_args,
     serve_instance_messages_with_uri,
 };
 use sff_gui::{
@@ -473,15 +474,39 @@ async fn add_game(
                 let cancel_ref = &cancel;
                 let cancel_fn = || cancel_ref.load(Ordering::Relaxed);
                 let output_root = request.output_root.as_deref().map(Path::new);
-                let download = add_service.download_game_with(
+                match add_service.download_game_with(
                     &request.app_id,
                     output_root,
                     request.use_cm,
                     &cancel_fn,
                     &progress,
                     &log,
-                )?;
-                result.download = Some(download);
+                ) {
+                    Ok(download) => {
+                        if let Err(err) = add_service.record_download_history(
+                            &request.app_id,
+                            &result.game_name,
+                            "native",
+                            Ok(&download),
+                        ) {
+                            log(&format!("[history] Could not record download history: {err}"));
+                        }
+                        result.download = Some(download);
+                    }
+                    Err(err) => {
+                        if let Err(history_err) = add_service.record_download_history(
+                            &request.app_id,
+                            &result.game_name,
+                            "native",
+                            Err(&err),
+                        ) {
+                            log(&format!(
+                                "[history] Could not record download history: {history_err}"
+                            ));
+                        }
+                        return Err(err);
+                    }
+                }
             }
         }
         Ok(result)
@@ -881,11 +906,15 @@ async fn queue_run(
         return Err("queue is already running".to_string());
     }
     let result = tauri::async_runtime::spawn_blocking(move || {
+        if let Ok(view) = service.snapshot() {
+            let _ = app.emit("queue-state", view);
+        }
         let log_app = app.clone();
         let log = move |line: &str| {
             let _ = log_app.emit("queue-log", line.to_string());
         };
         let progress_app = app.clone();
+        let progress_service = service.clone();
         let progress = move |app_id: &str, _current: u64, _total: u64, percent: u32| {
             let _ = progress_app.emit(
                 "queue-progress",
@@ -894,13 +923,30 @@ async fn queue_run(
                     percent,
                 },
             );
+            if let Ok(view) = progress_service.snapshot() {
+                let _ = progress_app.emit("queue-state", view);
+            }
         };
-        service.run_queue(use_cm, &log, &progress)
+        let outcome = service.run_queue(use_cm, &log, &progress);
+        if let Ok(view) = service.snapshot() {
+            let _ = app.emit("queue-state", view);
+        }
+        outcome
     })
     .await
     .map_err(|err| format!("queue run failed: {err}"));
     running.store(false, Ordering::SeqCst);
     result?
+}
+
+#[tauri::command]
+fn download_history(state: State<'_, AppState>) -> Vec<DownloadHistoryItem> {
+    DownloadHistoryService::new(state.data_dir.clone()).list()
+}
+
+#[tauri::command]
+fn download_history_clear(state: State<'_, AppState>) -> Result<Vec<DownloadHistoryItem>, String> {
+    DownloadHistoryService::new(state.data_dir.clone()).clear()
 }
 
 #[tauri::command]
@@ -2231,6 +2277,8 @@ fn main() {
             queue_clear_finished,
             queue_requeue_interrupted,
             queue_run,
+            download_history,
+            download_history_clear,
             tools_dlc_status,
             tools_dlc_install,
             tools_dlc_uninstall,

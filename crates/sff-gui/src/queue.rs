@@ -29,7 +29,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use sff_core::cdn_session::SteamCdnSession;
 use sff_core::download_plan::plan_path;
-use sff_core::download_queue::{DownloadQueue, QueueItem, QueueSnapshot};
+use sff_core::download_queue::{DownloadQueue, QueueItem, QueueSnapshot, QueueState};
 use sff_core::game_content::{NativeDepotDownloader, PlanDownloadProgress};
 use sff_core::http::{HttpClient, ReqwestClient};
 use sff_core::steam_cm::{CachedCmCredentials, SteamCmClient};
@@ -37,7 +37,10 @@ use sff_core::worker_pool::{
     QueueJobFn, QueuePoolConfig, QueueProgressFn, QueueRunSummary, run_queue_pool,
 };
 
-use crate::{AddGameRequest, AddGameService, AddGameSource, SettingsService};
+use crate::{
+    AddGameRequest, AddGameService, AddGameSource, DownloadHistoryItem, DownloadHistoryService,
+    SettingsService,
+};
 
 const DEFAULT_CONCURRENCY: u32 = 3;
 const DEFAULT_MAX_RETRIES: u32 = 1;
@@ -419,6 +422,16 @@ impl QueueService {
         Ok(self.view())
     }
 
+    /// Lists persisted download history, newest first.
+    pub fn history(&self) -> Vec<DownloadHistoryItem> {
+        DownloadHistoryService::new(&self.data_dir).list()
+    }
+
+    /// Clears persisted download history.
+    pub fn clear_history(&self) -> Result<Vec<DownloadHistoryItem>, String> {
+        DownloadHistoryService::new(&self.data_dir).clear()
+    }
+
     /// Requeues rows left in `downloading` after a crash.
     pub fn requeue_interrupted(&self) -> Result<QueueView, String> {
         self.queue
@@ -436,6 +449,12 @@ impl QueueService {
         log: &(dyn Fn(&str) + Sync),
         progress: &QueueProgressFn<'_>,
     ) -> Result<QueueRunResult, String> {
+        let before: BTreeMap<String, QueueState> = self
+            .queue
+            .load()
+            .into_iter()
+            .map(|item| (item.id, item.state))
+            .collect();
         let now = || now_secs();
         let config = QueuePoolConfig {
             concurrency: self.concurrency(),
@@ -447,6 +466,38 @@ impl QueueService {
         };
         let summary =
             run_queue_pool(Arc::clone(&self.queue), job, &config).map_err(|err| err.to_string())?;
+        let history = DownloadHistoryService::new(&self.data_dir);
+        for item in self.queue.load() {
+            if !matches!(item.state, QueueState::Done | QueueState::Failed) {
+                continue;
+            }
+            let was_active = before
+                .get(&item.id)
+                .is_some_and(|state| matches!(state, QueueState::Queued | QueueState::Downloading));
+            if !was_active {
+                continue;
+            }
+            let entry = DownloadHistoryItem {
+                app_id: item.app_id,
+                name: item.name,
+                status: if item.state == QueueState::Done {
+                    "completed".to_string()
+                } else {
+                    "failed".to_string()
+                },
+                mode: item.source,
+                size: 0,
+                dest_path: String::new(),
+                error: item.error,
+                timestamp: 0.0,
+            };
+            if let Err(err) = history.record(&entry) {
+                log(&format!(
+                    "[history] Could not record {}: {err}",
+                    entry.app_id
+                ));
+            }
+        }
         Ok(QueueRunResult::from(summary))
     }
 

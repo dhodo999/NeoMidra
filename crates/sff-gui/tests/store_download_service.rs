@@ -37,7 +37,9 @@ use sff_core::manifest::{
     PROTOBUF_METADATA_MAGIC, PROTOBUF_PAYLOAD_MAGIC, PROTOBUF_SIGNATURE_MAGIC,
 };
 use sff_core::steam_client::appinfo_http_url;
-use sff_gui::{AddGameSource, QueueService, StoreDownloadRequest, StoreDownloadService};
+use sff_gui::{
+    AddGameSource, DownloadHistoryService, QueueService, StoreDownloadRequest, StoreDownloadService,
+};
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 const KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -369,6 +371,14 @@ fn store_download_filters_os_depots_and_writes_output() {
             .ends_with(Path::new("steamapps").join("common").join("Test Game"))
     );
     assert!(Path::new(&download.output_dir).join("731.bin").exists());
+    let history = DownloadHistoryService::new(&data).list();
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].app_id, "730");
+    assert_eq!(history[0].name, "Test Game");
+    assert_eq!(history[0].status, "completed");
+    assert_eq!(history[0].mode, "local");
+    assert!(history[0].size > 0);
+    assert_eq!(history[0].dest_path, download.output_dir);
 }
 
 #[test]
@@ -451,6 +461,7 @@ fn store_download_library_mode_registers_without_content_download() {
     assert!(outcome.download.is_none());
     assert!(outcome.added.acf_path.is_some());
     assert!(downloader.depots.lock().unwrap().is_empty());
+    assert!(DownloadHistoryService::new(&data).list().is_empty());
 }
 
 #[test]

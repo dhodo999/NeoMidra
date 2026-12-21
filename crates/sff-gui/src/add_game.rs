@@ -50,6 +50,8 @@ use sff_core::steam_cm::{CachedCmCredentials, SteamCmClient};
 use sff_core::steam_tools::{detect_manifest_appid_and_gid, install_lua_to_steam};
 use sff_core::writer::{ManifestMap, patch_acf_depot_manifests, patch_acf_error_state};
 
+use crate::{DownloadHistoryItem, DownloadHistoryService};
+
 /// Where the desktop Add Game form gets the Lua from.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -1260,6 +1262,51 @@ impl AddGameService {
             failed_depots: report.failed_depots,
             total_depots: plan.depots.len(),
         })
+    }
+
+    /// Records a native download outcome in the persistent history file.
+    pub fn record_download_history(
+        &self,
+        app_id: &str,
+        game_name: &str,
+        mode: &str,
+        result: Result<&DownloadResult, &str>,
+    ) -> Result<(), String> {
+        let name = if game_name.trim().is_empty() {
+            format!("App {}", app_id.trim())
+        } else {
+            game_name.to_string()
+        };
+        let entry = match result {
+            Ok(download) => {
+                let failed = !download.failed_depots.is_empty();
+                DownloadHistoryItem {
+                    app_id: app_id.trim().to_string(),
+                    name,
+                    status: if failed { "failed" } else { "completed" }.to_string(),
+                    mode: mode.to_string(),
+                    size: download.downloaded_bytes,
+                    dest_path: download.output_dir.clone(),
+                    error: if failed {
+                        format!("{} depot(s) failed", download.failed_depots.len())
+                    } else {
+                        String::new()
+                    },
+                    timestamp: 0.0,
+                }
+            }
+            Err(err) => DownloadHistoryItem {
+                app_id: app_id.trim().to_string(),
+                name,
+                status: "failed".to_string(),
+                mode: mode.to_string(),
+                size: 0,
+                dest_path: String::new(),
+                error: err.to_string(),
+                timestamp: 0.0,
+            },
+        };
+        DownloadHistoryService::new(&self.data_dir).record(&entry)
     }
 
     /// Downloads the persisted plan for `app_id` using the native CDN downloader.

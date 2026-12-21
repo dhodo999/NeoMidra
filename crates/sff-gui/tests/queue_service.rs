@@ -284,4 +284,50 @@ fn queue_service_paused_queue_does_not_start_items() {
     let view = service.snapshot().unwrap();
     assert!(view.paused);
     assert_eq!(view.items[0].state, "queued");
+    assert!(service.history().is_empty());
+}
+
+#[test]
+fn queue_service_history_records_pool_results_and_clears() {
+    let tmp = TempDir::new("history");
+    let data = tmp.path().join("data");
+    let service = QueueService::new(tmp.path().join("steam"), &data);
+    service.enqueue("730", "First", "freelua").unwrap();
+    service.enqueue("440", "Second", "hubcap").unwrap();
+    let job = |app_id: &str,
+               _source: &str,
+               progress: &(dyn Fn(u64, u64) + Sync),
+               _cancel: &(dyn Fn() -> bool + Sync)|
+     -> Result<(), String> {
+        match app_id {
+            "730" => {
+                progress(10, 10);
+                Ok(())
+            }
+            "440" => Err("disk full".to_string()),
+            other => Err(format!("unexpected app {other}")),
+        }
+    };
+    service
+        .run_queue_with_job(&job, 0, &|_| {}, &|_| {}, &|_, _, _, _| {})
+        .unwrap();
+    let history = service.history();
+    assert_eq!(history.len(), 2);
+    let completed = history.iter().find(|item| item.app_id == "730").unwrap();
+    assert_eq!(completed.name, "First");
+    assert_eq!(completed.status, "completed");
+    assert_eq!(completed.mode, "freelua");
+    assert!(completed.timestamp > 0.0);
+    let failed = history.iter().find(|item| item.app_id == "440").unwrap();
+    assert_eq!(failed.name, "Second");
+    assert_eq!(failed.status, "failed");
+    assert_eq!(failed.mode, "hubcap");
+    assert!(
+        failed.error.contains("disk full"),
+        "error: {}",
+        failed.error
+    );
+
+    assert!(service.clear_history().unwrap().is_empty());
+    assert!(service.history().is_empty());
 }

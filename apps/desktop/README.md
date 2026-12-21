@@ -123,14 +123,20 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
 
 ### Downloads / Queue
 
-- Lists persistent queue rows with state/progress/error, worker count and queue pause state.
+- Splits the view into Active Downloads (downloading rows), Download Queue (queued/paused
+  and failed rows with retry/remove) and Download History (done queue rows plus persisted
+  `download_history.json` entries from the queue, Store direct downloads and Add Game
+  native downloads), each with a live count.
 - Start the queue (native CDN downloader through persisted Add Game plans), pause/resume the
   queue or a single row, cancel, retry, remove, clear finished and requeue interrupted rows.
   Starting a queue prepares missing plans from each row's source (MidraEveryDay, Hubcap,
-  Ryuu, DepotBox or the saved Lua for local rows).
+  Ryuu, DepotBox or the saved Lua for local rows); finished runs append completed/failed
+  history entries.
+- Clear history removes done queue rows and persisted history; persisted entries show
+  source, timestamp, size, destination with Open folder, and error details.
 - Manual and multi-select Store enqueue (`queue_enqueue_many`) and an Add Game option to
-  queue a download instead of running it inline; streams `queue-log` and
-  `queue-progress` events.
+  queue a download instead of running it inline; streams `queue-log`, `queue-progress`
+  and `queue-state` events.
 
 ### Cloud Saves
 
