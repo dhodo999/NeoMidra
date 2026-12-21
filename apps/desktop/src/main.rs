@@ -32,31 +32,35 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use sff_core::download_queue::DownloadQueue;
 use sff_core::game_content::PlanDownloadProgress;
 use sff_core::http::{HttpClient, ReqwestClient};
+use sff_core::recent_files::RecentFiles;
 use sff_core::steam_client::CmClient;
 use sff_core::steam_cm::SteamCmClient;
 use sff_gui::{
     ActionOutcome, AddGameRequest, AddGameResult, AddGameService, ApiKeyTestResult, AppListResult,
     AppUpdateStatus, AutoBackupConfig, AutoBackupResult, AutoBackupSettings, BatchImportReport,
     CloudBackupResult, CloudSavesService, CloudStatus, CrackFixCandidate, CrackFixRequest,
-    CrackFixResult, DlcRow, DlcStatus, DlcUnlockerRequest, DownloadHistoryItem,
-    DownloadHistoryService, DriveStatus, DrmReport, FixGameRequest, FixGameResult, FixService,
-    GameUpdateResult, INSTANCE_PORT, LanguageOption, LaunchRequest, LetUpdatesApplyResult,
-    LetUpdatesHelperResult, LetUpdatesList, LibraryGame, LibraryService, LinuxStatus, LocaleBundle,
-    LocaleService, LumaCoreService, LumacoreResult, LumacoreStatus, LureFixResult,
-    ManifestUpdateReport, MultiplayerFixRequest, OlderVersionRequest, OlderVersionResult,
-    OlderVersionService, OnlineFixResult, ProviderPreview, QueueItemView, QueueRunResult,
-    QueueService, QueueView, RcloneCheck, RcloneRemotes, RemoveMode, RemoveResult, RestoreResult,
-    SettingField, SettingsService, ShellService, SteamAccount, SteamAutoRequest, SteamAutoResult,
-    SteamDowngradeService, SteamDowngradeStatus, SteamStubResult, StorePage, StoreRequest,
-    StoreService, StoreStatus, TcpInstanceTransport, ToolsService, UriStatus, UtilityService,
-    VdfDepotKey, forward_instance_message, open_in_browser, parse_launch_args,
-    serve_instance_messages_with_uri,
+    CrackFixResult, DesktopNotification, DlcRow, DlcStatus, DlcUnlockerRequest,
+    DownloadHistoryItem, DownloadHistoryService, DriveStatus, DrmReport, FixGameRequest,
+    FixGameResult, FixService, GameUpdateResult, INSTANCE_PORT, LanguageOption, LaunchRequest,
+    LetUpdatesApplyResult, LetUpdatesHelperResult, LetUpdatesList, LibraryGame, LibraryService,
+    LinuxStatus, LocaleBundle, LocaleService, LumaCoreService, LumacoreResult, LumacoreStatus,
+    LureFixResult, ManifestUpdateReport, MultiplayerFixRequest, NotificationService,
+    OlderVersionRequest, OlderVersionResult, OlderVersionService, OnlineFixResult, ProviderPreview,
+    QueueItemView, QueueRunResult, QueueService, QueueView, RcloneCheck, RcloneRemotes, RemoveMode,
+    RemoveResult, RestoreResult, SettingField, SettingsService, ShellService, SteamAccount,
+    SteamAutoRequest, SteamAutoResult, SteamDowngradeService, SteamDowngradeStatus,
+    SteamStubResult, StorePage, StoreRequest, StoreService, StoreStatus, TcpInstanceTransport,
+    ToolsService, UriStatus, UtilityService, VdfDepotKey, forward_instance_message,
+    open_in_browser, parse_launch_args, serve_instance_messages_with_uri,
 };
 use sff_gui::{
     AppDepotList, DepotFiletreeResult, QueueEnqueueResult, StoreDownloadOutcome,
     StoreDownloadRequest, StoreDownloadService,
 };
+use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_notification::NotificationExt;
 
 struct AppState {
     service: RwLock<LibraryService>,
@@ -66,6 +70,8 @@ struct AppState {
     cancel_flags: Mutex<HashMap<String, Arc<AtomicBool>>>,
     queue: Arc<DownloadQueue>,
     queue_running: Arc<AtomicBool>,
+    quitting: AtomicBool,
+    tray_hint_shown: AtomicBool,
     store: StoreService,
     shell: ShellService,
     locales: LocaleService,
@@ -410,6 +416,7 @@ async fn add_game(
     let result = tauri::async_runtime::spawn_blocking(move || {
         let http = ReqwestClient::new()
             .map_err(|err| format!("could not initialize HTTP client: {err}"))?;
+        let notifications = NotificationService::new(add_service.data_dir.clone());
         let log_app = app.clone();
         let log = move |line: &str| {
             let _ = log_app.emit("add-game-log", line.to_string());
@@ -421,6 +428,7 @@ async fn add_game(
             .clone()
             .filter(|name| !name.trim().is_empty())
             .unwrap_or_else(|| format!("App {state_app_id}"));
+        let game_label = initial_name.clone();
         let _ = state_app.emit(
             "add-game-state",
             AddGameStateEvent {
@@ -455,7 +463,16 @@ async fn add_game(
                 },
             );
         };
-        let mut result = add_service.add_game_with(&request, &http, &log)?;
+        let mut result = match add_service.add_game_with(&request, &http, &log) {
+            Ok(result) => result,
+            Err(err) => {
+                show_notification(
+                    &app,
+                    notifications.download_finished(&game_label, false, &err),
+                );
+                return Err(err);
+            }
+        };
         if request.download_content {
             if result.plan_path.is_none() {
                 let message = "Added to your Steam library — direct download skipped because no manifest was available from mirrors. Install the game through Steam instead.";
@@ -491,6 +508,24 @@ async fn add_game(
                         ) {
                             log(&format!("[history] Could not record download history: {err}"));
                         }
+                        if download.failed_depots.is_empty() {
+                            show_notification(
+                                &app,
+                                notifications.download_finished(&game_label, true, ""),
+                            );
+                        } else {
+                            show_notification(
+                                &app,
+                                notifications.download_finished(
+                                    &game_label,
+                                    false,
+                                    &format!(
+                                        "{} depot(s) failed",
+                                        download.failed_depots.len()
+                                    ),
+                                ),
+                            );
+                        }
                         result.download = Some(download);
                     }
                     Err(err) => {
@@ -504,10 +539,21 @@ async fn add_game(
                                 "[history] Could not record download history: {history_err}"
                             ));
                         }
+                        show_notification(
+                            &app,
+                            notifications.download_finished(&game_label, false, &err),
+                        );
                         return Err(err);
                     }
                 }
             }
+        }
+        if result.download.is_none() {
+            let detail = result
+                .download_skipped
+                .as_deref()
+                .unwrap_or("Added to your Steam library.");
+            show_notification(&app, notifications.game_added(&game_label, detail));
         }
         Ok(result)
     })
@@ -906,6 +952,7 @@ async fn queue_run(
         return Err("queue is already running".to_string());
     }
     let result = tauri::async_runtime::spawn_blocking(move || {
+        let notifications = NotificationService::new(service.data_dir.clone());
         if let Ok(view) = service.snapshot() {
             let _ = app.emit("queue-state", view);
         }
@@ -930,6 +977,10 @@ async fn queue_run(
         let outcome = service.run_queue(use_cm, &log, &progress);
         if let Ok(view) = service.snapshot() {
             let _ = app.emit("queue-state", view);
+        }
+        match &outcome {
+            Ok(summary) => show_notification(&app, notifications.queue_finished(summary)),
+            Err(err) => show_notification(&app, notifications.queue_failed(err)),
         }
         outcome
     })
@@ -1437,6 +1488,12 @@ async fn store_download(
     let result = tauri::async_runtime::spawn_blocking(move || {
         let http = ReqwestClient::new()
             .map_err(|err| format!("could not initialize HTTP client: {err}"))?;
+        let notifications = NotificationService::new(service.data_dir.clone());
+        let game_label = request
+            .game_name
+            .clone()
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or_else(|| format!("App {}", request.app_id));
         let log_app = app.clone();
         let log = move |line: &str| {
             let _ = log_app.emit("store-download-log", line.to_string());
@@ -1468,7 +1525,25 @@ async fn store_download(
         };
         let cancel_ref = &cancel;
         let cancel_fn = || cancel_ref.load(Ordering::Relaxed);
-        service.store_download(&request, &http, &cancel_fn, &progress, &log)
+        let outcome = service.store_download(&request, &http, &cancel_fn, &progress, &log);
+        match &outcome {
+            Ok(result) => {
+                if let Some(download) = &result.download {
+                    let success = download.failed_depots.is_empty();
+                    show_notification(
+                        &app,
+                        notifications.download_finished(&game_label, success, &result.message),
+                    );
+                } else {
+                    show_notification(&app, notifications.game_added(&game_label, &result.message));
+                }
+            }
+            Err(err) => show_notification(
+                &app,
+                notifications.download_finished(&game_label, false, err),
+            ),
+        }
+        outcome
     })
     .await
     .map_err(|err| format!("store download failed: {err}"))?;
@@ -1791,6 +1866,96 @@ fn focus_main_window(app: &AppHandle) {
         let _ = window.show();
         let _ = window.set_focus();
     }
+}
+
+fn show_notification(app: &AppHandle, notification: Option<DesktopNotification>) {
+    let Some(notification) = notification else {
+        return;
+    };
+    if let Err(err) = app
+        .notification()
+        .builder()
+        .title(notification.title)
+        .body(notification.body)
+        .show()
+    {
+        eprintln!("[notifications] could not show notification: {err}");
+    }
+}
+
+fn setup_tray(app: &mut tauri::App) -> tauri::Result<()> {
+    let data_dir = app.state::<AppState>().data_dir.clone();
+    let show_item = MenuItemBuilder::with_id("tray-show", "Show SteaMidra")
+        .handler(|item, _| focus_main_window(item.app_handle()))
+        .build(app)?;
+    let quit_item = MenuItemBuilder::with_id("tray-quit", "Quit SteaMidra")
+        .handler(|item, _| {
+            if let Some(state) = item.app_handle().try_state::<AppState>() {
+                state.quitting.store(true, Ordering::SeqCst);
+            }
+            item.app_handle().exit(0);
+        })
+        .build(app)?;
+    let mut recent_menu = SubmenuBuilder::new(app, "Recent Games");
+    let recent = RecentFiles::open(data_dir.join("recent_files.json"))
+        .ok()
+        .and_then(|files| files.get_all().ok())
+        .unwrap_or_default();
+    if recent.is_empty() {
+        let none = MenuItemBuilder::with_id("tray-recent-none", "(none)")
+            .enabled(false)
+            .build(app)?;
+        recent_menu = recent_menu.item(&none);
+    } else {
+        for (index, path) in recent.into_iter().take(5).enumerate() {
+            let label = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("Recent file")
+                .to_string();
+            let path_text = path.display().to_string();
+            let item = MenuItemBuilder::with_id(format!("tray-recent-{index}"), label)
+                .handler(move |item, _| {
+                    deliver_launch_request(
+                        item.app_handle(),
+                        LaunchRequest::File {
+                            path: path_text.clone(),
+                        },
+                    );
+                })
+                .build(app)?;
+            recent_menu = recent_menu.item(&item);
+        }
+    }
+    let recent_submenu = recent_menu.build()?;
+    let separator = PredefinedMenuItem::separator(app)?;
+    let separator_after_recent = PredefinedMenuItem::separator(app)?;
+    let menu = MenuBuilder::new(app)
+        .item(&show_item)
+        .item(&separator)
+        .item(&recent_submenu)
+        .item(&separator_after_recent)
+        .item(&quit_item)
+        .build()?;
+    let mut builder = TrayIconBuilder::with_id("main-tray")
+        .tooltip("SteaMidra")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                focus_main_window(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone());
+    }
+    builder.build(app)?;
+    Ok(())
 }
 
 fn deliver_launch_request(app: &AppHandle, request: LaunchRequest) {
@@ -2143,6 +2308,8 @@ fn main() {
         cancel_flags: Mutex::new(HashMap::new()),
         queue,
         queue_running: Arc::new(AtomicBool::new(false)),
+        quitting: AtomicBool::new(false),
+        tray_hint_shown: AtomicBool::new(false),
         store,
         shell: ShellService::new(),
         locales,
@@ -2150,8 +2317,33 @@ fn main() {
     };
     let result = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .manage(state)
+        .on_window_event(|window, event| {
+            if window.label() != "main" {
+                return;
+            }
+            let tauri::WindowEvent::CloseRequested { api, .. } = event else {
+                return;
+            };
+            let app = window.app_handle();
+            let Some(state) = app.try_state::<AppState>() else {
+                return;
+            };
+            if state.quitting.load(Ordering::SeqCst) {
+                return;
+            }
+            let notifications = NotificationService::new(state.data_dir.clone());
+            if notifications.close_to_tray() {
+                api.prevent_close();
+                let _ = window.hide();
+                if !state.tray_hint_shown.swap(true, Ordering::SeqCst) {
+                    show_notification(app, notifications.tray_hint());
+                }
+            }
+        })
         .setup(|app| {
+            setup_tray(app)?;
             let handle = app.handle().clone();
             let watcher_handle = app.handle().clone();
             std::thread::spawn(move || {

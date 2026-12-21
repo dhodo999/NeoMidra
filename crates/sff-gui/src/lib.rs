@@ -24,6 +24,7 @@ mod download_history;
 mod fix_game;
 mod locale;
 mod lumacore;
+mod notifications;
 mod older_version;
 mod queue;
 mod settings;
@@ -53,6 +54,7 @@ pub use fix_game::{
 };
 pub use locale::{LanguageOption, LocaleBundle, LocaleService, WEBUI_LOCALE_PREFIX};
 pub use lumacore::{LumaCoreService, LumacoreResult, LumacoreStatus, OnlineFixResult};
+pub use notifications::{DesktopNotification, NotificationService};
 pub use older_version::{
     OlderVersionDeps, OlderVersionRequest, OlderVersionResult, OlderVersionService,
 };

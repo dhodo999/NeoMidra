@@ -2433,7 +2433,8 @@ function renderSettings() {
     } else if (field.kind === "bool") {
       input = document.createElement("input");
       input.type = "checkbox";
-      input.checked = field.value === "True";
+      const defaultOn = field.key === "close_to_tray";
+      input.checked = field.value === "" ? defaultOn : field.value === "True";
     } else {
       input = document.createElement("input");
       input.type = field.secret ? "password" : "text";

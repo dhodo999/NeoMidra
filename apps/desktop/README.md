@@ -179,6 +179,17 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
   optional startup check driven by the `auto_update_check` setting.
 - The Settings tab has an About & Updates section plus protocol status controls.
 
+### Tray & notifications
+
+- System tray icon with Show SteaMidra, a Recent Games submenu (up to five recent
+  files that reopen in Add Game) and Quit SteaMidra; left-click restores the main window.
+- `close_to_tray` (on by default when unset; its checkbox reflects that default) hides
+  the window when the close button is pressed and shows a one-time tray hint notification
+  when notifications are enabled; Quit SteaMidra exits explicitly.
+- `enable_notifications` gates desktop notifications (Tauri notification plugin with
+  `notification:default`) for Add Game metadata/native downloads, Store native
+  downloads, queue run completion or failure, and the tray hint.
+
 ### Languages
 
 - The `language` setting is a dropdown covering all supported locales plus `Auto`.
