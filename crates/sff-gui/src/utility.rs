@@ -18,6 +18,7 @@
 
 //! Desktop utility actions shared by Home, Library and Tools views.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -37,6 +38,7 @@ use sff_core::recent_files::RecentFiles;
 use sff_core::settings::SettingsStore;
 use sff_core::shortcuts::create_start_menu_entry;
 use sff_core::sls_manager::parse_ids_input;
+use sff_core::steam_tools;
 use sff_core::steam_updates;
 use sff_core::store_metadata::StoreMetadata;
 use sff_core::update_pins::{self, PinGame};
@@ -51,6 +53,34 @@ pub struct AppListResult {
     pub added: usize,
     /// Number of id files removed.
     pub removed: usize,
+}
+
+/// Lua folder migration scan result (`Steam/config/lua`).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct LuaMigrationCheck {
+    /// All `.lua` files found in `config/lua`.
+    pub files: Vec<String>,
+    /// File names previously moved or dismissed.
+    pub known: Vec<String>,
+    /// Files that have not been handled yet.
+    pub new: Vec<String>,
+}
+
+/// Result of migrating Lua folder files into `stplug-in`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct LuaMigrationResult {
+    /// True when the migration ran (false for empty input or failure).
+    pub ok: bool,
+    /// Files moved into `stplug-in`.
+    pub moved: usize,
+    /// Files skipped because the target already existed.
+    pub skipped: usize,
+    /// Requested files that were no longer present.
+    pub missing: usize,
+    /// Human-readable summary.
+    pub message: String,
+    /// Handled file names after the migration.
+    pub known: Vec<String>,
 }
 
 /// Result of a utility action.
@@ -239,6 +269,139 @@ impl UtilityService {
             .ok()
             .and_then(|recent| recent.clear().ok())
             .is_some()
+    }
+
+    fn lua_migration_known(&self) -> BTreeSet<String> {
+        let mut known = BTreeSet::new();
+        let value = self
+            .settings_store()
+            .get("lua_folder_migration_known")
+            .ok()
+            .flatten();
+        if let Some(rmpv::Value::String(text)) = value
+            && let Some(raw) = text.as_str()
+            && let Ok(names) = serde_json::from_str::<Vec<String>>(raw)
+        {
+            for name in names {
+                known.insert(name);
+            }
+        }
+        known
+    }
+
+    fn write_lua_migration_known(&self, known: &BTreeSet<String>) {
+        let names: Vec<&str> = known.iter().map(String::as_str).collect();
+        let encoded = serde_json::to_string(&names).unwrap_or_else(|_| "[]".to_string());
+        let _ = self.settings_store().set(
+            "lua_folder_migration_known",
+            rmpv::Value::String(encoded.into()),
+        );
+    }
+
+    fn merge_lua_migration_known(&self, names: &[String]) -> Vec<String> {
+        let mut known = self.lua_migration_known();
+        for name in names {
+            if let Some(safe) = Path::new(name)
+                .file_name()
+                .and_then(|value| value.to_str())
+                .filter(|value| !value.is_empty())
+            {
+                known.insert(safe.to_string());
+            }
+        }
+        self.write_lua_migration_known(&known);
+        known.into_iter().collect()
+    }
+
+    /// Lists unhandled `.lua` files in `Steam/config/lua` (legacy SteamTools/OST).
+    pub fn check_lua_folder_migration(&self) -> LuaMigrationCheck {
+        let files = steam_tools::list_lua_folder_files(&self.steam_path);
+        let known = self.lua_migration_known();
+        let new: Vec<String> = files
+            .iter()
+            .filter(|name| !known.contains(*name))
+            .cloned()
+            .collect();
+        LuaMigrationCheck {
+            files,
+            known: known.into_iter().collect(),
+            new,
+        }
+    }
+
+    /// Moves selected `config/lua` files into `config/stplug-in`, recording
+    /// moved/skipped names in `lua_folder_migration_known`.
+    pub fn migrate_lua_folder(&self, names: &[String]) -> LuaMigrationResult {
+        if names.is_empty() {
+            return LuaMigrationResult {
+                ok: false,
+                moved: 0,
+                skipped: 0,
+                missing: 0,
+                message: "Nothing to migrate.".to_string(),
+                known: self.lua_migration_known().into_iter().collect(),
+            };
+        }
+        match steam_tools::migrate_lua_folder_files(&self.steam_path, names) {
+            Ok(report) => {
+                let known = self.merge_lua_migration_known(&report.handled);
+                let mut message = format!("Migrated {} Lua file(s) to stplug-in", report.moved);
+                if report.skipped > 0 {
+                    message.push_str(&format!(
+                        ", skipped {} (already in stplug-in)",
+                        report.skipped
+                    ));
+                }
+                if report.missing > 0 {
+                    message.push_str(&format!(", {} no longer present", report.missing));
+                }
+                LuaMigrationResult {
+                    ok: true,
+                    moved: report.moved,
+                    skipped: report.skipped,
+                    missing: report.missing,
+                    message,
+                    known,
+                }
+            }
+            Err(err) => LuaMigrationResult {
+                ok: false,
+                moved: 0,
+                skipped: 0,
+                missing: 0,
+                message: format!("Migration failed: {err}"),
+                known: self.lua_migration_known().into_iter().collect(),
+            },
+        }
+    }
+
+    /// Marks selected Lua files as handled without moving them.
+    pub fn lua_folder_migration_dismiss(&self, names: &[String]) -> Vec<String> {
+        self.merge_lua_migration_known(names)
+    }
+
+    /// Requests a non-public Steam branch from Ryuu using the saved premium key.
+    pub fn request_ryuu_branch(
+        &self,
+        http: &dyn HttpClient,
+        app_id: &str,
+        branch: &str,
+    ) -> Result<String, String> {
+        let app_id = app_id.trim();
+        if app_id.is_empty() || !app_id.bytes().all(|byte| byte.is_ascii_digit()) {
+            return Err("Enter a numeric App ID.".to_string());
+        }
+        let branch = branch.trim();
+        if branch.is_empty() || branch == "public" {
+            return Err("Select a non-public branch first.".to_string());
+        }
+        let key = self
+            .settings_store()
+            .get_hidden("ryuu_api_key")
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        sff_core::endpoints::ryuu_request_branch(http, app_id, branch, &key)
     }
 
     /// Tests the saved Ryuu reseller key (or premium API key when

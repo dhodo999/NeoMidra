@@ -1162,6 +1162,15 @@
           <label id="store-download-ryuu-field" hidden>
             <span class="check-line"><input id="store-download-ryuu-premium" type="checkbox"> Ryuu premium endpoint</span>
           </label>
+          <label id="store-download-branch-field" hidden>Ryuu branch
+            <select id="store-download-branch">
+              <option value="public">public (default)</option>
+            </select>
+          </label>
+          <div id="store-download-branch-actions" class="store-dl-branch-row" hidden>
+            <button id="store-download-refresh-branches" type="button">Refresh branches</button>
+            <button id="store-download-request-branch" type="button">Request branch</button>
+          </div>
           <label>Target OS
             <select id="store-download-target-os">
               <option value="windows">Windows</option>

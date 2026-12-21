@@ -36,19 +36,20 @@ use sff_core::recent_files::RecentFiles;
 use sff_core::steam_client::CmClient;
 use sff_core::steam_cm::SteamCmClient;
 use sff_gui::{
-    ActionOutcome, AddGameRequest, AddGameResult, AddGameService, ApiKeyTestResult, AppListGame,
-    AppListResult, AppUpdateStatus, AutoBackupConfig, AutoBackupResult, AutoBackupSettings,
-    BatchImportReport, CloudBackupProgress, CloudBackupResult, CloudSavesService, CloudStatus,
-    CrackFixCandidate, CrackFixRequest, CrackFixResult, DesktopNotification, DlcRow, DlcStatus,
-    DlcUnlockerRequest, DownloadHistoryItem, DownloadHistoryService, DriveStatus, DrmReport,
-    FixGameRequest, FixGameResult, FixService, GameUpdateResult, INSTANCE_PORT, LanguageOption,
-    LaunchRequest, LetUpdatesApplyResult, LetUpdatesHelperResult, LetUpdatesList, LibraryGame,
-    LibraryService, LinuxStatus, LocaleBundle, LocaleService, LumaCoreService, LumacoreResult,
-    LumacoreStatus, LureFixResult, ManifestUpdateReport, MultiplayerFixRequest,
-    NotificationService, OlderVersionRequest, OlderVersionResult, OlderVersionService,
-    OnlineFixResult, ProviderPreview, QueueItemView, QueueRunResult, QueueService, QueueView,
-    RcloneCheck, RcloneRemotes, RemoveMode, RemoveResult, RestoreResult, SettingField,
-    SettingsService, ShellService, SteamAccount, SteamAutoRequest, SteamAutoResult,
+    ActionOutcome, AddGameRequest, AddGameResult, AddGameService, ApiKeyTestResult, AppBranch,
+    AppListGame, AppListResult, AppUpdateStatus, AutoBackupConfig, AutoBackupResult,
+    AutoBackupSettings, BatchImportReport, CloudBackupProgress, CloudBackupResult,
+    CloudSavesService, CloudStatus, CrackFixCandidate, CrackFixRequest, CrackFixResult,
+    DesktopNotification, DlcRow, DlcStatus, DlcUnlockerRequest, DownloadHistoryItem,
+    DownloadHistoryService, DriveStatus, DrmReport, FixGameRequest, FixGameResult, FixService,
+    GameUpdateResult, GseIdentity, INSTANCE_PORT, LanguageOption, LaunchRequest,
+    LetUpdatesApplyResult, LetUpdatesHelperResult, LetUpdatesList, LibraryGame, LibraryService,
+    LinuxStatus, LocaleBundle, LocaleService, LuaMigrationCheck, LuaMigrationResult,
+    LumaCoreService, LumacoreResult, LumacoreStatus, LureFixResult, ManifestUpdateReport,
+    MultiplayerFixRequest, NotificationService, OlderVersionRequest, OlderVersionResult,
+    OlderVersionService, OnlineFixResult, ProviderPreview, QueueItemView, QueueRunResult,
+    QueueService, QueueView, RcloneCheck, RcloneRemotes, RemoveMode, RemoveResult, RestoreResult,
+    SettingField, SettingsService, ShellService, SteamAccount, SteamAutoRequest, SteamAutoResult,
     SteamDowngradeService, SteamDowngradeStatus, SteamStubResult, StorePage, StoreRequest,
     StoreService, StoreStatus, TcpInstanceTransport, ToolsService, UriStatus, UtilityService,
     VdfDepotKey, forward_instance_message, open_in_browser, parse_launch_args,
@@ -1476,6 +1477,38 @@ fn store_download_service(state: &State<'_, AppState>) -> Result<StoreDownloadSe
 }
 
 #[tauri::command]
+async fn store_game_branches(
+    state: State<'_, AppState>,
+    app_id: String,
+    force_refresh: Option<bool>,
+) -> Result<Vec<AppBranch>, String> {
+    let service = store_download_service(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let http = ReqwestClient::new()
+            .map_err(|err| format!("could not initialize HTTP client: {err}"))?;
+        Ok(service.app_branches(&app_id, &http, force_refresh.unwrap_or(false)))
+    })
+    .await
+    .map_err(|err| format!("branch list failed: {err}"))?
+}
+
+#[tauri::command]
+async fn ryuu_request_branch(
+    state: State<'_, AppState>,
+    app_id: String,
+    branch: String,
+) -> Result<String, String> {
+    let service = utility_service_snapshot(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let http = ReqwestClient::new()
+            .map_err(|err| format!("could not initialize HTTP client: {err}"))?;
+        service.request_ryuu_branch(&http, &app_id, &branch)
+    })
+    .await
+    .map_err(|err| format!("branch request failed: {err}"))?
+}
+
+#[tauri::command]
 async fn store_app_depots(
     state: State<'_, AppState>,
     app_id: String,
@@ -2077,6 +2110,27 @@ fn applist_add(state: State<'_, AppState>, raw: String) -> Result<AppListResult,
 }
 
 #[tauri::command]
+fn check_lua_folder_migration(state: State<'_, AppState>) -> Result<LuaMigrationCheck, String> {
+    Ok(utility_service_snapshot(&state)?.check_lua_folder_migration())
+}
+
+#[tauri::command]
+fn migrate_lua_folder(
+    state: State<'_, AppState>,
+    files: Vec<String>,
+) -> Result<LuaMigrationResult, String> {
+    Ok(utility_service_snapshot(&state)?.migrate_lua_folder(&files))
+}
+
+#[tauri::command]
+fn lua_folder_migration_dismiss(
+    state: State<'_, AppState>,
+    files: Vec<String>,
+) -> Result<Vec<String>, String> {
+    Ok(utility_service_snapshot(&state)?.lua_folder_migration_dismiss(&files))
+}
+
+#[tauri::command]
 fn applist_remove(state: State<'_, AppState>, raw: String) -> Result<AppListResult, String> {
     Ok(utility_service_snapshot(&state)?.remove_applist_ids(&raw))
 }
@@ -2335,6 +2389,11 @@ fn settings_set_custom_background(
 #[tauri::command]
 fn settings_clear_custom_background(state: State<'_, AppState>) -> Result<(), String> {
     state.settings.clear_custom_background()
+}
+
+#[tauri::command]
+fn fix_gse_identity(state: State<'_, AppState>) -> Result<GseIdentity, String> {
+    Ok(fix_service_snapshot(&state)?.gse_identity())
 }
 
 #[tauri::command]
@@ -2625,6 +2684,7 @@ fn main() {
             settings_clear_custom_background,
             settings_global_avatar,
             settings_set_global_avatar,
+            fix_gse_identity,
             settings_test_ryuu_key,
             cloud_status,
             cloud_accounts,
@@ -2657,6 +2717,8 @@ fn main() {
             store_browse,
             store_cover,
             store_app_depots,
+            store_game_branches,
+            ryuu_request_branch,
             store_depot_filetree,
             store_download,
             store_refresh_metadata,
@@ -2666,6 +2728,9 @@ fn main() {
             applist_ids,
             applist_add,
             applist_remove,
+            check_lua_folder_migration,
+            migrate_lua_folder,
+            lua_folder_migration_dismiss,
             update_manifests_games,
             steam_updates_status,
             steam_updates_set,

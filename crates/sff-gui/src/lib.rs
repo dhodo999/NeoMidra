@@ -48,7 +48,7 @@ pub use cloud_saves::{
 pub use download_history::{DownloadHistoryItem, DownloadHistoryService};
 pub use fix_game::{
     CrackFixCandidate, CrackFixRequest, CrackFixResult, DlcRow, DrmReport, FixGameRequest,
-    FixGameResult, FixService, LureFixResult, MultiplayerFixRequest, RestoreResult,
+    FixGameResult, FixService, GseIdentity, LureFixResult, MultiplayerFixRequest, RestoreResult,
     SteamAutoRequest, SteamAutoResult, SteamStubResult, check_drm_message, default_fix_backend,
     open_in_browser,
 };
@@ -67,12 +67,14 @@ pub use shell::{
 };
 pub use steam_downgrade::{SteamDowngradeHooks, SteamDowngradeService, SteamDowngradeStatus};
 pub use store::{StoreGame, StorePage, StoreRequest, StoreService, StoreStatus};
-pub use store_download::{AppDepot, AppDepotList, DepotFiletreeResult, StoreDownloadService};
+pub use store_download::{
+    AppBranch, AppDepot, AppDepotList, DepotFiletreeResult, StoreDownloadService,
+};
 pub use tools::{DlcStatus, DlcUnlockerRequest, LinuxStatus, LinuxStatusOptions, ToolsService};
 pub use utility::{
     ActionOutcome, ApiKeyTestResult, AppListResult, LetUpdatesApplyResult, LetUpdatesGame,
-    LetUpdatesHelperResult, LetUpdatesList, ProviderPreview, RestartHooks, UtilityService,
-    VdfDepotKey,
+    LetUpdatesHelperResult, LetUpdatesList, LuaMigrationCheck, LuaMigrationResult, ProviderPreview,
+    RestartHooks, UtilityService, VdfDepotKey,
 };
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -84,7 +86,7 @@ use sff_core::acf::Acf;
 use sff_core::http::HttpClient;
 use sff_core::image_cache::{ImageCache, MAX_CACHE_SIZE, cache_dir_for_base};
 use sff_core::library::steam_libs;
-use sff_core::remove_game::{RemoveGameScope, remove_game};
+use sff_core::remove_game::{RemoveGameExtras, RemoveGameScope, remove_game_with_extras};
 use sff_core::steam_store::{
     fetch_store_items_batch, load_official_items_cache, save_official_items_cache,
 };
@@ -354,19 +356,37 @@ impl LibraryService {
         game_path: &str,
         mode: RemoveMode,
     ) -> Result<RemoveResult, String> {
+        let config = sff_core::yaml_config::default_user_config_path();
+        self.remove_game_with_config(app_id, game_path, mode, config.as_deref())
+    }
+
+    /// Removes a game using an explicit SLSsteam `config.yaml` path (tests and
+    /// platform-specific config locations).
+    pub fn remove_game_with_config(
+        &self,
+        app_id: &str,
+        game_path: &str,
+        mode: RemoveMode,
+        slssteam_config: Option<&Path>,
+    ) -> Result<RemoveResult, String> {
         let scope = match mode {
             RemoveMode::LuaOnly => RemoveGameScope::LuaOnly,
             RemoveMode::Full => RemoveGameScope::FullWithKeys,
         };
-        let report = remove_game(&self.steam_path, app_id, scope).map_err(|err| err.to_string())?;
+        let saved_lua_dir = self.data_dir.join("saved_lua");
+        let staging_dir = self.data_dir.join("manifests");
+        let extras = RemoveGameExtras {
+            saved_lua_dir: Some(&saved_lua_dir),
+            staging_dir: Some(&staging_dir),
+            slssteam_config,
+        };
+        let report = remove_game_with_extras(&self.steam_path, app_id, scope, extras)
+            .map_err(|err| err.to_string())?;
         let app_id = app_id.trim();
-        let saved_lua = self
-            .data_dir
-            .join("saved_lua")
-            .join(format!("{app_id}.lua"));
-        let _ = fs::remove_file(&saved_lua);
+        let saved_lua = saved_lua_dir.join(format!("{app_id}.lua"));
 
         if mode == RemoveMode::LuaOnly {
+            let _ = fs::remove_file(&saved_lua);
             let message = if report.lua_removed {
                 "Removed from library".to_string()
             } else {

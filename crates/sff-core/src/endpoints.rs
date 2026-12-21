@@ -84,6 +84,96 @@ pub struct FreeluaContext<'a> {
     pub provider_refresh: Option<&'a dyn Fn() -> DepotKeys>,
 }
 
+/// One Steam app branch returned by appinfo (`depots.branches`).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct AppBranch {
+    /// Branch name (`public`, `beta`, ...).
+    pub name: String,
+    /// Latest build id for the branch.
+    pub buildid: String,
+    /// Branch description, when present.
+    pub description: String,
+    /// True when Steam requires a password for this branch.
+    pub password_required: bool,
+}
+
+/// Extracts app branches from appinfo, sorted with `public` first.
+pub fn parse_app_branches(info: &Value) -> Vec<AppBranch> {
+    let Some(branches) = info
+        .get("depots")
+        .and_then(|depots| depots.get("branches"))
+        .and_then(Value::as_object)
+    else {
+        return Vec::new();
+    };
+    let mut out: Vec<AppBranch> = branches
+        .iter()
+        .filter_map(|(name, branch)| {
+            let branch = branch.as_object()?;
+            Some(AppBranch {
+                name: name.clone(),
+                buildid: branch
+                    .get("buildid")
+                    .map(|value| match value {
+                        Value::String(text) => text.clone(),
+                        Value::Number(number) => number.to_string(),
+                        _ => String::new(),
+                    })
+                    .unwrap_or_default(),
+                description: branch
+                    .get("description")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string(),
+                password_required: branch
+                    .get("pwdrequired")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+            })
+        })
+        .collect();
+    out.sort_by(|left, right| {
+        (left.name != "public", left.name.as_str())
+            .cmp(&(right.name != "public", right.name.as_str()))
+    });
+    out
+}
+
+/// Requests a non-public branch from Ryuu with a premium API key.
+pub fn ryuu_request_branch(
+    client: &dyn HttpClient,
+    app_id: &str,
+    branch: &str,
+    api_key: &str,
+) -> Result<String, String> {
+    let api_key = api_key.trim();
+    if api_key.is_empty() {
+        return Err("No Ryuu premium API key set. Add it in Settings.".to_string());
+    }
+    let url = encode_url(
+        "https://generator.ryuu.lol/requestbranch",
+        &[("appid", app_id.trim()), ("branch", branch.trim())],
+    );
+    let request = HttpRequest::get(url)
+        .header("X-Auth-Key", api_key)
+        .timeout_ms(15_000);
+    let response = client.send(&request).map_err(|err| err.to_string())?;
+    if response.status == 200 {
+        let message = response
+            .json()
+            .and_then(|data| {
+                data.get("message")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            })
+            .unwrap_or_else(|| "OK".to_string());
+        return Ok(message);
+    }
+    let body = String::from_utf8_lossy(&response.body);
+    let snippet: String = body.chars().take(500).collect();
+    Err(format!("HTTP {}: {}", response.status, snippet))
+}
+
 /// Ryuu old endpoint (`auth_code` query parameter).
 pub fn ryuu_download_old(
     client: &dyn HttpClient,

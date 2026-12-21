@@ -482,3 +482,97 @@ fn utility_service_lists_and_applies_let_updates_pins() {
     assert!(!removed.helper_exists);
     assert!(!plug.join("00_LetUpdate_override.lua").exists());
 }
+
+#[test]
+fn utility_service_checks_migrates_and_dismisses_lua_folder_files() {
+    let tmp = TempDir::new("lua-migration");
+    let steam = tmp.path().join("steam");
+    let data = tmp.path().join("data");
+    let source = steam.join("config").join("lua");
+    let target = steam.join("config").join("stplug-in");
+    fs::create_dir_all(&source).unwrap();
+    fs::write(source.join("aaa.lua"), "addappid(1)\n").unwrap();
+    fs::write(source.join("bbb.lua"), "addappid(2)\n").unwrap();
+    let service = UtilityService::new(&steam, &data);
+    let store = sff_core::settings::SettingsStore::new(
+        data.join("settings.bin"),
+        data.join(".sff_encryption_key"),
+    );
+    store
+        .set(
+            "lua_folder_migration_known",
+            rmpv::Value::String("[\"bbb.lua\"]".into()),
+        )
+        .unwrap();
+
+    let check = service.check_lua_folder_migration();
+    assert_eq!(check.files, vec!["aaa.lua", "bbb.lua"]);
+    assert_eq!(check.known, vec!["bbb.lua"]);
+    assert_eq!(check.new, vec!["aaa.lua"]);
+
+    let migrated = service.migrate_lua_folder(&["aaa.lua".to_string()]);
+    assert!(migrated.ok);
+    assert_eq!(migrated.moved, 1);
+    assert_eq!(migrated.skipped, 0);
+    assert_eq!(migrated.missing, 0);
+    assert!(migrated.message.contains("Migrated 1 Lua file"));
+    assert!(!source.join("aaa.lua").exists());
+    assert!(target.join("aaa.lua").exists());
+    assert_eq!(
+        service.check_lua_folder_migration().new,
+        Vec::<String>::new()
+    );
+
+    fs::write(source.join("bbb.lua"), "old\n").unwrap();
+    fs::create_dir_all(&target).unwrap();
+    fs::write(target.join("bbb.lua"), "existing").unwrap();
+    let skipped = service.migrate_lua_folder(&["bbb.lua".to_string()]);
+    assert!(skipped.ok);
+    assert_eq!(skipped.skipped, 1);
+    assert!(skipped.message.contains("skipped 1"));
+    assert!(source.join("bbb.lua").exists());
+
+    let empty = service.migrate_lua_folder(&[]);
+    assert!(!empty.ok);
+    assert_eq!(empty.message, "Nothing to migrate.");
+
+    fs::write(source.join("ccc.lua"), "addappid(3)\n").unwrap();
+    service.lua_folder_migration_dismiss(&["../ccc.lua".to_string()]);
+    let after = service.check_lua_folder_migration();
+    assert!(after.new.is_empty());
+    assert!(after.known.contains(&"ccc.lua".to_string()));
+}
+
+#[test]
+fn utility_service_requests_ryuu_branch_with_saved_premium_key() {
+    let tmp = TempDir::new("ryuu-branch");
+    let steam = tmp.path().join("steam");
+    let data = tmp.path().join("data");
+    let service = UtilityService::new(&steam, &data);
+    let http = FakeHttp::new().route(
+        "https://generator.ryuu.lol/requestbranch?appid=730&branch=beta",
+        200,
+        r#"{"message":"Branch requested"}"#,
+    );
+    assert_eq!(
+        service.request_ryuu_branch(&http, "730", "beta"),
+        Err("No Ryuu premium API key set. Add it in Settings.".to_string())
+    );
+    let store = sff_core::settings::SettingsStore::new(
+        data.join("settings.bin"),
+        data.join(".sff_encryption_key"),
+    );
+    store.set_hidden("ryuu_api_key", "PREMIUM").unwrap();
+    assert_eq!(
+        service.request_ryuu_branch(&http, "730", "beta"),
+        Ok("Branch requested".to_string())
+    );
+    assert_eq!(
+        service.request_ryuu_branch(&http, "abc", "beta"),
+        Err("Enter a numeric App ID.".to_string())
+    );
+    assert_eq!(
+        service.request_ryuu_branch(&http, "730", "public"),
+        Err("Select a non-public branch first.".to_string())
+    );
+}

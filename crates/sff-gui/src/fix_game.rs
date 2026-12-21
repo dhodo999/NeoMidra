@@ -67,6 +67,15 @@ fn default_steam_id() -> String {
     "76561198001737783".to_string()
 }
 
+/// Global GSE Saves identity loaded from `configs.user.ini`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct GseIdentity {
+    /// Player display name (`account_name`).
+    pub name: String,
+    /// Steam64 id (`account_steamid`).
+    pub steam_id: String,
+}
+
 /// Request for running the full Fix Game pipeline from the desktop UI.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -345,6 +354,35 @@ impl FixService {
 
     fn global_settings_dir(&self) -> PathBuf {
         self.gbe_saves_root.join("settings")
+    }
+
+    /// Reads the global GSE Saves identity from `configs.user.ini`.
+    pub fn gse_identity(&self) -> GseIdentity {
+        let Ok(text) = std::fs::read_to_string(self.global_settings_dir().join("configs.user.ini"))
+        else {
+            return GseIdentity::default();
+        };
+        let mut identity = GseIdentity::default();
+        let mut in_general = false;
+        for line in text.lines() {
+            let trimmed = line.trim();
+            if trimmed.starts_with('[') && trimmed.ends_with(']') {
+                in_general = trimmed[1..trimmed.len() - 1].trim() == "user::general";
+                continue;
+            }
+            if !in_general {
+                continue;
+            }
+            let Some((key, value)) = trimmed.split_once('=') else {
+                continue;
+            };
+            match key.trim().to_ascii_lowercase().as_str() {
+                "account_name" => identity.name = value.trim().to_string(),
+                "account_steamid" => identity.steam_id = value.trim().to_string(),
+                _ => {}
+            }
+        }
+        identity
     }
 
     /// Returns the global `account_avatar.*` image as a data URL, or an empty string.

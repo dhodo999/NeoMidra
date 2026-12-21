@@ -67,6 +67,21 @@ pub fn get_user_config_path(home: &Path, xdg_config_home: Option<&Path>) -> Path
     config_dir.join("config.yaml")
 }
 
+/// Resolves the default user SLSsteam config path from `XDG_CONFIG_HOME` or
+/// `HOME`/`USERPROFILE`. Returns `None` when no home directory is available.
+pub fn default_user_config_path() -> Option<PathBuf> {
+    if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+    {
+        return Some(xdg.join("SLSsteam").join("config.yaml"));
+    }
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)?;
+    Some(home.join(".config").join("SLSsteam").join("config.yaml"))
+}
+
 fn read_config(config_path: &Path) -> Option<String> {
     std::fs::read_to_string(config_path).ok()
 }

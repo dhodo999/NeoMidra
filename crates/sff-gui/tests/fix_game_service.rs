@@ -839,3 +839,32 @@ fn crack_fix_candidates_only_return_matching_games() {
             .is_empty()
     );
 }
+
+#[test]
+fn fix_service_reads_gse_identity_from_global_user_ini() {
+    let tmp = TempDir::new("gse-identity");
+    let gbe = tmp.path().join("GSE Saves");
+    write(
+        &gbe.join("settings").join("configs.user.ini"),
+        b"[user::general]\naccount_name = Midrag\naccount_steamid=76561198001737783\n",
+    );
+    let service = FixService::with_gbe_saves_root(
+        tmp.path().join("steam"),
+        tmp.path().join("data"),
+        tmp.path().join("root"),
+        &gbe,
+    );
+    let identity = service.gse_identity();
+    assert_eq!(identity.name, "Midrag");
+    assert_eq!(identity.steam_id, "76561198001737783");
+
+    let missing = FixService::with_gbe_saves_root(
+        tmp.path().join("steam"),
+        tmp.path().join("data"),
+        tmp.path().join("root"),
+        tmp.path().join("missing-gbe"),
+    );
+    let empty = missing.gse_identity();
+    assert!(empty.name.is_empty());
+    assert!(empty.steam_id.is_empty());
+}

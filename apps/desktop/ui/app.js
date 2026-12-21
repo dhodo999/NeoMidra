@@ -294,6 +294,11 @@ const storeDownloadManifestField = document.getElementById("store-download-manif
 const storeDownloadManifestFolder = document.getElementById("store-download-manifest-folder");
 const storeDownloadRyuuField = document.getElementById("store-download-ryuu-field");
 const storeDownloadRyuuPremium = document.getElementById("store-download-ryuu-premium");
+const storeDownloadBranchField = document.getElementById("store-download-branch-field");
+const storeDownloadBranch = document.getElementById("store-download-branch");
+const storeDownloadBranchActions = document.getElementById("store-download-branch-actions");
+const storeDownloadRefreshBranches = document.getElementById("store-download-refresh-branches");
+const storeDownloadRequestBranch = document.getElementById("store-download-request-branch");
 const storeDownloadTargetOs = document.getElementById("store-download-target-os");
 const storeDownloadDestination = document.getElementById("store-download-destination");
 const storeDownloadUseCm = document.getElementById("store-download-use-cm");
@@ -557,6 +562,7 @@ const storeSelection = new Map();
 const storeCustomPicks = new Map();
 let storeDownloadGame = null;
 let storeDownloadRunning = false;
+let storeDownloadBranchesAppId = "";
 let storeDepotList = [];
 let storeDepotAppId = "";
 let storeDepotGameName = "";
@@ -639,7 +645,10 @@ function switchView(view) {
   if (view === "older") populateOlderGames();
   if (view === "cloud") initCloudView();
   if (view === "tools") initToolsView();
-  if (view === "fix") populateFixGames();
+  if (view === "fix") {
+    populateFixGames();
+    loadFixGseIdentity();
+  }
   if (view === "queue") loadQueue();
   if (view === "settings") loadShellStatus();
   updateSetupGateVisibility();
@@ -3573,6 +3582,50 @@ async function handleSteamAuto() {
   });
 }
 
+async function loadFixGseIdentity() {
+  if (!invoke) return;
+  try {
+    const identity = await invoke("fix_gse_identity");
+    const name = String(identity?.name || "").trim();
+    const steamId = String(identity?.steam_id || "").trim();
+    if (name && (!fixPlayerName.value.trim() || fixPlayerName.value.trim() === "Player")) {
+      fixPlayerName.value = name;
+    }
+    if (
+      steamId &&
+      (!fixSteamId.value.trim() || fixSteamId.value.trim() === "76561198001737783")
+    ) {
+      fixSteamId.value = steamId;
+    }
+  } catch (err) {
+    console.debug("gse identity load failed", err);
+  }
+}
+
+async function checkLuaFolderMigration() {
+  if (!invoke) return;
+  try {
+    const data = await invoke("check_lua_folder_migration");
+    const names = Array.isArray(data?.new) ? data.new : [];
+    if (!names.length) return;
+    const confirmed = window.confirm(
+      `Found ${names.length} .lua file(s) in the SteamTools/OST folder (Steam/config/lua). Move them to stplug-in so LumaCore loads them?`
+    );
+    if (confirmed) {
+      const result = await invoke("migrate_lua_folder", { files: names });
+      if (result?.message) {
+        appendUtilityLog(`[lua-migration] ${result.message}`);
+        if (result.ok) showToast(result.message);
+        else showToast(`Lua migration failed: ${result.message}`);
+      }
+    } else {
+      await invoke("lua_folder_migration_dismiss", { files: names });
+    }
+  } catch (err) {
+    console.debug("lua folder migration check failed", err);
+  }
+}
+
 async function initFixEvents() {
   if (!window.__TAURI__ || !window.__TAURI__.event) return;
   await window.__TAURI__.event.listen("fix-log", (event) => {
@@ -4321,11 +4374,88 @@ function currentStorePicks(appId) {
   return picks;
 }
 
+function populateStoreDownloadBranches(branches) {
+  if (!storeDownloadBranch) return;
+  const previous = storeDownloadBranch.value;
+  storeDownloadBranch.replaceChildren();
+  const fallback = document.createElement("option");
+  fallback.value = "public";
+  fallback.textContent = "public (default)";
+  storeDownloadBranch.appendChild(fallback);
+  for (const branch of Array.isArray(branches) ? branches : []) {
+    if (!branch || !branch.name || branch.name === "public") continue;
+    const option = document.createElement("option");
+    option.value = branch.name;
+    option.textContent = branch.description
+      ? `${branch.name} - ${branch.description}`
+      : branch.name;
+    storeDownloadBranch.appendChild(option);
+  }
+  const keep = [...storeDownloadBranch.options].some((option) => option.value === previous);
+  storeDownloadBranch.value = keep ? previous : "public";
+}
+
+async function loadStoreDownloadBranches(appId, forceRefresh = false) {
+  if (!invoke || !appId) return;
+  const requested = String(appId);
+  try {
+    const branches = await invoke("store_game_branches", {
+      appId: requested,
+      forceRefresh,
+    });
+    if (!storeDownloadGame || storeDownloadGame.app_id !== requested) return;
+    populateStoreDownloadBranches(branches || []);
+    storeDownloadBranchesAppId = requested;
+  } catch (err) {
+    console.debug("store branch list failed", err);
+  }
+}
+
+async function handleStoreRefreshBranches() {
+  if (!invoke || !storeDownloadGame) return;
+  if (storeDownloadRefreshBranches) storeDownloadRefreshBranches.disabled = true;
+  try {
+    await loadStoreDownloadBranches(storeDownloadGame.app_id, true);
+    showToast("Branches refreshed");
+  } finally {
+    if (storeDownloadRefreshBranches) storeDownloadRefreshBranches.disabled = false;
+  }
+}
+
+async function handleStoreRequestBranch() {
+  if (!invoke || !storeDownloadGame) return;
+  const branch = storeDownloadBranch ? storeDownloadBranch.value : "public";
+  if (!branch || branch === "public") {
+    showToast("Select a non-public branch first");
+    return;
+  }
+  if (storeDownloadRequestBranch) storeDownloadRequestBranch.disabled = true;
+  try {
+    const message = await invoke("ryuu_request_branch", {
+      appId: storeDownloadGame.app_id,
+      branch,
+    });
+    const text = message || "Branch requested";
+    appendStoreDownloadLog(`[ryuu] ${text}`);
+    showToast(text);
+  } catch (err) {
+    showToast(`Branch request failed: ${err}`);
+  } finally {
+    if (storeDownloadRequestBranch) storeDownloadRequestBranch.disabled = false;
+  }
+}
+
 function syncStoreDownloadSourceFields() {
   const source = storeDownloadSource.value;
+  const ryuu = source === "ryuu";
   storeDownloadLocalField.hidden = source !== "local";
   storeDownloadManifestField.hidden = source !== "local";
-  storeDownloadRyuuField.hidden = source !== "ryuu";
+  storeDownloadRyuuField.hidden = !ryuu;
+  if (storeDownloadBranchField) storeDownloadBranchField.hidden = !ryuu;
+  if (storeDownloadBranchActions) storeDownloadBranchActions.hidden = !ryuu;
+  if (ryuu && storeDownloadGame && storeDownloadBranchesAppId !== storeDownloadGame.app_id) {
+    loadStoreDownloadBranches(storeDownloadGame.app_id, false);
+  }
 }
 
 function updateStoreDownloadSummary() {
@@ -4369,6 +4499,8 @@ function openStoreDownloadModal(game) {
   storeDownloadLocalPath.value = "";
   storeDownloadManifestFolder.value = "";
   storeDownloadRyuuPremium.checked = false;
+  storeDownloadBranchesAppId = "";
+  populateStoreDownloadBranches([]);
   storeDownloadTargetOs.value = appPlatform === "linux" ? "linux" : "windows";
   storeDownloadDestination.value = "";
   storeDownloadUseCm.checked = true;
@@ -4409,11 +4541,12 @@ function buildStoreDownloadSource() {
   if (kind === "hubcap") return { kind: "hubcap", key: "" };
   if (kind === "depotbox") return { kind: "depotbox", key: "" };
   if (kind === "ryuu") {
+    const branch = storeDownloadBranch ? storeDownloadBranch.value : "public";
     return {
       kind: "ryuu",
       key: "",
       premium: storeDownloadRyuuPremium.checked,
-      branch: null,
+      branch: branch && branch !== "public" ? branch : null,
       file_type: null,
     };
   }
@@ -6622,6 +6755,12 @@ async function init() {
   storeSelectClear.addEventListener("click", handleStoreSelectClear);
   storeSelectDownload.addEventListener("click", handleStoreQueueSelected);
   storeDownloadSource.addEventListener("change", syncStoreDownloadSourceFields);
+  if (storeDownloadRefreshBranches) {
+    storeDownloadRefreshBranches.addEventListener("click", handleStoreRefreshBranches);
+  }
+  if (storeDownloadRequestBranch) {
+    storeDownloadRequestBranch.addEventListener("click", handleStoreRequestBranch);
+  }
   storeDownloadTargetOs.addEventListener("change", updateStoreDownloadSummary);
   storeDownloadPickDepots.addEventListener("click", () => {
     if (storeDownloadGame) {
@@ -6963,6 +7102,7 @@ async function init() {
     await takePendingLaunchRequest();
     scheduleIdleTask(refreshRecentFiles, 900);
     scheduleIdleTask(maybeAutoCheckUpdate, 1600);
+    scheduleIdleTask(checkLuaFolderMigration, 12000);
   })();
 }
 

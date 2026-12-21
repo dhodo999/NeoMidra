@@ -27,6 +27,7 @@ use serde_json::Value;
 use sff_core::cache::ApiCache;
 use sff_core::cdn_session::SteamCdnSession;
 use sff_core::downloader::ManifestDownloader;
+pub use sff_core::endpoints::AppBranch;
 use sff_core::filetree::{FileEntry, build_file_tree};
 use sff_core::game_content::{DepotContentDownloader, NativeDepotDownloader, PlanDownloadProgress};
 use sff_core::http::HttpClient;
@@ -214,6 +215,27 @@ impl StoreDownloadService {
             ApiCache::open(cache_path.clone()).unwrap_or_else(|_| ApiCache::empty(cache_path));
         let provider = SteamInfoProvider::new(Arc::new(cache));
         provider.get_single_app_info_http_only(http, app_id)
+    }
+
+    /// Lists Steam branches for an app from the appinfo cache/HTTP mirror.
+    pub fn app_branches(
+        &self,
+        app_id: &str,
+        http: &dyn HttpClient,
+        force_refresh: bool,
+    ) -> Vec<AppBranch> {
+        let Ok(aid) = app_id.trim().parse::<u64>() else {
+            return Vec::new();
+        };
+        let cache_path = self.data_dir.join("appinfo_cache.json");
+        let cache =
+            ApiCache::open(cache_path.clone()).unwrap_or_else(|_| ApiCache::empty(cache_path));
+        let provider = SteamInfoProvider::new(Arc::new(cache));
+        if force_refresh {
+            provider.invalidate_app(aid);
+        }
+        let info = provider.get_single_app_info_http_only(http, aid);
+        sff_core::endpoints::parse_app_branches(&info)
     }
 
     /// Lists app depots ordered by OS, language and depot id.

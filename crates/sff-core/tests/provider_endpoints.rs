@@ -29,7 +29,10 @@ use std::path::Path;
 
 use common::{FakeHttp, TempDir, zip_bytes};
 use serde_json::json;
-use sff_core::endpoints::{FetchOutcome, LuaFetchContext, get_depotbox, get_hubcap, get_ryuu};
+use sff_core::endpoints::{
+    FetchOutcome, LuaFetchContext, get_depotbox, get_hubcap, get_ryuu, parse_app_branches,
+    ryuu_request_branch,
+};
 
 fn lua_zip() -> Vec<u8> {
     zip_bytes(&[(
@@ -444,5 +447,64 @@ fn get_depotbox_saves_lua_and_maps_statuses() {
     assert_eq!(
         get_depotbox(&ctx_junk, "730", "k", &log),
         FetchOutcome::Failed
+    );
+}
+
+#[test]
+fn parse_app_branches_and_request_ryuu_branch() {
+    let info = json!({
+        "depots": {
+            "branches": {
+                "beta": {"buildid": "222", "description": "Beta", "pwdrequired": true},
+                "public": {"buildid": "111"},
+                "alpha": "ignored"
+            }
+        }
+    });
+    let branches = parse_app_branches(&info);
+    assert_eq!(branches.len(), 2);
+    assert_eq!(branches[0].name, "public");
+    assert_eq!(branches[0].buildid, "111");
+    assert!(!branches[0].password_required);
+    assert_eq!(branches[1].name, "beta");
+    assert_eq!(branches[1].description, "Beta");
+    assert!(branches[1].password_required);
+    assert!(parse_app_branches(&json!({})).is_empty());
+
+    let http = FakeHttp::new().route(
+        "https://generator.ryuu.lol/requestbranch?appid=730&branch=beta",
+        200,
+        r#"{"message":"Branch requested"}"#,
+    );
+    assert_eq!(
+        ryuu_request_branch(&http, "730", "beta", "PREMIUM"),
+        Ok("Branch requested".to_string())
+    );
+    let request = &http.requests()[0];
+    assert!(
+        request
+            .headers
+            .iter()
+            .any(|(key, value)| key == "X-Auth-Key" && value == "PREMIUM")
+    );
+    assert_eq!(
+        ryuu_request_branch(&http, "730", "beta", ""),
+        Err("No Ryuu premium API key set. Add it in Settings.".to_string())
+    );
+    let error = FakeHttp::new().route(
+        "https://generator.ryuu.lol/requestbranch?appid=730&branch=beta",
+        404,
+        "missing",
+    );
+    let message = ryuu_request_branch(&error, "730", "beta", "PREMIUM").unwrap_err();
+    assert!(message.starts_with("HTTP 404:"), "{message}");
+    let default_msg = FakeHttp::new().route(
+        "https://generator.ryuu.lol/requestbranch?appid=730&branch=beta",
+        200,
+        "{}",
+    );
+    assert_eq!(
+        ryuu_request_branch(&default_msg, "730", "beta", "PREMIUM"),
+        Ok("OK".to_string())
     );
 }

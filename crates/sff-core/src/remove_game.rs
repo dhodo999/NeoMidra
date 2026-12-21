@@ -20,15 +20,17 @@
 //! `config.vdf` decryption keys. Port of the non-interactive part of
 //! `UI.remove_game_menu` in `sff/ui/ui.py`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::acf::Acf;
+use crate::lua_manager::parse_lua_contents;
 use crate::steam_tools::{remove_acf_and_manifests, remove_lua_from_steam};
 use crate::vdf::VdfError;
 use crate::writer::{WriteError, find_app_manifest_acf, remove_decryption_keys};
+use crate::yaml_config;
 
 /// How much metadata to remove for an app.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,11 +116,68 @@ pub struct RemoveGameReport {
     pub keys_removed: usize,
 }
 
+/// Extra locations cleaned during a full removal.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RemoveGameExtras<'a> {
+    /// SteaMidra `saved_lua` directory used to find the game's depots.
+    pub saved_lua_dir: Option<&'a Path>,
+    /// SteaMidra staging directory (`<data_dir>/manifests`).
+    pub staging_dir: Option<&'a Path>,
+    /// SLSsteam `config.yaml` to unpin on full removal.
+    pub slssteam_config: Option<&'a Path>,
+}
+
+fn purge_saved_lua_manifests(
+    steam_path: &Path,
+    staging_dir: Option<&Path>,
+    depots: &BTreeSet<String>,
+) -> usize {
+    let mut directories: Vec<PathBuf> = Vec::new();
+    if let Some(staging) = staging_dir {
+        directories.push(staging.to_path_buf());
+    }
+    directories.push(steam_path.join("depotcache"));
+    directories.push(steam_path.join("config").join("depotcache"));
+    let mut removed = 0usize;
+    for directory in directories {
+        let Ok(entries) = std::fs::read_dir(&directory) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+                continue;
+            };
+            if !name.ends_with(".manifest") {
+                continue;
+            }
+            let Some((depot, _)) = name.split_once('_') else {
+                continue;
+            };
+            if depots.contains(depot) && std::fs::remove_file(&path).is_ok() {
+                removed += 1;
+            }
+        }
+    }
+    removed
+}
+
 /// Removes metadata for `app_id` from `steam_path` according to `scope`.
 pub fn remove_game(
     steam_path: &Path,
     app_id: &str,
     scope: RemoveGameScope,
+) -> Result<RemoveGameReport, RemoveGameError> {
+    remove_game_with_extras(steam_path, app_id, scope, RemoveGameExtras::default())
+}
+
+/// Removes metadata for `app_id`, also cleaning saved-Lua depots, staging
+/// manifests and SLSsteam pins when `extras` supplies them.
+pub fn remove_game_with_extras(
+    steam_path: &Path,
+    app_id: &str,
+    scope: RemoveGameScope,
+    extras: RemoveGameExtras<'_>,
 ) -> Result<RemoveGameReport, RemoveGameError> {
     let app_id = app_id.trim();
     if app_id.is_empty() || !app_id.bytes().all(|byte| byte.is_ascii_digit()) {
@@ -137,35 +196,56 @@ pub fn remove_game(
     let mut acf_path = None;
     let mut manifests_deleted = 0usize;
     let mut keys_removed = 0usize;
-    if scope.includes_acf()
-        && let Some(path) = find_app_manifest_acf(steam_path, app_id)
-    {
-        let text = std::fs::read_to_string(&path)?;
-        let acf = Acf::parse(&text)?;
-        let mut depots = BTreeMap::new();
-        for (depot_id, manifest_id) in acf.mounted_depots() {
-            if !depot_id.is_empty() && !manifest_id.is_empty() {
-                depots.insert(depot_id.to_string(), manifest_id.to_string());
+    let mut saved_depots = BTreeSet::new();
+    if scope.includes_acf() {
+        if let Some(saved_dir) = extras.saved_lua_dir {
+            let saved_path = saved_dir.join(format!("{app_id}.lua"));
+            if let Ok(text) = std::fs::read_to_string(&saved_path)
+                && let Some(parsed) = parse_lua_contents(&text, Some(&saved_path))
+            {
+                for pair in parsed.depots {
+                    saved_depots.insert(pair.depot_id);
+                }
             }
         }
-        for (depot_id, manifest_id) in acf.installed_depots() {
-            if !depot_id.is_empty() && !manifest_id.is_empty() {
-                depots
-                    .entry(depot_id.to_string())
-                    .or_insert_with(|| manifest_id.to_string());
+        if let Some(path) = find_app_manifest_acf(steam_path, app_id) {
+            let text = std::fs::read_to_string(&path)?;
+            let acf = Acf::parse(&text)?;
+            let mut depots = BTreeMap::new();
+            for (depot_id, manifest_id) in acf.mounted_depots() {
+                if !depot_id.is_empty() && !manifest_id.is_empty() {
+                    depots.insert(depot_id.to_string(), manifest_id.to_string());
+                }
+            }
+            for (depot_id, manifest_id) in acf.installed_depots() {
+                if !depot_id.is_empty() && !manifest_id.is_empty() {
+                    depots
+                        .entry(depot_id.to_string())
+                        .or_insert_with(|| manifest_id.to_string());
+                }
+            }
+            let total = remove_acf_and_manifests(steam_path, &depots, Some(&path))?;
+            manifests_deleted = total.saturating_sub(1);
+            acf_path = Some(path);
+            if scope.includes_keys() && !depots.is_empty() {
+                let depot_ids: Vec<String> = depots.keys().cloned().collect();
+                match remove_decryption_keys(steam_path, &depot_ids) {
+                    Ok(removed) => keys_removed = removed,
+                    Err(WriteError::Io(err)) if err.kind() == io::ErrorKind::NotFound => {}
+                    Err(err) => return Err(err.into()),
+                }
             }
         }
-        let total = remove_acf_and_manifests(steam_path, &depots, Some(&path))?;
-        manifests_deleted = total.saturating_sub(1);
-        acf_path = Some(path);
-        if scope.includes_keys() && !depots.is_empty() {
-            let depot_ids: Vec<String> = depots.keys().cloned().collect();
-            match remove_decryption_keys(steam_path, &depot_ids) {
-                Ok(removed) => keys_removed = removed,
-                Err(WriteError::Io(err)) if err.kind() == io::ErrorKind::NotFound => {}
-                Err(err) => return Err(err.into()),
+        if let Some(config) = extras.slssteam_config {
+            let _ = yaml_config::remove_additional_app(config, app_id);
+            for depot in &saved_depots {
+                let _ = yaml_config::remove_manifest_id(config, depot);
             }
         }
+        let mut purge_depots = saved_depots;
+        purge_depots.insert(app_id.to_string());
+        manifests_deleted +=
+            purge_saved_lua_manifests(steam_path, extras.staging_dir, &purge_depots);
     }
 
     Ok(RemoveGameReport {

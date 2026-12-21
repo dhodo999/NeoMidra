@@ -28,8 +28,9 @@ use std::fs;
 
 use common::TempDir;
 use sff_core::steam_tools::{
-    detect_manifest_appid_and_gid, install_lua_to_steam, remove_acf_and_manifests,
-    remove_lua_from_steam, sync_manifest_to_config_depotcache,
+    detect_manifest_appid_and_gid, install_lua_to_steam, list_lua_folder_files,
+    migrate_lua_folder_files, remove_acf_and_manifests, remove_lua_from_steam,
+    sync_manifest_to_config_depotcache,
 };
 
 #[test]
@@ -155,4 +156,49 @@ fn remove_acf_and_manifests_counts_deletions_across_caches() {
 
     // Without acf_path the manifest count still works; nothing left to delete.
     assert_eq!(remove_acf_and_manifests(&steam, &mounted, None).unwrap(), 0);
+}
+
+#[test]
+fn lua_folder_migration_lists_and_moves_new_files_safely() {
+    let tmp = TempDir::new("st-lua-migrate");
+    let steam = tmp.path().join("steam");
+    let source = steam.join("config").join("lua");
+    let target = steam.join("config").join("stplug-in");
+    fs::create_dir_all(&source).unwrap();
+    fs::write(source.join("aaa.lua"), "addappid(1)\n").unwrap();
+    fs::write(source.join("bbb.lua"), "addappid(2)\n").unwrap();
+    fs::write(source.join("notes.txt"), "ignore").unwrap();
+    fs::create_dir_all(&target).unwrap();
+    fs::write(target.join("bbb.lua"), "existing").unwrap();
+    assert_eq!(list_lua_folder_files(&steam), vec!["aaa.lua", "bbb.lua"]);
+    assert!(list_lua_folder_files(&tmp.path().join("missing")).is_empty());
+
+    let report = migrate_lua_folder_files(
+        &steam,
+        &[
+            "aaa.lua".to_string(),
+            "bbb.lua".to_string(),
+            "missing.lua".to_string(),
+            "../evil.lua".to_string(),
+        ],
+    )
+    .unwrap();
+    assert_eq!(report.moved, 1);
+    assert_eq!(report.skipped, 1);
+    assert_eq!(report.missing, 2);
+    assert_eq!(
+        report.handled,
+        vec!["aaa.lua".to_string(), "bbb.lua".to_string()]
+    );
+    assert!(!source.join("aaa.lua").exists());
+    assert!(source.join("bbb.lua").exists());
+    assert_eq!(
+        fs::read_to_string(target.join("aaa.lua")).unwrap(),
+        "addappid(1)\n"
+    );
+    assert_eq!(
+        fs::read_to_string(target.join("bbb.lua")).unwrap(),
+        "existing"
+    );
+    assert!(!tmp.path().join("evil.lua").exists());
 }

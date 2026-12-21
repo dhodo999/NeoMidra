@@ -426,6 +426,8 @@ button.is-loading { cursor: progress; }
 .store-dl-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; align-items: end; }
 .store-dl-grid label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--text-muted); }
 .store-dl-grid label.check-line { flex-direction: row; align-items: center; gap: 7px; }
+.store-dl-branch-row { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.store-dl-branch-row[hidden] { display: none; }
 .store-dl-depot-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .store-dl-progress { display: flex; flex-direction: column; gap: 6px; }
 .store-dl-log { min-height: 96px; max-height: 170px; }

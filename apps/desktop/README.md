@@ -138,6 +138,14 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
   queue a download instead of running it inline; streams `queue-log`, `queue-progress`
   and `queue-state` events.
 
+### Store downloads
+
+- Each game card opens the download modal with source selection (MidraEveryDay,
+  Hubcap, Ryuu, DepotBox, Local file), target OS/custom depot and file filters,
+  destination/CM toggles, and Add to Library or Native Download actions.
+- Choosing Ryuu loads Steam branches from appinfo, with Refresh branches and
+  Request branch controls and the selected branch passed to the Ryuu source.
+
 ### Cloud Saves
 
 - Scans Steam accounts/userdata games and save folders from Steam userdata, the
@@ -156,6 +164,15 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
 
 ### Home & Older Version
 
+- Library removal matches the predecessor: Lua-only removes the Lua file and saved
+  Lua entry, while Full removal also cleans saved-Lua depot manifests from staging
+  and both depotcache folders plus SLSsteam `AdditionalApps`/`ManifestIds` entries
+  (keeping saved Lua so the game can be reinstalled); ACF/manifests/keys/folder are
+  removed as before.
+- Startup checks `Steam/config/lua` for legacy SteamTools/OST Lua files and offers a
+  one-time move into `config/stplug-in`, remembering moved/dismissed names in
+  `lua_folder_migration_known`. Fix Game pre-fills the player name and Steam ID from
+  the global `GSE Saves/settings/configs.user.ini` when fields are still at defaults.
 - Home target game can switch from Steam library to a folder outside Steam (folder
   picker, editable name, optional numeric App ID); non-numeric targets hide/disable
   numeric-ID actions and Fix Game accepts app id 0 for outside games.
@@ -236,3 +253,11 @@ cargo run --manifest-path apps/desktop/Cargo.toml
 Set `SFF_DATA_DIR` to override the data directory (`%APPDATA%/SteaMidra` on Windows,
 `~/.local/share/SteaMidra` otherwise). The shell lives outside the root cargo
 workspace so headless CI stays free of WebKit/Tauri system dependencies.
+
+### Installer upgrade requirement
+
+When packaging detects an existing legacy SteaMidra installation, the installer must
+back up the old files first — saved depots/manifests, Lua files, ACFs, settings,
+download queue/history and caches — then install the latest version, and finally
+uninstall/remove the old version so the latest build replaces it without losing user
+or game data.

@@ -134,6 +134,89 @@ pub fn remove_acf_and_manifests(
     Ok(deleted)
 }
 
+/// Result of migrating `Steam/config/lua` files into `stplug-in`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LuaMigrationReport {
+    /// Number of Lua files moved into `stplug-in`.
+    pub moved: usize,
+    /// Files skipped because a target with the same name already existed.
+    pub skipped: usize,
+    /// Requested files that no longer existed in `config/lua`.
+    pub missing: usize,
+    /// Basenames that were moved or skipped and should be recorded as handled.
+    pub handled: Vec<String>,
+}
+
+/// Lists `*.lua` file names in `Steam/config/lua` sorted ascending.
+pub fn list_lua_folder_files(steam_path: &Path) -> Vec<String> {
+    let lua_root = steam_path.join("config").join("lua");
+    let Ok(entries) = std::fs::read_dir(&lua_root) else {
+        return Vec::new();
+    };
+    let mut files: Vec<String> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            if path.is_file()
+                && path
+                    .extension()
+                    .and_then(|ext| ext.to_str())
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("lua"))
+            {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .map(str::to_string)
+            } else {
+                None
+            }
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+/// Moves named `.lua` files from `Steam/config/lua` into `Steam/config/stplug-in`.
+/// Existing targets are skipped and reported as handled.
+pub fn migrate_lua_folder_files(
+    steam_path: &Path,
+    names: &[String],
+) -> io::Result<LuaMigrationReport> {
+    let lua_root = steam_path.join("config").join("lua");
+    let target = steam_path.join("config").join(STPLUGIN_DIR);
+    std::fs::create_dir_all(&target)?;
+    let mut report = LuaMigrationReport {
+        moved: 0,
+        skipped: 0,
+        missing: 0,
+        handled: Vec::new(),
+    };
+    for name in names {
+        let Some(safe) = Path::new(name)
+            .file_name()
+            .and_then(|value| value.to_str())
+            .filter(|value| !value.is_empty())
+        else {
+            report.missing += 1;
+            continue;
+        };
+        let source = lua_root.join(safe);
+        if !source.is_file() {
+            report.missing += 1;
+            continue;
+        }
+        let destination = target.join(safe);
+        if destination.exists() {
+            report.skipped += 1;
+            report.handled.push(safe.to_string());
+            continue;
+        }
+        std::fs::rename(&source, &destination)?;
+        report.moved += 1;
+        report.handled.push(safe.to_string());
+    }
+    Ok(report)
+}
+
 fn config_depotcache(steam_path: &Path) -> PathBuf {
     steam_path.join("config").join("depotcache")
 }

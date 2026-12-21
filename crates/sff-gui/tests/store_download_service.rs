@@ -108,12 +108,14 @@ fn seed_steam(steam: &Path) {
 
 struct FakeHttp {
     routes: BTreeMap<String, (u16, String)>,
+    requests: Mutex<usize>,
 }
 
 impl FakeHttp {
     fn new() -> FakeHttp {
         FakeHttp {
             routes: BTreeMap::new(),
+            requests: Mutex::new(0),
         }
     }
 
@@ -122,10 +124,15 @@ impl FakeHttp {
             .insert(url.to_string(), (status, body.to_string()));
         self
     }
+
+    fn request_count(&self) -> usize {
+        *self.requests.lock().unwrap()
+    }
 }
 
 impl HttpClient for FakeHttp {
     fn send(&self, request: &HttpRequest) -> Result<HttpResponse, HttpError> {
+        *self.requests.lock().unwrap() += 1;
         match self.routes.get(&request.url) {
             Some((status, body)) => Ok(HttpResponse {
                 status: *status,
@@ -501,4 +508,41 @@ fn queue_enqueue_many_dedupes_and_prepares_missing_plan() {
         .unwrap();
     assert_eq!(plan, data.join("plans").join("730.json"));
     assert!(plan.is_file());
+}
+
+#[test]
+fn store_download_service_reads_ryuu_branches_and_refreshes_cache() {
+    let tmp = TempDir::new("branches");
+    let steam = tmp.path().join("steam");
+    let data = tmp.path().join("data");
+    let service = StoreDownloadService::new(&steam, &data);
+    let payload = json!({
+        "status": "success",
+        "data": {
+            "730": {
+                "depots": {
+                    "branches": {
+                        "beta": {"buildid": "222", "description": "Beta"},
+                        "public": {"buildid": "111"}
+                    }
+                }
+            }
+        }
+    })
+    .to_string();
+    let http = FakeHttp::new().route(&appinfo_http_url("730"), 200, &payload);
+    let branches = service.app_branches("730", &http, false);
+    assert_eq!(branches.len(), 2);
+    assert_eq!(branches[0].name, "public");
+    assert_eq!(branches[1].name, "beta");
+    assert_eq!(service.app_branches("bad", &http, false), Vec::new());
+    assert!(
+        service
+            .app_branches("999", &FakeHttp::new(), false)
+            .is_empty()
+    );
+
+    let refreshed = service.app_branches("730", &http, true);
+    assert_eq!(refreshed.len(), 2);
+    assert_eq!(http.request_count(), 2);
 }

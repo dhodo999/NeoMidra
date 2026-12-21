@@ -217,6 +217,94 @@ fn remove_game_full_cleans_metadata_and_folder() {
     assert!(service.scan().iter().all(|game| game.app_id != 730));
 }
 
+#[test]
+fn remove_game_full_cleans_slssteam_config_staging_and_keeps_saved_lua() {
+    let tmp = TempDir::new("remove-full-extras");
+    fixture(tmp.path());
+    let steam = tmp.path().join("steam");
+    let data = tmp.path().join("data");
+    let game_dir = steam.join("steamapps").join("common").join("Game A");
+    write(
+        &data.join("saved_lua").join("730.lua"),
+        "addappid(730)\naddappid(733, 1, \"KEY\")\nsetManifestid(733, \"888\")\n",
+    );
+    write(
+        &data.join("manifests").join("733_888.678.manifest"),
+        "staged",
+    );
+    write(&data.join("manifests").join("999_1.manifest"), "keep");
+    write(&steam.join("depotcache").join("733_999.manifest"), "cached");
+    write(
+        &steam
+            .join("config")
+            .join("depotcache")
+            .join("733_999.manifest"),
+        "cached",
+    );
+    let config_path = tmp.path().join("SLSsteam").join("config.yaml");
+    let original = "AdditionalApps:\n  - 730   # Game A\n  - 42\nFakeOffline:\nManifestIds:\n  730: 1\n  733: 999\n  42: 5\nTail:\n";
+    write(&config_path, original);
+    let service = LibraryService::new(&steam, data.clone());
+    let result = service
+        .remove_game_with_config(
+            "730",
+            game_dir.to_string_lossy().as_ref(),
+            RemoveMode::Full,
+            Some(&config_path),
+        )
+        .unwrap();
+    assert!(result.ok);
+    assert!(!game_dir.exists());
+    assert!(
+        data.join("saved_lua").join("730.lua").exists(),
+        "full delete keeps saved Lua for reinstall"
+    );
+    assert!(!data.join("manifests").join("733_888.678.manifest").exists());
+    assert!(data.join("manifests").join("999_1.manifest").exists());
+    assert!(!steam.join("depotcache").join("733_999.manifest").exists());
+    assert!(
+        !steam
+            .join("config")
+            .join("depotcache")
+            .join("733_999.manifest")
+            .exists()
+    );
+    let updated = fs::read_to_string(&config_path).unwrap();
+    assert!(!updated.contains("- 730"), "{updated}");
+    assert!(updated.contains("- 42"), "{updated}");
+    assert!(!updated.contains("730: 1"), "{updated}");
+    assert!(!updated.contains("733: 999"), "{updated}");
+    assert!(updated.contains("42: 5"), "{updated}");
+}
+
+#[test]
+fn remove_game_lua_only_removes_saved_lua_without_touching_slssteam_config() {
+    let tmp = TempDir::new("remove-lua-extras");
+    fixture(tmp.path());
+    let steam = tmp.path().join("steam");
+    let data = tmp.path().join("data");
+    let saved_lua = data.join("saved_lua").join("730.lua");
+    write(&saved_lua, "addappid(730)\naddappid(733, 1, \"KEY\")\n");
+    let config_path = tmp.path().join("SLSsteam").join("config.yaml");
+    let original = "AdditionalApps:\n  - 730   # Game A\nManifestIds:\n  733: 999\n";
+    write(&config_path, original);
+    let service = LibraryService::new(&steam, data);
+    let result = service
+        .remove_game_with_config("730", "", RemoveMode::LuaOnly, Some(&config_path))
+        .unwrap();
+    assert!(result.ok);
+    assert!(!saved_lua.exists());
+    assert!(
+        !steam
+            .join("config")
+            .join("stplug-in")
+            .join("730.lua")
+            .exists()
+    );
+    assert!(steam.join("steamapps").join("appmanifest_730.acf").exists());
+    assert_eq!(fs::read_to_string(&config_path).unwrap(), original);
+}
+
 struct HashedHttp;
 
 impl HttpClient for HashedHttp {
