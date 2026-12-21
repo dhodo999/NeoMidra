@@ -2903,7 +2903,7 @@ dependencies = [
 
 [[package]]
 name = "sff-cli"
-version = "6.11.0"
+version = "6.11.1"
 dependencies = [
  "serde_json",
  "sff-core",
@@ -2911,7 +2911,7 @@ dependencies = [
 
 [[package]]
 name = "sff-core"
-version = "6.11.0"
+version = "6.11.1"
 dependencies = [
  "aes",
  "base64 0.23.1",
@@ -2948,7 +2948,7 @@ dependencies = [
 
 [[package]]
 name = "sff-gui"
-version = "6.11.0"
+version = "6.11.1"
 dependencies = [
  "base64 0.23.1",
  "prost",
