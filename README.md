@@ -12,10 +12,10 @@ The desktop app is built with Tauri v2 and the Rust `sff-core` engine. It runs o
 
 Download the latest release from the [releases page](../../releases/latest):
 
-- **Windows:** `SteaMidra_<version>_x64-setup.exe` (NSIS, recommended) or `SteaMidra_<version>_x64_en-US.msi`
-- **Linux:** `SteaMidra_<version>_amd64.AppImage` or `SteaMidra_<version>_amd64.deb`
-
-The NSIS installer is per-user and installs to `%LOCALAPPDATA%\SteaMidra`. If an older Python-era SteaMidra install is found, it backs up user/game data to `%APPDATA%\SteaMidra_legacy_backup`, removes the old installation, installs the latest build and merges the backup into `%APPDATA%\SteaMidra` without overwriting newer files.
+- **Windows setup (`SteaMidra_<version>_x64-setup.exe`)** — recommended NSIS installer. Installs per-user to `%LOCALAPPDATA%\SteaMidra`, creates shortcuts, and handles upgrades from older Python or Rust builds by backing up user/game data to `%APPDATA%\SteaMidra_legacy_backup`, removing the old installation, installing the latest build and merging the backup into `%APPDATA%\SteaMidra` without overwriting newer files.
+- **Windows MSI (`SteaMidra_<version>_x64_en-US.msi`)** — Windows Installer package for managed deployment or when you prefer MSI. Installs the same app, but the legacy backup/migration flow is only built into the NSIS setup; use the `.exe` when upgrading an old Python-era install.
+- **Linux AppImage (`SteaMidra_<version>_amd64.AppImage`)** — portable single-file app for x86_64, no install required (`chmod +x` and run). Recommended for most Linux users and SteamOS/Steam Deck; needs FUSE, or run with `--appimage-extract-and-run`.
+- **Linux deb (`SteaMidra_<version>_amd64.deb`)** — Debian/Ubuntu package for x86_64 that installs system-wide and declares the WebKitGTK/runtime dependencies (`sudo apt install ./SteaMidra_<version>_amd64.deb`).
 
 Linux packages need the usual WebKitGTK runtime dependencies; the `.deb` declares them for Debian/Ubuntu. The AppImage is portable.
 
