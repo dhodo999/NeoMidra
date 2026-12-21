@@ -254,6 +254,16 @@ pub struct ManifestUpdateReport {
     pub failed: Vec<BatchImportFailure>,
 }
 
+/// One installed managed game with a saved Lua file, listed in the manifest
+/// update exclusion picker.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct AppListGame {
+    /// Steam app id.
+    pub app_id: String,
+    /// Display name from the ACF manifest.
+    pub name: String,
+}
+
 /// Summary of a bulk import batch.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct BatchImportReport {
@@ -721,6 +731,58 @@ impl AddGameService {
             report.failed.len()
         ));
         report
+    }
+
+    /// Lists installed AppList games that have a saved Lua file for manifest
+    /// updates, sorted by display name.
+    pub fn applist_games(&self) -> Vec<AppListGame> {
+        let saved_dir = self.data_dir.join("saved_lua");
+        let mut libraries = steam_libs(&self.steam_path).unwrap_or_default();
+        if libraries.is_empty() && !self.steam_path.as_os_str().is_empty() {
+            libraries.push(self.steam_path.clone());
+        }
+        let mut games = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for library in libraries {
+            let steamapps = library.join("steamapps");
+            let Ok(entries) = std::fs::read_dir(&steamapps) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let Some(file_name) = path.file_name().and_then(|name| name.to_str()) else {
+                    continue;
+                };
+                if !file_name.starts_with("appmanifest_") || !file_name.ends_with(".acf") {
+                    continue;
+                }
+                let Ok(text) = std::fs::read_to_string(&path) else {
+                    continue;
+                };
+                let Ok(acf) = Acf::parse(&text) else {
+                    continue;
+                };
+                let Some(app_id) = acf.app_id().map(|id| id.to_string()) else {
+                    continue;
+                };
+                if !saved_dir.join(format!("{app_id}.lua")).is_file()
+                    || !seen.insert(app_id.clone())
+                {
+                    continue;
+                }
+                games.push(AppListGame {
+                    name: acf.name().unwrap_or("").to_string(),
+                    app_id,
+                });
+            }
+        }
+        games.sort_by(|a, b| {
+            a.name
+                .to_lowercase()
+                .cmp(&b.name.to_lowercase())
+                .then_with(|| a.app_id.cmp(&b.app_id))
+        });
+        games
     }
 
     /// Refreshes installed AppList manifests through the add-game pipeline.

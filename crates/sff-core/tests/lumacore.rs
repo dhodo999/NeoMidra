@@ -30,7 +30,7 @@ use common::{FakeHttp, TempDir};
 use serde_json::json;
 use sff_core::lumacore::{
     BannerState, LUMACORE_RELEASE_API, add_ids, check_latest, compose_status, evaluate_status,
-    get_local_ids, parse_latest_release, stplug_in, validate_status,
+    get_local_ids, parse_latest_release, remove_ids, stplug_in, validate_status,
 };
 
 #[test]
@@ -60,6 +60,13 @@ fn stplug_in_local_ids_and_add_ids() {
     assert_eq!(add_ids(&steam, &[440]), 0);
     let fresh = tmp.path().join("fresh");
     assert_eq!(add_ids(&fresh, &[10]), 1);
+
+    assert_eq!(remove_ids(&steam, &[730, 999]), 1);
+    assert!(!stplug_in(&steam).join("730.lua").exists());
+    assert!(stplug_in(&steam).join("notanumber.lua").exists());
+    assert_eq!(add_ids(&steam, &[730]), 1);
+    assert_eq!(remove_ids(&fresh, &[10]), 1);
+    assert_eq!(remove_ids(&fresh, &[10]), 0);
 }
 
 #[test]

@@ -375,6 +375,15 @@ fn add_game_service_update_manifests_skips_missing_excluded_and_reports_failures
         .set_value("manifest_update_excludes", "732")
         .unwrap();
     let service = AddGameService::new(&steam, &data);
+    let games = service.applist_games();
+    assert_eq!(
+        games
+            .iter()
+            .map(|game| game.app_id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["730", "732", "734"]
+    );
+    assert_eq!(games[0].name, "Game A");
     let calls = RefCell::new(Vec::new());
     let updater = |app_id: &str, saved: &Path| -> Result<(), String> {
         assert!(saved.exists(), "saved lua missing for {app_id}");

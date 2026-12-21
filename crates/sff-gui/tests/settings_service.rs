@@ -127,3 +127,43 @@ fn settings_service_exports_and_imports_json() {
     let err = target.import_settings(&bad).unwrap_err();
     assert!(err.contains("failed to import"), "err: {err}");
 }
+
+#[test]
+fn settings_service_copies_replaces_and_clears_custom_background() {
+    let tmp = TempDir::new("background");
+    let service = SettingsService::new(tmp.path());
+    let png = tmp.path().join("source.png");
+    fs::write(&png, b"png-bytes").unwrap();
+    let stored = service.set_custom_background(&png).unwrap();
+    let stored_path = PathBuf::from(&stored);
+    assert_eq!(stored_path, tmp.path().join("webui_custom/background.png"));
+    assert_eq!(fs::read(&stored_path).unwrap(), b"png-bytes");
+    assert_eq!(
+        service.get_value("custom_background_image").unwrap(),
+        stored
+    );
+
+    let jpg = tmp.path().join("source.jpg");
+    fs::write(&jpg, b"jpg-bytes").unwrap();
+    let replaced = service.set_custom_background(&jpg).unwrap();
+    assert_eq!(
+        PathBuf::from(replaced),
+        tmp.path().join("webui_custom/background.jpg")
+    );
+    assert!(!stored_path.exists());
+    assert_eq!(
+        fs::read(tmp.path().join("webui_custom/background.jpg")).unwrap(),
+        b"jpg-bytes"
+    );
+
+    let bad_ext = tmp.path().join("source.gif");
+    fs::write(&bad_ext, b"gif").unwrap();
+    let err = service.set_custom_background(&bad_ext).unwrap_err();
+    assert!(err.contains("PNG"), "err: {err}");
+    let missing = tmp.path().join("missing.png");
+    assert!(service.set_custom_background(&missing).is_err());
+
+    service.clear_custom_background().unwrap();
+    assert!(!tmp.path().join("webui_custom/background.jpg").exists());
+    assert_eq!(service.get_value("custom_background_image").unwrap(), "");
+}

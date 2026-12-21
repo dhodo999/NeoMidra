@@ -142,6 +142,9 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
 
 - Scans Steam accounts/userdata games and save folders from Steam userdata, the
   Ludusavi manifest, emulator folders and per-app custom save paths.
+- Shows per-entry backup progress (`cloud-backup-progress`), remembers the backup
+  root separately for local folders and rclone remotes, and the rclone panel offers an
+  executable picker/setting, provider preset chips and config save.
 - Backs up selected locations and restores scanned backups locally, through the
   Google Drive API (Connect/Disconnect uses the loopback OAuth flow), or through an
   rclone remote (bundled/PATH rclone, with List remotes, Test remote and Open config);
@@ -151,6 +154,14 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
   on the saved interval.
 - Custom save path editor per app id and `cloud-log` event streaming.
 
+### Home & Older Version
+
+- Home target game can switch from Steam library to a folder outside Steam (folder
+  picker, editable name, optional numeric App ID); non-numeric targets hide/disable
+  numeric-ID actions and Fix Game accepts app id 0 for outside games.
+- Older Version offers Unlock Updates for the entered App ID, preserving existing
+  LetUpdate selections while unpinning the target.
+
 ### Tools & Linux Setup
 
 - DLC unlockers: picks a library game or manual app/folder, checks platform and
@@ -159,11 +170,13 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
 - Linux tools: SLSsteam status, headcrab setup, SLSsteam hash repair, Steam update
   block/unblock, executable permission fix, flat-file repair, SteamOS Gaming Mode
   patching and Deck SafeMode toggle; streams `tools-log`.
-- Utility actions: LumaCore AppList id management, Steam update blocking, per-game
-  LetUpdate overrides, config.vdf depot-key extraction, Steam restart, Start Menu and
-  Explorer context-menu registration, recent files, and provider cache
-  update/submit/reset, plus Update all manifests for installed AppList games;
-  streams `utility-log`.
+- Utility actions: LumaCore AppList id management (including per-id chip removal),
+  Steam update blocking, per-game LetUpdate overrides, config.vdf depot-key
+  extraction, Steam restart, Start Menu and Explorer context-menu registration,
+  recent files, and provider cache update/submit/reset, plus Update all manifests
+  with a per-game exclusion picker for installed AppList games; streams `utility-log`.
+- Linux Guide page covers SLSsteam overview, prerequisites, SteamOS/Deck notes,
+  Gaming Mode setup, troubleshooting and external guides (nav entry hidden off Linux).
 - Add Game has Recent Files and Bulk Import panels: folder scan plus batch import of
   `.lua`, `.zip`, `.rar`, `.7z` and `.manifest` files with streamed `batch-log`.
 
@@ -203,6 +216,11 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
 
 - Lists `settings.bin` preferences through `sff-gui::SettingsService`.
 - Masks encrypted secrets in the list, decrypts on demand, validates booleans.
+- Paths & Keys includes dedicated provider key fields with Save/Test Ryuu buttons
+  and a global GBE avatar preview/apply flow (`GSE Saves/settings/account_avatar.*`).
+- Custom background images are copied into the data folder (`webui_custom/`) with
+  size/format validation, and Updates & About offers Replay tutorial backed by
+  `tutorial.js` with step highlighting across views.
 - Export/import versioned settings JSON (secrets excluded from exports by default)
   and test saved Ryuu reseller/API keys against the probe endpoint.
 - Saving a valid Steam path updates the live library service. Data directory is

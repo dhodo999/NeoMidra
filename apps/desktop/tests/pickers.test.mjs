@@ -32,11 +32,14 @@ test("path field registry covers every desktop path input", () => {
     "older-html-path",
     "fix-game-dir",
     "fix-avatar",
+    "home-outside-path",
     "cloud-backup-root",
+    "cloud-rclone-exe",
     "cloud-custom-path",
     "tools-game-dir",
     "tools-vdf-path",
     "theme-background-input",
+    "settings-avatar-path",
     "settings-export-path",
     "settings-import-path",
     "autobackup-dest",
@@ -55,6 +58,8 @@ test("path field registry covers every desktop path input", () => {
     "7z",
   ]);
   assert.equal(pickers.PICKER_SPECS["fix-game-dir"].directory, true);
+  assert.equal(pickers.PICKER_SPECS["home-outside-path"].directory, true);
+  assert.equal(pickers.PICKER_SPECS["cloud-rclone-exe"].directory, false);
   assert.deepEqual(pickers.PICKER_SPECS["fix-avatar"].filters[0].extensions, [
     "png",
     "jpg",
@@ -65,6 +70,11 @@ test("path field registry covers every desktop path input", () => {
     "jpg",
     "jpeg",
     "webp",
+  ]);
+  assert.deepEqual(pickers.PICKER_SPECS["settings-avatar-path"].filters[0].extensions, [
+    "png",
+    "jpg",
+    "jpeg",
   ]);
   assert.equal(pickers.PICKER_SPECS["store-download-local-path"].directory, false);
   assert.equal(pickers.PICKER_SPECS["store-download-manifest-folder"].directory, true);

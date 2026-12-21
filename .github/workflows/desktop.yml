@@ -55,7 +55,7 @@ jobs:
           workspaces: 'apps/desktop -> target'
 
       - name: Desktop UI tests
-        run: node --test apps/desktop/tests/pickers.test.mjs
+        run: node --test apps/desktop/tests/*.test.mjs
 
       - name: Check formatting
         run: cargo fmt --manifest-path apps/desktop/Cargo.toml -- --check

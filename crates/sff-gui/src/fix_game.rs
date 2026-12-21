@@ -343,6 +343,66 @@ impl FixService {
         }
     }
 
+    fn global_settings_dir(&self) -> PathBuf {
+        self.gbe_saves_root.join("settings")
+    }
+
+    /// Returns the global `account_avatar.*` image as a data URL, or an empty string.
+    pub fn global_avatar_data_url(&self) -> String {
+        use base64::Engine as _;
+        let dir = self.global_settings_dir();
+        for (ext, mime) in [
+            ("png", "image/png"),
+            ("jpg", "image/jpeg"),
+            ("jpeg", "image/jpeg"),
+        ] {
+            let path = dir.join(format!("account_avatar.{ext}"));
+            if let Ok(bytes) = std::fs::read(&path) {
+                let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+                return format!("data:{mime};base64,{encoded}");
+            }
+        }
+        String::new()
+    }
+
+    /// Copies an avatar image to `GSE Saves/settings/account_avatar.<ext>`,
+    /// replacing any previous avatar extension.
+    pub fn set_global_avatar(&self, source: &Path) -> Result<(), String> {
+        if !source.exists() {
+            return Err(format!("File not found: {}", source.display()));
+        }
+        let ext = source
+            .extension()
+            .and_then(|value| value.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if !matches!(ext.as_str(), "png" | "jpg" | "jpeg") {
+            return Err(format!(
+                "Unsupported format '{ext}' — use .png, .jpg, or .jpeg"
+            ));
+        }
+        let dir = self.global_settings_dir();
+        std::fs::create_dir_all(&dir).map_err(|err| err.to_string())?;
+        for old_ext in ["png", "jpg", "jpeg"] {
+            if old_ext != ext {
+                let old = dir.join(format!("account_avatar.{old_ext}"));
+                if old.exists() {
+                    let _ = std::fs::remove_file(old);
+                }
+            }
+        }
+        let target = dir.join(format!("account_avatar.{ext}"));
+        let same_file = source
+            .canonicalize()
+            .ok()
+            .zip(target.canonicalize().ok())
+            .is_some_and(|(left, right)| left == right);
+        if !same_file {
+            std::fs::copy(source, &target).map_err(|err| err.to_string())?;
+        }
+        Ok(())
+    }
+
     /// Directory holding cached Goldberg files, app info and PICS data.
     pub fn cache_dir(&self) -> PathBuf {
         self.data_dir.join("fix_game_cache")
@@ -966,7 +1026,7 @@ fn parse_app_id(raw: &str) -> Result<i64, String> {
     let app_id = trimmed
         .parse::<i64>()
         .map_err(|_| format!("invalid app id: {trimmed}"))?;
-    if app_id <= 0 {
+    if app_id < 0 {
         return Err(format!("invalid app id: {trimmed}"));
     }
     Ok(app_id)

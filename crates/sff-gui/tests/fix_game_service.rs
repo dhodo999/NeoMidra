@@ -215,6 +215,50 @@ fn service(tmp: &TempDir) -> FixService {
 }
 
 #[test]
+fn fix_service_applies_and_reads_global_gbe_avatar() {
+    let tmp = TempDir::new("avatar");
+    let service = service(&tmp);
+    assert_eq!(service.global_avatar_data_url(), "");
+    let png = tmp.path().join("avatar.png");
+    let bytes = b"\x89PNG\r\n\x1a\npayload";
+    fs::write(&png, bytes).unwrap();
+    service.set_global_avatar(&png).unwrap();
+    let stored = tmp.path().join("gse/settings/account_avatar.png");
+    assert!(stored.is_file());
+    let data_url = service.global_avatar_data_url();
+    assert!(data_url.starts_with("data:image/png;base64,"));
+    use base64::Engine as _;
+    let encoded = data_url.strip_prefix("data:image/png;base64,").unwrap();
+    assert_eq!(
+        base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .unwrap(),
+        bytes
+    );
+
+    let jpg = tmp.path().join("avatar.jpg");
+    fs::write(&jpg, b"jpeg").unwrap();
+    service.set_global_avatar(&jpg).unwrap();
+    assert!(!stored.exists());
+    assert!(tmp.path().join("gse/settings/account_avatar.jpg").is_file());
+    assert!(
+        service
+            .global_avatar_data_url()
+            .starts_with("data:image/jpeg;base64,")
+    );
+
+    let bad = tmp.path().join("avatar.webp");
+    fs::write(&bad, b"webp").unwrap();
+    let err = service.set_global_avatar(&bad).unwrap_err();
+    assert!(err.contains("Unsupported format"), "err: {err}");
+    assert!(
+        service
+            .set_global_avatar(&tmp.path().join("missing.png"))
+            .is_err()
+    );
+}
+
+#[test]
 fn fix_game_with_runs_pipeline_and_applies_request_options() {
     let tmp = TempDir::new("pipeline");
     let game_dir = tmp.path().join("game");
@@ -281,6 +325,17 @@ fn fix_game_validates_app_id_and_game_directory() {
         .fix_game_with(&bad_id, &NoHttp, &backend, &log)
         .unwrap_err();
     assert!(err.contains("invalid app id"), "err: {err}");
+
+    let outside = FixGameRequest {
+        app_id: "0".to_string(),
+        game_dir: tmp.path().display().to_string(),
+        skip_drm_check: true,
+        ..FixGameRequest::default()
+    };
+    let result = service
+        .fix_game_with(&outside, &NoHttp, &backend, &log)
+        .unwrap();
+    assert_eq!(result.app_id, 0);
 
     let missing = FixGameRequest {
         app_id: "730".to_string(),

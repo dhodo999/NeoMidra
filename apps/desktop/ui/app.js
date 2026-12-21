@@ -3,6 +3,8 @@ const invoke = window.__TAURI__ && window.__TAURI__.core
   ? window.__TAURI__.core.invoke
   : null;
 const nativePickers = window.SteaMidraPickers || null;
+const homeTargetApi = window.SteaMidraHomeTarget || null;
+const tutorialApi = window.SteaMidraTutorial || null;
 
 const grid = document.getElementById("grid");
 const statusEl = document.getElementById("status");
@@ -30,6 +32,7 @@ const tabFix = document.getElementById("tab-fix");
 const tabDownloads = document.getElementById("tab-downloads");
 const tabCloud = document.getElementById("tab-cloud");
 const tabTools = document.getElementById("tab-tools");
+const tabLinuxGuide = document.getElementById("tab-linux-guide");
 const tabSettings = document.getElementById("tab-settings");
 const viewHome = document.getElementById("view-home");
 const viewLogs = document.getElementById("view-logs");
@@ -41,6 +44,7 @@ const viewFix = document.getElementById("view-fix");
 const viewQueue = document.getElementById("view-queue");
 const viewCloud = document.getElementById("view-cloud");
 const viewTools = document.getElementById("view-tools");
+const viewLinuxGuide = document.getElementById("view-linux-guide");
 const viewSettings = document.getElementById("view-settings");
 const settingsList = document.getElementById("settings-list");
 const settingsTabs = document.getElementById("settings-tabs");
@@ -55,6 +59,22 @@ const settingsTransferStatus = document.getElementById("settings-transfer-status
 const settingsTestRyuu = document.getElementById("settings-test-ryuu");
 const settingsTestRyuuApi = document.getElementById("settings-test-ryuu-api");
 const settingsKeyStatus = document.getElementById("settings-key-status");
+const settingsReplayTutorial = document.getElementById("settings-replay-tutorial");
+const gbeIdentityPanel = document.getElementById("gbe-identity-panel");
+const providerKeysPanel = document.getElementById("provider-keys-panel");
+const providerKeysStatus = document.getElementById("provider-keys-status");
+const settingsAvatarPath = document.getElementById("settings-avatar-path");
+const settingsAvatarApply = document.getElementById("settings-avatar-apply");
+const settingsAvatarStatus = document.getElementById("settings-avatar-status");
+const settingsAvatarPreview = document.getElementById("settings-avatar-preview");
+const settingsAvatarPlaceholder = document.getElementById("settings-avatar-placeholder");
+const tutorialModal = document.getElementById("tutorial-modal");
+const tutorialTitle = document.getElementById("tutorial-title");
+const tutorialBody = document.getElementById("tutorial-body");
+const tutorialStepCount = document.getElementById("tutorial-step-count");
+const tutorialBack = document.getElementById("tutorial-back");
+const tutorialNext = document.getElementById("tutorial-next");
+const tutorialSkip = document.getElementById("tutorial-skip");
 const autobackupInterval = document.getElementById("autobackup-interval");
 const autobackupProvider = document.getElementById("autobackup-provider");
 const autobackupDest = document.getElementById("autobackup-dest");
@@ -81,6 +101,13 @@ const homeGameCount = document.getElementById("home-game-count");
 const homeGameSearch = document.getElementById("home-game-search");
 const homeRefreshGames = document.getElementById("home-refresh-games");
 const homeGameList = document.getElementById("home-game-list");
+const homeSearchRow = document.getElementById("home-search-row");
+const homeSourceSteam = document.getElementById("home-source-steam");
+const homeSourceOutside = document.getElementById("home-source-outside");
+const homeOutsideFields = document.getElementById("home-outside-fields");
+const homeOutsidePath = document.getElementById("home-outside-path");
+const homeOutsideName = document.getElementById("home-outside-name");
+const homeOutsideAppId = document.getElementById("home-outside-appid");
 const homeLiveLog = document.getElementById("home-live-log");
 const homeOpenLogs = document.getElementById("home-open-logs");
 const homeLcStatus = document.getElementById("home-lc-status");
@@ -101,6 +128,12 @@ const steamautoQuickModal = document.getElementById("steamauto-quick-modal");
 const steamautoQuickFull = document.getElementById("steamauto-quick-full");
 const steamautoQuickSafe = document.getElementById("steamauto-quick-safe");
 const steamautoQuickCancel = document.getElementById("steamauto-quick-cancel");
+const umModal = document.getElementById("update-manifests-modal");
+const umCount = document.getElementById("um-count");
+const umToggleAll = document.getElementById("um-toggle-all");
+const umGameList = document.getElementById("um-game-list");
+const umRun = document.getElementById("um-run");
+const umCancel = document.getElementById("um-cancel");
 const letUpdatesModal = document.getElementById("let-updates-modal");
 const luCount = document.getElementById("lu-count");
 const luToggleAll = document.getElementById("lu-toggle-all");
@@ -311,12 +344,15 @@ const olderDownloadContent = document.getElementById("older-download-content");
 const olderUseCm = document.getElementById("older-use-cm");
 const olderWriteAcf = document.getElementById("older-write-acf");
 const olderSubmit = document.getElementById("older-submit");
+const olderUnlock = document.getElementById("older-unlock");
 const olderOpenSteamdb = document.getElementById("older-open-steamdb");
 const olderClearLog = document.getElementById("older-clear-log");
 const olderStatus = document.getElementById("older-status");
 const olderResult = document.getElementById("older-result");
 const olderLog = document.getElementById("older-log");
 const cloudAccount = document.getElementById("cloud-account");
+const cloudSteam32 = document.getElementById("cloud-steam32");
+const cloudSaveId = document.getElementById("cloud-save-id");
 const cloudScanLocations = document.getElementById("cloud-scan-locations");
 const cloudScanBackups = document.getElementById("cloud-scan-backups");
 const cloudStatus = document.getElementById("cloud-status");
@@ -326,6 +362,10 @@ const cloudDriveStatus = document.getElementById("cloud-drive-status");
 const cloudDriveConnect = document.getElementById("cloud-drive-connect");
 const cloudDriveDisconnect = document.getElementById("cloud-drive-disconnect");
 const cloudBackupSelected = document.getElementById("cloud-backup-selected");
+const cloudRclonePanel = document.getElementById("cloud-rclone-panel");
+const cloudRcloneExe = document.getElementById("cloud-rclone-exe");
+const cloudRcloneChips = document.getElementById("cloud-rclone-chips");
+const cloudProviderSave = document.getElementById("cloud-provider-save");
 const cloudRcloneStatus = document.getElementById("cloud-rclone-status");
 const cloudRcloneList = document.getElementById("cloud-rclone-list");
 const cloudRcloneTest = document.getElementById("cloud-rclone-test");
@@ -337,6 +377,12 @@ const cloudCustomSave = document.getElementById("cloud-custom-save");
 const cloudCustomClear = document.getElementById("cloud-custom-clear");
 const cloudLocationsList = document.getElementById("cloud-locations-list");
 const cloudBackupsList = document.getElementById("cloud-backups-list");
+const cloudBackupProgress = document.getElementById("cloud-backup-progress");
+const cloudBackupProgressLabel = document.getElementById("cloud-backup-progress-label");
+const cloudBackupProgressCount = document.getElementById("cloud-backup-progress-count");
+const cloudBackupProgressFill = document.getElementById("cloud-backup-progress-fill");
+const cloudBackupProgressOk = document.getElementById("cloud-backup-progress-ok");
+const cloudBackupProgressFail = document.getElementById("cloud-backup-progress-fail");
 const cloudLog = document.getElementById("cloud-log");
 const toolsGameSelect = document.getElementById("tools-game-select");
 const toolsAppId = document.getElementById("tools-app-id");
@@ -360,8 +406,11 @@ const toolsClearLog = document.getElementById("tools-clear-log");
 const toolsLog = document.getElementById("tools-log");
 const toolsApplistInput = document.getElementById("tools-applist-input");
 const toolsApplistAdd = document.getElementById("tools-applist-add");
+const toolsApplistRemove = document.getElementById("tools-applist-remove");
 const toolsApplistRefresh = document.getElementById("tools-applist-refresh");
 const toolsApplistStatus = document.getElementById("tools-applist-status");
+const toolsApplistList = document.getElementById("tools-applist-list");
+const toolsOpenLinuxGuide = document.getElementById("tools-open-linux-guide");
 const toolsUpdatesStatus = document.getElementById("tools-updates-status");
 const toolsUpdatesBlock = document.getElementById("tools-updates-block");
 const toolsUpdatesUnblock = document.getElementById("tools-updates-unblock");
@@ -435,6 +484,7 @@ const PAGE_META = {
   queue: { title: "Downloads", subtitle: "Active downloads, queue controls, and history" },
   cloud: { title: "Cloud Saves", subtitle: "Backup and restore Steam and emulator save files" },
   tools: { title: "Tools & Linux Setup", subtitle: "DLC unlockers and Linux maintenance actions" },
+  "linux-guide": { title: "Linux Guide", subtitle: "SLSsteam setup, SteamOS Gaming Mode, and troubleshooting" },
   settings: { title: "Settings", subtitle: "Configure SteaMidra preferences, API keys, themes and backups" },
   logs: { title: "Logs", subtitle: "Diagnostic output and runtime event stream" },
 };
@@ -448,8 +498,11 @@ let olderRunning = false;
 let cloudBusy = false;
 let cloudDriveConnected = false;
 let cloudInitialized = false;
+let cloudSettingsLoaded = false;
 let cloudEntries = [];
 let cloudBackupGames = [];
+let cloudActiveProvider = "local";
+const cloudProviderRoots = { local: "", rclone: "", gdrive_api: "" };
 let toolsBusy = false;
 let appUpdateStatus = null;
 let uriStatus = null;
@@ -461,6 +514,11 @@ let setupReady = true;
 let steamDowngradeBusy = false;
 let steamDowngradeVersions = [];
 let homeSelectedGame = null;
+let homeSteamSelectedGame = null;
+let homeSourceMode = "steam";
+let tutorialIndex = 0;
+let tutorialHighlight = null;
+let tutorialTimer = null;
 let letUpdatesGames = [];
 let letUpdatesHelperExists = false;
 let steamautoQuickResolve = null;
@@ -530,6 +588,8 @@ function initNativePickers() {
   if (!nativePickers) return;
   const pickedHandlers = {
     "theme-background-input": () => handleThemeApply(),
+    "home-outside-path": () => syncHomeOutsideTarget(true),
+    "settings-avatar-path": () => previewAvatarPathInput(),
   };
   for (const [id, spec] of Object.entries(nativePickers.PICKER_SPECS)) {
     const input = document.getElementById(id);
@@ -553,6 +613,7 @@ function switchView(view) {
   viewQueue.hidden = view !== "queue";
   viewCloud.hidden = view !== "cloud";
   viewTools.hidden = view !== "tools";
+  viewLinuxGuide.hidden = view !== "linux-guide";
   viewSettings.hidden = view !== "settings";
   tabHome.classList.toggle("active", view === "home");
   tabLogs.classList.toggle("active", view === "logs");
@@ -564,6 +625,7 @@ function switchView(view) {
   tabDownloads.classList.toggle("active", view === "queue");
   tabCloud.classList.toggle("active", view === "cloud");
   tabTools.classList.toggle("active", view === "tools");
+  tabLinuxGuide.classList.toggle("active", view === "linux-guide");
   tabSettings.classList.toggle("active", view === "settings");
   const meta = PAGE_META[view] || PAGE_META.home;
   pageTitle.textContent = t(meta.title);
@@ -1068,6 +1130,7 @@ async function refreshInfo() {
     homeStatSteam.textContent = hasSteam ? "Connected" : "Missing";
     homeStatSteamDetail.textContent = info.steam_path || "(not detected)";
     appPlatform = info.platform || appPlatform;
+    if (tabLinuxGuide) tabLinuxGuide.hidden = appPlatform !== "linux";
     if (steamDowngradeCard) steamDowngradeCard.hidden = appPlatform !== "windows";
     if (appPlatform !== "windows" && lumacoreWarningBanner) lumacoreWarningBanner.hidden = true;
     applySetupGate();
@@ -1181,22 +1244,27 @@ function syncThemeFromFields() {
 }
 
 async function handleThemeApply() {
-  const background = themeBackgroundInput.value.trim();
+  let background = themeBackgroundInput.value.trim();
   const accent = normalizeHex(themeAccentInput.value);
-  applyCustomAppearance(background, accent);
   if (invoke) {
     try {
-      await invoke("set_setting", { key: "custom_background_image", value: background });
+      if (background) {
+        background = await invoke("settings_set_custom_background", { path: background });
+      } else {
+        await invoke("set_setting", { key: "custom_background_image", value: "" });
+      }
       await invoke("set_setting", { key: "custom_accent_color", value: accent });
       const backgroundField = settingsFields.find((item) => item.key === "custom_background_image");
       if (backgroundField) backgroundField.value = background;
       const accentField = settingsFields.find((item) => item.key === "custom_accent_color");
       if (accentField) accentField.value = accent;
+      if (themeBackgroundInput) themeBackgroundInput.value = background;
     } catch (err) {
       showToast(`Save failed: ${err}`);
       return;
     }
   }
+  applyCustomAppearance(background, accent);
   showToast("Appearance saved");
 }
 
@@ -1206,7 +1274,7 @@ async function handleThemeClear() {
   applyCustomAppearance("", "");
   if (invoke) {
     try {
-      await invoke("set_setting", { key: "custom_background_image", value: "" });
+      await invoke("settings_clear_custom_background");
       await invoke("set_setting", { key: "custom_accent_color", value: "" });
       const backgroundField = settingsFields.find((item) => item.key === "custom_background_image");
       if (backgroundField) backgroundField.value = "";
@@ -1306,9 +1374,70 @@ async function copyLogs() {
   }
 }
 
+function homeNameFromPath(path) {
+  if (homeTargetApi) return homeTargetApi.nameFromOutsidePath(path);
+  const cleaned = String(path || "").trim().replace(/[\\/]+$/, "");
+  if (!cleaned) return "";
+  const parts = cleaned.split(/[\\/]+/);
+  return (parts[parts.length - 1] || "").trim();
+}
+
+function currentHomeOutsideGame() {
+  if (homeTargetApi) {
+    return homeTargetApi.buildOutsideTarget(
+      homeOutsidePath ? homeOutsidePath.value : "",
+      homeOutsideName ? homeOutsideName.value : "",
+      homeOutsideAppId ? homeOutsideAppId.value : ""
+    );
+  }
+  const path = homeOutsidePath ? homeOutsidePath.value.trim() : "";
+  if (!path) return null;
+  const rawId = homeOutsideAppId ? homeOutsideAppId.value.trim() : "";
+  return {
+    app_id: /^\d+$/.test(rawId) ? rawId : "0",
+    name: (homeOutsideName ? homeOutsideName.value.trim() : "") || homeNameFromPath(path),
+    path,
+    installed: true,
+    outside: true,
+  };
+}
+
+function syncHomeOutsideTarget(fillName = false) {
+  if (homeSourceMode !== "outside") return;
+  if (fillName && homeOutsideName && !homeOutsideName.value.trim() && homeOutsidePath) {
+    homeOutsideName.value = homeNameFromPath(homeOutsidePath.value);
+  }
+  homeSelectedGame = currentHomeOutsideGame();
+  updateQuickstartTarget();
+  updateHomeOnlineLabel();
+  refreshHomeOnlineState();
+}
+
+function setHomeSourceMode(mode) {
+  homeSourceMode = mode === "outside" ? "outside" : "steam";
+  if (homeSourceSteam) homeSourceSteam.checked = homeSourceMode === "steam";
+  if (homeSourceOutside) homeSourceOutside.checked = homeSourceMode === "outside";
+  if (homeOutsideFields) homeOutsideFields.hidden = homeSourceMode !== "outside";
+  if (homeSearchRow) homeSearchRow.hidden = homeSourceMode === "outside";
+  if (homeGameList) homeGameList.hidden = homeSourceMode === "outside";
+  if (homeSourceMode === "outside") {
+    syncHomeOutsideTarget();
+  } else {
+    const selected = homeSteamSelectedGame;
+    homeSelectedGame = selected
+      ? games.find((game) => String(game.app_id) === String(selected.app_id)) || selected
+      : null;
+    updateQuickstartTarget();
+    updateHomeOnlineLabel();
+    refreshHomeOnlineState();
+  }
+  renderHomeGames();
+  if (homeGameCount && homeSourceMode === "outside") homeGameCount.textContent = "Outside Steam";
+}
+
 function renderHomeGames() {
   if (!homeGameList) return;
-  if (homeSelectedGame) {
+  if (homeSourceMode !== "outside" && homeSelectedGame) {
     homeSelectedGame =
       games.find((game) => String(game.app_id) === String(homeSelectedGame.app_id)) || null;
   }
@@ -1367,6 +1496,7 @@ function renderHomeGames() {
 }
 
 function selectHomeGame(game) {
+  homeSteamSelectedGame = game;
   homeSelectedGame = game;
   renderHomeGames();
   updateHomeOnlineLabel();
@@ -1376,8 +1506,12 @@ function selectHomeGame(game) {
 
 function updateQuickstartTarget() {
   if (!quickstartTarget) return;
-  if (!libraryReady && libraryStatus === "loading" && !games.length) {
+  if (homeSourceMode !== "outside" && !libraryReady && libraryStatus === "loading" && !games.length) {
     quickstartTarget.textContent = "Loading games...";
+    return;
+  }
+  if (homeSourceMode === "outside" && !homeSelectedGame) {
+    quickstartTarget.textContent = "Choose a game folder";
     return;
   }
   quickstartTarget.textContent = homeSelectedGame
@@ -1399,7 +1533,7 @@ function updateHomeOnlineLabel(enabled) {
 }
 
 async function refreshHomeOnlineState() {
-  if (!homeSelectedGame) {
+  if (!homeSelectedGame || !/^\d+$/.test(String(homeSelectedGame.app_id)) || String(homeSelectedGame.app_id) === "0") {
     updateHomeOnlineLabel();
     return;
   }
@@ -1768,6 +1902,10 @@ async function handleLcOnlineFix() {
     return;
   }
   const appId = String(homeSelectedGame.app_id);
+  if (!/^\d+$/.test(appId) || appId === "0") {
+    showToast("Enter a numeric App ID for LC Online Fix");
+    return;
+  }
   lumacoreBusy = true;
   homeLcOnline.disabled = true;
   appendLumacoreLog(`[lumacore] Toggling LC Online Fix for App ${appId}`);
@@ -1879,6 +2017,10 @@ async function handleQuickSteamAuto() {
 async function handleQuickDlcCheck() {
   const game = requireQuickGame(false);
   if (!game) return;
+  if (!/^\d+$/.test(String(game.app_id)) || String(game.app_id) === "0") {
+    showToast("Enter a numeric App ID for DLC Check");
+    return;
+  }
   openGameInFix(game);
   await handleCheckDlc();
 }
@@ -2203,6 +2345,8 @@ function renderSettingsPanels() {
   settingsPanelTheme.hidden = currentSettingsTab !== "theme";
   settingsPanelGeneral.hidden = !generalTabs.includes(currentSettingsTab);
   settingsPanelAbout.hidden = currentSettingsTab !== "updates";
+  if (gbeIdentityPanel) gbeIdentityPanel.hidden = currentSettingsTab !== "paths";
+  if (providerKeysPanel) providerKeysPanel.hidden = currentSettingsTab !== "paths";
   settingsTabs.querySelectorAll(".settings-tab").forEach((tab) => {
     tab.classList.toggle("active", tab.dataset.settingsTab === currentSettingsTab);
   });
@@ -2330,7 +2474,7 @@ async function handleAutoBackupRun() {
 async function handleAutoBackupLoadRemotes() {
   if (!invoke) return;
   try {
-    const result = await invoke("cloud_rclone_list_remotes");
+    const result = await invoke("cloud_rclone_list_remotes", { rcloneExe: null });
     autobackupRcloneRemotes.replaceChildren();
     if (!result.ok) {
       autobackupStatus.textContent = `rclone: ${result.error || "list failed"}`;
@@ -2346,6 +2490,203 @@ async function handleAutoBackupLoadRemotes() {
   } catch (err) {
     autobackupStatus.textContent = `rclone list failed: ${err}`;
   }
+}
+
+const PROVIDER_KEY_ROWS = [
+  ["provider-hubcap-key", "morrenus_key", "Hubcap API key"],
+  ["provider-ryuu-key", "ryuu_key", "Ryuu reseller key"],
+  ["provider-ryuu-api-key", "ryuu_api_key", "Ryuu premium API key"],
+  ["provider-depotbox-key", "depotbox_key", "DepotBox API key"],
+  ["provider-steam-web-api-key", "steam_web_api_key", "Steam Web API key"],
+  ["provider-manifesthub-key", "manifesthub_api_key", "ManifestHub API key"],
+];
+
+function fillProviderKeyInputs() {
+  for (const [inputId, key] of PROVIDER_KEY_ROWS) {
+    const input = document.getElementById(inputId);
+    if (!input) continue;
+    const field = settingsFields.find((item) => item.key === key);
+    input.value = "";
+    input.placeholder =
+      field && field.value === "[ENCRYPTED]"
+        ? "Saved (encrypted) - type to replace"
+        : field && field.label
+          ? field.label
+          : "Enter key";
+  }
+}
+
+async function saveProviderKey(inputId, key, label) {
+  if (!invoke) return;
+  const input = document.getElementById(inputId);
+  const value = input ? input.value.trim() : "";
+  if (!value) {
+    showToast(`Enter a value for ${label}`);
+    return;
+  }
+  try {
+    await invoke("set_setting", { key, value });
+    const field = settingsFields.find((item) => item.key === key);
+    if (field) field.value = "[ENCRYPTED]";
+    if (input) {
+      input.value = "";
+      input.placeholder = "Saved (encrypted) - type to replace";
+    }
+    if (providerKeysStatus) providerKeysStatus.textContent = `${label} saved.`;
+    showToast(`${label} saved`);
+  } catch (err) {
+    showToast(`Save failed: ${err}`);
+  }
+}
+
+async function runProviderKeyTest(premium) {
+  if (!invoke) return;
+  const button = document.getElementById(premium ? "provider-ryuu-api-test" : "provider-ryuu-test");
+  if (button) button.disabled = true;
+  if (providerKeysStatus) {
+    providerKeysStatus.textContent = premium ? "Testing Ryuu API key..." : "Testing Ryuu reseller key...";
+  }
+  try {
+    const result = await invoke("settings_test_ryuu_key", { premium });
+    if (providerKeysStatus) providerKeysStatus.textContent = result.message;
+    showToast(result.message);
+  } catch (err) {
+    if (providerKeysStatus) providerKeysStatus.textContent = `Key test failed: ${err}`;
+    showToast(`Key test failed: ${err}`);
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+function showAvatarPreview(dataUrl) {
+  if (!settingsAvatarPreview) return;
+  if (dataUrl) {
+    settingsAvatarPreview.src = dataUrl;
+    settingsAvatarPreview.hidden = false;
+    if (settingsAvatarPlaceholder) settingsAvatarPlaceholder.hidden = true;
+  } else {
+    settingsAvatarPreview.removeAttribute("src");
+    settingsAvatarPreview.hidden = true;
+    if (settingsAvatarPlaceholder) settingsAvatarPlaceholder.hidden = false;
+  }
+}
+
+async function loadGlobalAvatar() {
+  if (!invoke) return;
+  try {
+    const dataUrl = await invoke("settings_global_avatar");
+    showAvatarPreview(dataUrl || "");
+    if (settingsAvatarStatus) {
+      settingsAvatarStatus.textContent = dataUrl ? "Global avatar loaded." : "No avatar set.";
+    }
+  } catch (err) {
+    console.debug("global avatar load failed", err);
+  }
+}
+
+function previewAvatarPathInput() {
+  const path = settingsAvatarPath ? settingsAvatarPath.value.trim() : "";
+  if (path) showAvatarPreview(pathToFileUrl(path));
+}
+
+async function handleApplyGlobalAvatar() {
+  if (!invoke) return;
+  const path = settingsAvatarPath ? settingsAvatarPath.value.trim() : "";
+  if (!path) {
+    showToast("Browse for an avatar first");
+    return;
+  }
+  if (settingsAvatarApply) settingsAvatarApply.disabled = true;
+  try {
+    await invoke("settings_set_global_avatar", { path });
+    if (settingsAvatarPath) settingsAvatarPath.value = "";
+    await loadGlobalAvatar();
+    showToast("Avatar applied globally");
+  } catch (err) {
+    showToast(`Avatar failed: ${err}`);
+  } finally {
+    if (settingsAvatarApply) settingsAvatarApply.disabled = false;
+  }
+}
+
+function clearTutorialHighlight() {
+  if (tutorialTimer) {
+    clearTimeout(tutorialTimer);
+    tutorialTimer = null;
+  }
+  if (tutorialHighlight) {
+    tutorialHighlight.classList.remove("tutorial-highlight");
+    tutorialHighlight = null;
+  }
+  document.querySelectorAll(".tutorial-highlight").forEach((node) => {
+    node.classList.remove("tutorial-highlight");
+  });
+}
+
+function tutorialStepsNow() {
+  if (!tutorialApi) return [];
+  return tutorialApi.steps(appPlatform);
+}
+
+function renderTutorialStep() {
+  const steps = tutorialStepsNow();
+  if (!steps.length || tutorialIndex >= steps.length) {
+    finishTutorial();
+    return;
+  }
+  const step = steps[tutorialIndex];
+  clearTutorialHighlight();
+  if (step.view && currentView !== step.view) switchView(step.view);
+  if (tutorialTitle) tutorialTitle.textContent = step.title;
+  if (tutorialBody) tutorialBody.textContent = step.body;
+  if (tutorialStepCount) tutorialStepCount.textContent = `${tutorialIndex + 1} / ${steps.length}`;
+  if (tutorialBack) tutorialBack.disabled = tutorialIndex === 0;
+  if (tutorialNext) {
+    tutorialNext.textContent = tutorialIndex === steps.length - 1 ? "Finish" : "Next";
+  }
+  if (tutorialModal) tutorialModal.hidden = false;
+  tutorialTimer = setTimeout(() => {
+    const target = document.querySelector(step.selector);
+    if (!target) return;
+    target.classList.add("tutorial-highlight");
+    tutorialHighlight = target;
+    try {
+      target.scrollIntoView({ block: "nearest", behavior: "auto" });
+    } catch (err) {
+      console.debug("tutorial scroll failed", err);
+    }
+  }, 140);
+}
+
+function startTutorial() {
+  tutorialIndex = 0;
+  renderTutorialStep();
+}
+
+function finishTutorial() {
+  clearTutorialHighlight();
+  if (tutorialModal) tutorialModal.hidden = true;
+  if (invoke) {
+    invoke("set_setting", { key: "tutorial_seen", value: "True" }).catch(
+      (err) => console.debug("tutorial seen save failed", err)
+    );
+  }
+}
+
+function handleTutorialNext() {
+  const steps = tutorialStepsNow();
+  if (tutorialIndex + 1 >= steps.length) {
+    finishTutorial();
+    return;
+  }
+  tutorialIndex += 1;
+  renderTutorialStep();
+}
+
+function handleTutorialBack() {
+  if (tutorialIndex <= 0) return;
+  tutorialIndex -= 1;
+  renderTutorialStep();
 }
 
 async function loadSettings() {
@@ -2365,6 +2706,8 @@ async function loadSettings() {
     syncThemeFromFields();
     renderSettings();
     await loadAutoBackupSettings();
+    fillProviderKeyInputs();
+    await loadGlobalAvatar();
   } catch (err) {
     settingsList.replaceChildren();
     const error = document.createElement("p");
@@ -2382,7 +2725,19 @@ function renderSettings() {
   }
   if (currentSettingsTab === "updates") return;
   settingsList.replaceChildren();
-  const fields = settingsFields.filter((field) => settingTabFor(field) === currentSettingsTab);
+  const handledKeys = new Set([
+    "morrenus_key",
+    "ryuu_key",
+    "ryuu_api_key",
+    "depotbox_key",
+    "steam_web_api_key",
+    "manifesthub_api_key",
+  ]);
+  const fields = settingsFields.filter(
+    (field) =>
+      settingTabFor(field) === currentSettingsTab &&
+      !(currentSettingsTab === "paths" && handledKeys.has(field.key))
+  );
   if (!fields.length) {
     const empty = document.createElement("p");
     empty.className = "muted";
@@ -3050,7 +3405,7 @@ async function handleFixSubmit() {
     player_name: fixPlayerName.value.trim() || "Player",
     steam_id: fixSteamId.value.trim() || "76561198001737783",
     steam_web_api_key: null,
-    skip_drm_check: fixSkipDrm.checked,
+    skip_drm_check: fixSkipDrm.checked || target.appId === "0",
     skip_steamstub: !fixAutoSteamstub.checked,
     steamless_experimental: fixSteamlessExp.checked,
     skip_goldberg_update: !fixGoldbergUpdate.checked,
@@ -4742,6 +5097,38 @@ async function handleOlderSubmit() {
   }
 }
 
+async function handleOlderUnlock() {
+  if (!invoke || olderRunning) return;
+  const appId = olderAppId.value.trim();
+  if (!/^\d+$/.test(appId)) {
+    showToast("Enter a numeric App ID first");
+    return;
+  }
+  if (olderUnlock) olderUnlock.disabled = true;
+  olderStatus.textContent = `Unlocking updates for App ${appId}...`;
+  appendOlderLog(`[desktop] Unlocking updates for app ${appId}`);
+  try {
+    const result = await invoke("let_updates_add_game", { appId });
+    if (!result.ok) {
+      const detail = (result.errors && result.errors[0]) || "Could not unlock updates.";
+      appendOlderLog(`[error] ${detail}`);
+      olderStatus.textContent = detail;
+      showToast(detail);
+      return;
+    }
+    const message = "Updates unlocked. Steam will download the latest build.";
+    appendOlderLog(`[desktop] ${message}`);
+    olderStatus.textContent = message;
+    showToast(message);
+  } catch (err) {
+    appendOlderLog(`[error] ${err}`);
+    olderStatus.textContent = "Unlock updates failed";
+    showToast(`Unlock updates failed: ${err}`);
+  } finally {
+    if (olderUnlock) olderUnlock.disabled = false;
+  }
+}
+
 async function handleOlderOpenSteamdb() {
   const appId = olderAppId.value.trim();
   if (!/^\d+$/.test(appId)) {
@@ -4803,6 +5190,55 @@ async function loadCloudStatus() {
   }
 }
 
+async function loadCloudProviderSettings() {
+  if (!invoke || cloudSettingsLoaded) return;
+  cloudSettingsLoaded = true;
+  try {
+    const provider = await invoke("get_setting", { key: "cloud_provider" });
+    if (provider && ["local", "rclone", "gdrive_api"].includes(provider)) {
+      cloudProvider.value = provider;
+    }
+    const exe = await invoke("get_setting", { key: "cloud_rclone_exe" });
+    if (exe && cloudRcloneExe) cloudRcloneExe.value = exe;
+    const remote = await invoke("get_setting", { key: "cloud_rclone_remote" });
+    const localDest = await invoke("get_setting", { key: "cloud_local_backup_dest" });
+    cloudProviderRoots.rclone = remote || "";
+    cloudProviderRoots.local = localDest || "";
+    cloudProviderRoots.gdrive_api = "";
+    cloudActiveProvider = cloudProvider.value;
+    if (cloudBackupRoot) {
+      cloudBackupRoot.value =
+        cloudActiveProvider === "rclone"
+          ? cloudProviderRoots.rclone
+          : cloudActiveProvider === "local"
+            ? cloudProviderRoots.local
+            : "";
+    }
+    const steam32 = await invoke("get_setting", { key: "steam32_id" });
+    if (steam32 && cloudSteam32) cloudSteam32.value = steam32;
+  } catch (err) {
+    appendCloudLog(`[settings] ${err}`);
+  }
+}
+
+function renderCloudBackupProgress(progress) {
+  if (!cloudBackupProgress) return;
+  const data = progress || {};
+  const done = Number(data.done || 0);
+  const total = Number(data.total || 0);
+  const succeeded = Number(data.succeeded || 0);
+  const failed = Number(data.failed || 0);
+  const percent = Math.max(0, Math.min(100, Number(data.percent || 0)));
+  cloudBackupProgress.hidden = false;
+  if (cloudBackupProgressLabel) {
+    cloudBackupProgressLabel.textContent = data.current_label || "Backing up...";
+  }
+  if (cloudBackupProgressCount) cloudBackupProgressCount.textContent = `${done} / ${total}`;
+  if (cloudBackupProgressFill) cloudBackupProgressFill.style.width = `${percent}%`;
+  if (cloudBackupProgressOk) cloudBackupProgressOk.textContent = `✓ ${succeeded} done`;
+  if (cloudBackupProgressFail) cloudBackupProgressFail.textContent = `✗ ${failed} failed`;
+}
+
 async function loadCloudAccounts() {
   if (!invoke) return;
   const previous = cloudAccount.value;
@@ -4824,6 +5260,9 @@ async function loadCloudAccounts() {
     }
     if (previous && accounts.some((account) => account.steam32_id === previous)) {
       cloudAccount.value = previous;
+    }
+    if (!cloudSteam32.value.trim() && cloudAccount.value) {
+      cloudSteam32.value = cloudAccount.value;
     }
   } catch (err) {
     cloudLog.textContent += `[error] ${err}\n`;
@@ -4877,7 +5316,7 @@ async function scanCloudLocations() {
   cloudBusy = true;
   renderCloudDriveStatus({ connected: cloudDriveConnected, configured: true });
   try {
-    const account = cloudAccount.value.trim();
+    const account = cloudSteam32.value.trim() || cloudAccount.value.trim();
     cloudEntries = (await invoke("cloud_scan_locations", { steam32Id: account })) || [];
     renderCloudLocations();
   } catch (err) {
@@ -4904,15 +5343,36 @@ async function handleCloudBackup() {
     return;
   }
   cloudBusy = true;
+  const provider = cloudProvider.value;
+  const total = entries.length;
+  let refreshBackups = false;
+  if (cloudBackupProgress) cloudBackupProgress.hidden = false;
+  renderCloudBackupProgress({
+    done: 0,
+    total,
+    percent: 0,
+    current_label: "Starting backup...",
+    succeeded: 0,
+    failed: 0,
+  });
   try {
     const result = await invoke("cloud_backup_locations", {
       entries,
-      provider: cloudProvider.value,
+      provider,
       destPath: cloudBackupRoot.value.trim(),
+      rcloneExe: cloudRcloneExe ? cloudRcloneExe.value.trim() : "",
+    });
+    renderCloudBackupProgress({
+      done: total,
+      total,
+      percent: 100,
+      current_label: result.message,
+      succeeded: result.succeeded,
+      failed: result.failed,
     });
     appendCloudLog(`[desktop] ${result.message}`);
     showToast(result.message);
-    await scanCloudBackups();
+    refreshBackups = true;
   } catch (err) {
     appendCloudLog(`[error] ${err}`);
     showToast(`Backup failed: ${err}`);
@@ -4920,6 +5380,7 @@ async function handleCloudBackup() {
     cloudBusy = false;
     await loadCloudStatus();
   }
+  if (refreshBackups) await scanCloudBackups();
 }
 
 function renderCloudBackups(locations) {
@@ -4986,6 +5447,7 @@ async function scanCloudBackups() {
     const locations = await invoke("cloud_scan_backup_root", {
       provider: cloudProvider.value,
       backupRoot: cloudBackupRoot.value.trim(),
+      rcloneExe: cloudRcloneExe ? cloudRcloneExe.value.trim() : "",
     });
     renderCloudBackups(locations || {});
   } catch (err) {
@@ -5010,6 +5472,7 @@ async function handleCloudRestore(index) {
     const result = await invoke("cloud_restore_entry", {
       entry: game,
       provider: cloudProvider.value,
+      rcloneExe: cloudRcloneExe ? cloudRcloneExe.value.trim() : "",
     });
     const message = result?.message || (result?.ok ? "Restore complete" : "Restore failed");
     appendCloudLog(`[desktop] ${message}`);
@@ -5091,24 +5554,83 @@ async function handleCloudCustomPath(clear) {
 function syncCloudProviderFields() {
   const provider = cloudProvider.value;
   if (provider === "rclone") {
-    cloudBackupRoot.placeholder = "remote:SteaMidraBackups";
+    cloudBackupRoot.placeholder = "remote:SteaMidra/Saves";
   } else if (provider === "gdrive_api") {
     cloudBackupRoot.placeholder = "Google Drive root (managed by API)";
   } else {
     cloudBackupRoot.placeholder = "Local backup folder";
   }
+  if (cloudRclonePanel) cloudRclonePanel.hidden = provider !== "rclone";
+  if (cloudBackupRoot) cloudBackupRoot.disabled = cloudBusy || provider === "gdrive_api";
   const backupRootBrowse = document.querySelector('[data-picker-for="cloud-backup-root"]');
   if (backupRootBrowse) backupRootBrowse.disabled = cloudBusy || provider !== "local";
-  cloudRcloneList.disabled = cloudBusy || provider !== "rclone";
-  cloudRcloneTest.disabled = cloudBusy || provider !== "rclone";
-  cloudRcloneConfig.disabled = cloudBusy || provider !== "rclone";
+  if (cloudRcloneList) cloudRcloneList.disabled = cloudBusy || provider !== "rclone";
+  if (cloudRcloneTest) cloudRcloneTest.disabled = cloudBusy || provider !== "rclone";
+  if (cloudRcloneConfig) cloudRcloneConfig.disabled = cloudBusy || provider !== "rclone";
+  const exeBrowse = document.querySelector('[data-picker-for="cloud-rclone-exe"]');
+  if (exeBrowse) exeBrowse.disabled = cloudBusy || provider !== "rclone";
+  if (cloudBackupSelected) {
+    cloudBackupSelected.textContent =
+      provider === "rclone"
+        ? "Upload via rclone"
+        : provider === "gdrive_api"
+          ? "Backup via Google Drive"
+          : "Backup selected";
+  }
   if (provider === "rclone") {
     cloudRcloneStatus.textContent =
       cloudRcloneStatus.textContent === "rclone: select the rclone remote provider."
-        ? "rclone: enter remote:path (for example gdrive:SteaMidraBackups)"
+        ? "rclone: enter remote:path (for example dropbox:SteaMidra/Saves)"
         : cloudRcloneStatus.textContent;
   } else {
     cloudRcloneStatus.textContent = "rclone: select the rclone remote provider.";
+  }
+}
+
+async function handleCloudSaveSteam32() {
+  if (!invoke) return;
+  const value = cloudSteam32.value.trim();
+  if (!/^\d+$/.test(value)) {
+    showToast("Enter a numeric Steam32 ID");
+    return;
+  }
+  try {
+    await invoke("set_setting", { key: "steam32_id", value });
+    showToast("Steam32 ID saved");
+  } catch (err) {
+    showToast(`Save failed: ${err}`);
+  }
+}
+
+async function handleCloudSaveProvider() {
+  if (!invoke) return;
+  const provider = cloudProvider.value;
+  cloudProviderSave.disabled = true;
+  try {
+    await invoke("set_setting", { key: "cloud_provider", value: provider });
+    cloudActiveProvider = provider;
+    if (provider === "rclone") {
+      cloudProviderRoots.rclone = cloudBackupRoot.value.trim();
+      await invoke("set_setting", {
+        key: "cloud_rclone_exe",
+        value: cloudRcloneExe ? cloudRcloneExe.value.trim() : "",
+      });
+      await invoke("set_setting", {
+        key: "cloud_rclone_remote",
+        value: cloudProviderRoots.rclone,
+      });
+    } else if (provider === "local") {
+      cloudProviderRoots.local = cloudBackupRoot.value.trim();
+      await invoke("set_setting", {
+        key: "cloud_local_backup_dest",
+        value: cloudProviderRoots.local,
+      });
+    }
+    showToast("Provider config saved");
+  } catch (err) {
+    showToast(`Save provider failed: ${err}`);
+  } finally {
+    cloudProviderSave.disabled = false;
   }
 }
 
@@ -5117,7 +5639,9 @@ async function handleCloudRcloneList() {
   cloudBusy = true;
   syncCloudProviderFields();
   try {
-    const result = await invoke("cloud_rclone_list_remotes");
+    const result = await invoke("cloud_rclone_list_remotes", {
+      rcloneExe: cloudRcloneExe ? cloudRcloneExe.value.trim() : "",
+    });
     cloudRcloneRemotes.replaceChildren();
     if (!result.ok) {
       cloudRcloneStatus.textContent = `rclone: ${result.error || "list failed"}`;
@@ -5153,7 +5677,10 @@ async function handleCloudRcloneTest() {
   cloudBusy = true;
   syncCloudProviderFields();
   try {
-    const result = await invoke("cloud_rclone_test_remote", { remote });
+    const result = await invoke("cloud_rclone_test_remote", {
+      remote,
+      rcloneExe: cloudRcloneExe ? cloudRcloneExe.value.trim() : "",
+    });
     if (result.ok) {
       cloudRcloneStatus.textContent = "rclone: remote reachable";
       appendCloudLog(`[rclone] Remote reachable: ${remote}`);
@@ -5176,7 +5703,9 @@ async function handleCloudRcloneTest() {
 async function handleCloudRcloneConfig() {
   if (!invoke || cloudBusy) return;
   try {
-    const result = await invoke("cloud_rclone_open_config");
+    const result = await invoke("cloud_rclone_open_config", {
+      rcloneExe: cloudRcloneExe ? cloudRcloneExe.value.trim() : "",
+    });
     appendCloudLog(`[rclone] ${result.message}`);
     showToast(result.message);
   } catch (err) {
@@ -5186,12 +5715,13 @@ async function handleCloudRcloneConfig() {
 }
 
 async function initCloudView() {
+  await loadCloudProviderSettings();
   await loadCloudStatus();
   syncCloudProviderFields();
   if (!cloudInitialized) {
     cloudInitialized = true;
     await loadCloudAccounts();
-    if (cloudAccount.value) await scanCloudLocations();
+    if (cloudSteam32.value.trim() || cloudAccount.value) await scanCloudLocations();
   }
 }
 
@@ -5199,6 +5729,9 @@ async function initCloudEvents() {
   if (!window.__TAURI__ || !window.__TAURI__.event) return;
   await window.__TAURI__.event.listen("cloud-log", (event) => {
     appendCloudLog(event.payload);
+  });
+  await window.__TAURI__.event.listen("cloud-backup-progress", (event) => {
+    renderCloudBackupProgress(event.payload);
   });
 }
 
@@ -5467,11 +6000,39 @@ function appendUtilityLog(line) {
   recordGlobalLog(text, "tools");
 }
 
+function renderAppListIds(ids) {
+  if (!toolsApplistList) return;
+  toolsApplistList.replaceChildren();
+  const list = Array.isArray(ids) ? ids : [];
+  if (!list.length) {
+    const empty = document.createElement("span");
+    empty.className = "muted-inline";
+    empty.textContent = "No AppList ids.";
+    toolsApplistList.appendChild(empty);
+    return;
+  }
+  for (const id of list) {
+    const chip = document.createElement("span");
+    chip.className = "applist-chip";
+    const label = document.createElement("span");
+    label.textContent = String(id);
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "×";
+    remove.title = `Remove ${id} from AppList`;
+    remove.setAttribute("aria-label", `Remove App ${id} from AppList`);
+    remove.addEventListener("click", () => handleToolsApplistRemove(String(id)));
+    chip.append(label, remove);
+    toolsApplistList.appendChild(chip);
+  }
+}
+
 async function loadToolsUtilityStatus() {
   if (!invoke) return;
   try {
     const ids = await invoke("applist_ids");
     toolsApplistStatus.textContent = `AppList: ${ids.length} id(s)`;
+    renderAppListIds(ids);
     const updates = await invoke("steam_updates_status");
     toolsUpdatesStatus.textContent = updates;
     const preview = await invoke("provider_preview");
@@ -5533,6 +6094,22 @@ async function handleToolsApplistAdd() {
   if (result) {
     toolsApplistInput.value = "";
     toolsApplistStatus.textContent = `AppList: ${result.ids.length} id(s), ${result.added} added`;
+    renderAppListIds(result.ids);
+  }
+}
+
+async function handleToolsApplistRemove(rawInput) {
+  const raw = String(rawInput ?? toolsApplistInput.value).trim();
+  if (!raw) {
+    showToast("Enter AppList IDs or remove one from the list");
+    return;
+  }
+  if (!window.confirm(`Remove ${raw} from the LumaCore AppList folder?`)) return;
+  const result = await runUtilityAction("Remove AppList IDs", "applist_remove", { raw });
+  if (result) {
+    toolsApplistInput.value = "";
+    toolsApplistStatus.textContent = `AppList: ${result.ids.length} id(s), ${result.removed} removed`;
+    renderAppListIds(result.ids);
   }
 }
 
@@ -5566,11 +6143,75 @@ async function handleToolsLetUpdates(enable) {
   }
 }
 
-async function handleToolsUpdateManifests() {
+function closeUpdateManifestsModal() {
+  if (umModal) umModal.hidden = true;
+}
+
+async function openUpdateManifestsModal() {
   if (!invoke || utilityBusy) return;
-  if (!window.confirm("Refresh manifests for installed AppList games with saved Lua files?")) {
-    return;
+  if (umModal) umModal.hidden = false;
+  if (umRun) umRun.disabled = true;
+  if (umCount) umCount.textContent = "Loading...";
+  if (umGameList) {
+    umGameList.replaceChildren();
+    const loading = document.createElement("span");
+    loading.className = "empty-inline";
+    loading.textContent = "Loading games...";
+    umGameList.appendChild(loading);
   }
+  if (umToggleAll) umToggleAll.textContent = "Deselect All";
+  try {
+    const [games, excludesRaw] = await Promise.all([
+      invoke("update_manifests_games"),
+      invoke("get_setting", { key: "manifest_update_excludes" }),
+    ]);
+    const excluded = new Set(
+      String(excludesRaw || "")
+        .split(",")
+        .map((item) => item.trim())
+        .filter(Boolean)
+    );
+    umGameList.replaceChildren();
+    if (!games.length) {
+      const empty = document.createElement("span");
+      empty.className = "empty-inline";
+      empty.textContent = "No saved Lua files found.";
+      umGameList.appendChild(empty);
+      if (umCount) umCount.textContent = "0 games";
+      if (umRun) umRun.disabled = true;
+      return;
+    }
+    for (const game of games) {
+      const row = document.createElement("label");
+      row.className = "lu-row";
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.dataset.appid = String(game.app_id);
+      box.checked = !excluded.has(String(game.app_id));
+      const name = document.createElement("span");
+      name.className = "lu-name";
+      name.textContent = game.name || `App ${game.app_id}`;
+      const id = document.createElement("span");
+      id.className = "lu-id";
+      id.textContent = `App ${game.app_id}`;
+      row.append(box, name, id);
+      umGameList.appendChild(row);
+    }
+    if (umCount) umCount.textContent = `${games.length} game${games.length === 1 ? "" : "s"}`;
+    if (umRun) umRun.disabled = false;
+  } catch (err) {
+    umGameList.replaceChildren();
+    const error = document.createElement("span");
+    error.className = "empty-inline";
+    error.textContent = `Could not load AppList games: ${err}`;
+    umGameList.appendChild(error);
+    if (umCount) umCount.textContent = "Load failed";
+    showToast(`Manifest update list failed: ${err}`);
+  }
+}
+
+async function executeManifestUpdate() {
+  if (!invoke || utilityBusy) return;
   utilityBusy = true;
   toolsUpdateManifests.disabled = true;
   appendUtilityLog("[manifest] Updating installed AppList manifests...");
@@ -5587,6 +6228,31 @@ async function handleToolsUpdateManifests() {
     utilityBusy = false;
     toolsUpdateManifests.disabled = false;
   }
+}
+
+async function handleUmRun() {
+  if (!invoke || utilityBusy) return;
+  const unchecked = [...umGameList.querySelectorAll('input[type="checkbox"]:not(:checked)')]
+    .map((box) => box.dataset.appid)
+    .filter(Boolean);
+  umRun.disabled = true;
+  try {
+    await invoke("set_setting", {
+      key: "manifest_update_excludes",
+      value: unchecked.join(","),
+    });
+    const field = settingsFields.find((item) => item.key === "manifest_update_excludes");
+    if (field) field.value = unchecked.join(",");
+    closeUpdateManifestsModal();
+    await executeManifestUpdate();
+  } catch (err) {
+    showToast(`Could not save manifest excludes: ${err}`);
+    umRun.disabled = false;
+  }
+}
+
+async function handleToolsUpdateManifests() {
+  await openUpdateManifestsModal();
 }
 
 async function handleToolsVdfExtract() {
@@ -5621,6 +6287,35 @@ async function handleToolsSteamUpdates(blocked) {
   } finally {
     utilityBusy = false;
   }
+}
+
+async function openExternalUrl(url) {
+  if (!invoke) return;
+  try {
+    await invoke("open_external_url", { url });
+  } catch (err) {
+    showToast(`Could not open link: ${err}`);
+  }
+}
+
+async function initLinuxGuideEvents() {
+  const setup = document.getElementById("guide-linux-setup");
+  if (setup) {
+    setup.addEventListener("click", () => runToolsAction("Linux setup", "tools_linux_setup"));
+  }
+  const fixHash = document.getElementById("guide-fix-hash");
+  if (fixHash) {
+    fixHash.addEventListener("click", () => runToolsAction("SLSsteam hash fix", "tools_linux_fix_hash"));
+  }
+  const gaming = document.getElementById("guide-gaming-mode");
+  if (gaming) {
+    gaming.addEventListener("click", () => runToolsAction("Gaming Mode patch", "tools_linux_patch_gaming_mode"));
+  }
+  const safeMode = document.getElementById("guide-safe-mode");
+  if (safeMode) safeMode.addEventListener("click", handleToolsSafeMode);
+  document.querySelectorAll("[data-external-url]").forEach((button) => {
+    button.addEventListener("click", () => openExternalUrl(button.dataset.externalUrl || ""));
+  });
 }
 
 function renderUpdateStatus(status, quiet) {
@@ -5974,6 +6669,7 @@ async function init() {
     olderLibraryPath.value = libraryPathFromGameDir(option.dataset.path || "");
   });
   olderSubmit.addEventListener("click", handleOlderSubmit);
+  if (olderUnlock) olderUnlock.addEventListener("click", handleOlderUnlock);
   olderImportHtml.addEventListener("click", handleOlderImportHtml);
   olderOpenSteamdb.addEventListener("click", handleOlderOpenSteamdb);
   olderClearLog.addEventListener("click", () => {
@@ -5982,7 +6678,36 @@ async function init() {
   cloudScanLocations.addEventListener("click", scanCloudLocations);
   cloudScanBackups.addEventListener("click", scanCloudBackups);
   cloudBackupSelected.addEventListener("click", handleCloudBackup);
-  cloudProvider.addEventListener("change", syncCloudProviderFields);
+  if (cloudSaveId) cloudSaveId.addEventListener("click", handleCloudSaveSteam32);
+  if (cloudAccount) {
+    cloudAccount.addEventListener("change", () => {
+      if (cloudAccount.value && cloudSteam32) cloudSteam32.value = cloudAccount.value;
+    });
+  }
+  cloudProvider.addEventListener("change", () => {
+    if (cloudBackupRoot && cloudProviderRoots[cloudActiveProvider] !== undefined) {
+      cloudProviderRoots[cloudActiveProvider] = cloudBackupRoot.value.trim();
+    }
+    cloudActiveProvider = cloudProvider.value;
+    if (cloudBackupRoot) cloudBackupRoot.value = cloudProviderRoots[cloudActiveProvider] || "";
+    syncCloudProviderFields();
+    if (invoke) {
+      invoke("set_setting", { key: "cloud_provider", value: cloudProvider.value }).catch(
+        (err) => console.debug("cloud provider save failed", err)
+      );
+    }
+  });
+  if (cloudProviderSave) cloudProviderSave.addEventListener("click", handleCloudSaveProvider);
+  if (cloudRcloneChips) {
+    cloudRcloneChips.querySelectorAll("button[data-prefix]").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        if (cloudBackupRoot) cloudBackupRoot.value = chip.dataset.prefix || "";
+        cloudRcloneChips.querySelectorAll("button").forEach((item) => {
+          item.classList.toggle("active", item === chip);
+        });
+      });
+    });
+  }
   cloudRcloneList.addEventListener("click", handleCloudRcloneList);
   cloudRcloneTest.addEventListener("click", handleCloudRcloneTest);
   cloudRcloneConfig.addEventListener("click", handleCloudRcloneConfig);
@@ -6012,6 +6737,12 @@ async function init() {
     toolsLog.textContent = "";
   });
   toolsApplistAdd.addEventListener("click", handleToolsApplistAdd);
+  if (toolsApplistRemove) {
+    toolsApplistRemove.addEventListener("click", () => handleToolsApplistRemove());
+  }
+  if (toolsOpenLinuxGuide) {
+    toolsOpenLinuxGuide.addEventListener("click", () => switchView("linux-guide"));
+  }
   toolsApplistRefresh.addEventListener("click", loadToolsUtilityStatus);
   toolsUpdatesBlock.addEventListener("click", () => handleToolsSteamUpdates(true));
   toolsUpdatesUnblock.addEventListener("click", () => handleToolsSteamUpdates(false));
@@ -6027,11 +6758,35 @@ async function init() {
   toolsProviderSubmit.addEventListener("click", () => runUtilityAction("Submit provider keys", "provider_submit"));
   toolsProviderReset.addEventListener("click", () => runUtilityAction("Reset submitted keys", "provider_reset"));
   toolsUpdateManifests.addEventListener("click", handleToolsUpdateManifests);
+  if (umRun) umRun.addEventListener("click", handleUmRun);
+  if (umCancel) umCancel.addEventListener("click", closeUpdateManifestsModal);
+  if (umModal) {
+    umModal.addEventListener("click", (event) => {
+      if (event.target === umModal) closeUpdateManifestsModal();
+    });
+  }
+  if (umToggleAll) {
+    umToggleAll.addEventListener("click", () => {
+      const boxes = [...umGameList.querySelectorAll('input[type="checkbox"]')];
+      const allChecked = boxes.length > 0 && boxes.every((box) => box.checked);
+      for (const box of boxes) box.checked = !allChecked;
+      umToggleAll.textContent = allChecked ? "Select All" : "Deselect All";
+    });
+  }
+  if (tabLinuxGuide) {
+    tabLinuxGuide.addEventListener("click", () => switchView("linux-guide"));
+  }
+  initLinuxGuideEvents();
   toolsUtilityClearLog.addEventListener("click", () => {
     utilityLog.textContent = "";
   });
   homeGameSearch.addEventListener("input", renderHomeGames);
   homeRefreshGames.addEventListener("click", loadLibrary);
+  if (homeSourceSteam) homeSourceSteam.addEventListener("change", () => setHomeSourceMode("steam"));
+  if (homeSourceOutside) homeSourceOutside.addEventListener("change", () => setHomeSourceMode("outside"));
+  if (homeOutsidePath) homeOutsidePath.addEventListener("input", () => syncHomeOutsideTarget(true));
+  if (homeOutsideName) homeOutsideName.addEventListener("input", () => syncHomeOutsideTarget());
+  if (homeOutsideAppId) homeOutsideAppId.addEventListener("input", () => syncHomeOutsideTarget());
   homeOpenLogs.addEventListener("click", () => switchView("logs"));
   homeLcSetup.addEventListener("click", handleLcSetup);
   homeLcOnline.addEventListener("click", handleLcOnlineFix);
@@ -6074,6 +6829,8 @@ async function init() {
     if (!steamautoQuickModal.hidden) closeSteamautoModal(null);
     if (!crackFilesModal.hidden) closeCrackCandidateModal(null);
     if (!letUpdatesModal.hidden) closeLetUpdatesModal();
+    if (umModal && !umModal.hidden) closeUpdateManifestsModal();
+    if (tutorialModal && !tutorialModal.hidden) finishTutorial();
   });
   lumacoreWarningDowngrade.addEventListener("click", () => {
     switchView("tools");
@@ -6124,6 +6881,42 @@ async function init() {
   });
   themeApply.addEventListener("click", handleThemeApply);
   themeClear.addEventListener("click", handleThemeClear);
+  if (settingsAvatarApply) settingsAvatarApply.addEventListener("click", handleApplyGlobalAvatar);
+  if (settingsAvatarPath) settingsAvatarPath.addEventListener("change", previewAvatarPathInput);
+  const providerActions = [
+    ["provider-hubcap-save", "provider-hubcap-key", "morrenus_key", "Hubcap API key"],
+    ["provider-ryuu-save", "provider-ryuu-key", "ryuu_key", "Ryuu reseller key"],
+    ["provider-ryuu-api-save", "provider-ryuu-api-key", "ryuu_api_key", "Ryuu premium API key"],
+    ["provider-depotbox-save", "provider-depotbox-key", "depotbox_key", "DepotBox API key"],
+    [
+      "provider-steam-web-api-save",
+      "provider-steam-web-api-key",
+      "steam_web_api_key",
+      "Steam Web API key",
+    ],
+    ["provider-manifesthub-save", "provider-manifesthub-key", "manifesthub_api_key", "ManifestHub API key"],
+  ];
+  for (const [buttonId, inputId, key, label] of providerActions) {
+    const button = document.getElementById(buttonId);
+    if (button) {
+      button.addEventListener("click", () => saveProviderKey(inputId, key, label));
+    }
+  }
+  const providerRyuuTest = document.getElementById("provider-ryuu-test");
+  if (providerRyuuTest) providerRyuuTest.addEventListener("click", () => runProviderKeyTest(false));
+  const providerRyuuApiTest = document.getElementById("provider-ryuu-api-test");
+  if (providerRyuuApiTest) {
+    providerRyuuApiTest.addEventListener("click", () => runProviderKeyTest(true));
+  }
+  if (settingsReplayTutorial) settingsReplayTutorial.addEventListener("click", startTutorial);
+  if (tutorialSkip) tutorialSkip.addEventListener("click", finishTutorial);
+  if (tutorialBack) tutorialBack.addEventListener("click", handleTutorialBack);
+  if (tutorialNext) tutorialNext.addEventListener("click", handleTutorialNext);
+  if (tutorialModal) {
+    tutorialModal.addEventListener("click", (event) => {
+      if (event.target === tutorialModal) finishTutorial();
+    });
+  }
   settingsExport.addEventListener("click", handleSettingsExport);
   settingsImport.addEventListener("click", handleSettingsImport);
   settingsTestRyuu.addEventListener("click", () => handleSettingsKeyTest(false));

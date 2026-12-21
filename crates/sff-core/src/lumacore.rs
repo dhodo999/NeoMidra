@@ -78,6 +78,20 @@ pub fn add_ids(steam_path: &Path, ids: &[i64]) -> usize {
     changes
 }
 
+/// Removes numeric `addappid` Lua stubs for the given ids; returns how many
+/// existing files were deleted.
+pub fn remove_ids(steam_path: &Path, ids: &[i64]) -> usize {
+    let folder = stplug_in(steam_path);
+    let mut removed = 0;
+    for app_id in ids {
+        let lua_path = folder.join(format!("{app_id}.lua"));
+        if lua_path.is_file() && std::fs::remove_file(&lua_path).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
 /// Parsed LumaCore release metadata.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LumaCoreRelease {

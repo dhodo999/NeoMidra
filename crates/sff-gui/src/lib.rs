@@ -36,14 +36,14 @@ mod tools;
 mod utility;
 
 pub use add_game::{
-    AddGameRequest, AddGameResult, AddGameService, AddGameSource, BatchImportFailure,
+    AddGameRequest, AddGameResult, AddGameService, AddGameSource, AppListGame, BatchImportFailure,
     BatchImportReport, BatchImportSuccess, DownloadResult, GameUpdateResult, ManifestUpdateReport,
     StoreDownloadOutcome, StoreDownloadRequest,
 };
 pub use cloud_saves::{
-    AutoBackupConfig, AutoBackupResult, AutoBackupSettings, CloudBackupResult, CloudGame,
-    CloudSavesService, CloudStatus, DriveStatus, RcloneCheck, RcloneRemotes, RcloneRunner,
-    SaveScanOptions, SteamAccount,
+    AutoBackupConfig, AutoBackupResult, AutoBackupSettings, CloudBackupProgress, CloudBackupResult,
+    CloudGame, CloudSavesService, CloudStatus, DriveStatus, RcloneCheck, RcloneRemotes,
+    RcloneRunner, SaveScanOptions, SteamAccount,
 };
 pub use download_history::{DownloadHistoryItem, DownloadHistoryService};
 pub use fix_game::{

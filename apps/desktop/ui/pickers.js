@@ -90,9 +90,18 @@
       directory: false,
       filters: [AVATAR_FILTER],
     },
+    "home-outside-path": {
+      title: "Select Game Folder",
+      directory: true,
+    },
     "cloud-backup-root": {
       title: "Select Backup Folder",
       directory: true,
+    },
+    "cloud-rclone-exe": {
+      title: "Select rclone Executable",
+      directory: false,
+      filters: [EXE_FILTER, ALL_FILES_FILTER],
     },
     "cloud-custom-path": {
       title: "Select Save Folder",
@@ -111,6 +120,11 @@
       title: "Select Background Image",
       directory: false,
       filters: [IMAGE_FILTER],
+    },
+    "settings-avatar-path": {
+      title: "Select Avatar Image",
+      directory: false,
+      filters: [AVATAR_FILTER],
     },
     "settings-export-path": {
       title: "Export Settings",

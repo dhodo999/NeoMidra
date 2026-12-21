@@ -541,6 +541,85 @@ fn cloud_service_drive_status_authorizes_and_syncs_backup_restore() {
 }
 
 #[test]
+fn cloud_service_resolves_rclone_executable_override_and_saved_setting() {
+    let tmp = TempDir::new("rclone-exe");
+    let steam = tmp.path().join("steam");
+    let data = tmp.path().join("data");
+    let service = CloudSavesService::new(&steam, &data, tmp.path());
+    let configured = tmp.path().join("custom-rclone");
+    sff_gui::SettingsService::new(&data)
+        .set_value("cloud_rclone_exe", &configured.display().to_string())
+        .unwrap();
+    assert_eq!(service.resolve_rclone_executable(None), Some(configured));
+    let override_path = tmp.path().join("override-rclone");
+    assert_eq!(
+        service.resolve_rclone_executable(Some(&override_path.display().to_string())),
+        Some(override_path)
+    );
+    assert_eq!(
+        service.resolve_rclone_executable(Some("   ")),
+        Some(tmp.path().join("custom-rclone"))
+    );
+}
+
+#[test]
+fn cloud_service_reports_backup_progress_per_entry() {
+    let tmp = TempDir::new("progress");
+    let steam = tmp.path().join("steam");
+    let data = tmp.path().join("data");
+    let root = tmp.path().join("root");
+    let first = save_source(&tmp, "730 - CS2");
+    let second = save_source(&tmp, "440 - TF2");
+    let backups = tmp.path().join("backups");
+    let service = CloudSavesService::new(&steam, &data, &root);
+    let entries = vec![
+        json!({
+            "app_id": 730,
+            "game_name": "CS2",
+            "label": "730 - CS2",
+            "location": "Custom Path",
+            "folder_name": "730 - CS2",
+            "source_path": first.display().to_string(),
+            "file_count": 2
+        }),
+        json!({
+            "app_id": 440,
+            "game_name": "TF2",
+            "label": "440 - TF2",
+            "location": "Custom Path",
+            "folder_name": "440 - TF2",
+            "source_path": second.display().to_string(),
+            "file_count": 2
+        }),
+    ];
+    let progress = RefCell::new(Vec::new());
+    let no_log = |_: &str| {};
+    let result = service
+        .backup_locations_local_with_progress(
+            &entries,
+            &backups,
+            "2026-01-02T03:04:05",
+            &|item| progress.borrow_mut().push(item),
+            &no_log,
+        )
+        .unwrap();
+    assert!(result.ok);
+    assert_eq!(result.succeeded, 2);
+    let recorded = progress.borrow();
+    assert_eq!(recorded.len(), 2);
+    assert_eq!(recorded[0].done, 1);
+    assert_eq!(recorded[0].total, 2);
+    assert_eq!(recorded[0].percent, 50);
+    assert_eq!(recorded[0].current_label, "730 - CS2");
+    assert_eq!(recorded[0].succeeded, 1);
+    assert_eq!(recorded[0].failed, 0);
+    assert_eq!(recorded[1].done, 2);
+    assert_eq!(recorded[1].percent, 100);
+    assert_eq!(recorded[1].current_label, "440 - TF2");
+    assert_eq!(recorded[1].succeeded, 2);
+}
+
+#[test]
 fn cloud_service_lists_and_tests_rclone_remotes() {
     let tmp = TempDir::new("rclone-remotes");
     let steam = tmp.path().join("steam");

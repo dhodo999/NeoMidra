@@ -49,6 +49,8 @@ pub struct AppListResult {
     pub ids: Vec<i64>,
     /// Number of newly created id files.
     pub added: usize,
+    /// Number of id files removed.
+    pub removed: usize,
 }
 
 /// Result of a utility action.
@@ -445,6 +447,19 @@ impl UtilityService {
         AppListResult {
             ids: self.applist_ids(),
             added,
+            removed: 0,
+        }
+    }
+
+    /// Removes comma/space separated ids from the LumaCore AppList folder.
+    pub fn remove_applist_ids(&self, raw: &str) -> AppListResult {
+        let cleaned = raw.replace([',', ';', '\n', '\r', '\t'], " ");
+        let ids = parse_ids_input(&cleaned);
+        let removed = lumacore::remove_ids(&self.steam_path, &ids);
+        AppListResult {
+            ids: self.applist_ids(),
+            added: 0,
+            removed,
         }
     }
 
@@ -577,6 +592,22 @@ impl UtilityService {
                 "Could not remove the LetUpdate helper Lua.".to_string()
             },
         }
+    }
+
+    /// Marks one extra game as allowed to update while keeping existing selections.
+    pub fn add_let_updates_game(&self, app_id: &str) -> LetUpdatesApplyResult {
+        let target = app_id.trim();
+        let metadata = self.let_updates_metadata();
+        let mut allow: Vec<String> = self
+            .discover_let_updates_games(&metadata)
+            .into_iter()
+            .filter(|game| game.allow_update)
+            .map(|game| game.app_id)
+            .collect();
+        if !target.is_empty() && !allow.iter().any(|id| id == target) {
+            allow.push(target.to_string());
+        }
+        self.apply_let_updates(&allow)
     }
 
     /// Rewrites selected games' pins so Steam can update them.

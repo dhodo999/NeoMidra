@@ -51,6 +51,7 @@
           <div class="nav-divider"></div>
           <button id="tab-add" class="nav-item" type="button"><svg class="icon" aria-hidden="true"><use href="#i-add"/></svg><span class="nav-label">Add Game</span></button>
           <button id="tab-tools" class="nav-item" type="button"><svg class="icon" aria-hidden="true"><use href="#i-tools"/></svg><span class="nav-label">Tools</span></button>
+          <button id="tab-linux-guide" class="nav-item" type="button" hidden><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg><span class="nav-label">Linux Guide</span></button>
           <div class="nav-divider"></div>
           <button id="tab-settings" class="nav-item" type="button"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg><span class="nav-label">Settings</span></button>
           <button id="tab-logs" class="nav-item" type="button"><svg class="icon" aria-hidden="true"><use href="#i-logs"/></svg><span class="nav-label">Logs</span></button>
@@ -110,7 +111,22 @@
                   <div><h3>Target Game</h3><p>Select an installed or managed game to act on.</p></div>
                   <span id="home-game-count" class="pill-count">Loading...</span>
                 </div>
-                <div class="home-search-row">
+                <div class="home-source-row" role="radiogroup" aria-label="Game source">
+                  <label class="check-line"><input id="home-source-steam" type="radio" name="home-source" checked> Steam library</label>
+                  <label class="check-line"><input id="home-source-outside" type="radio" name="home-source"> Games outside of Steam</label>
+                </div>
+                <div id="home-outside-fields" class="home-outside-fields" hidden>
+                  <label>Game folder
+                    <input id="home-outside-path" type="text" placeholder="Select or paste a game folder" autocomplete="off">
+                  </label>
+                  <label>Game name
+                    <input id="home-outside-name" type="text" placeholder="Defaults to folder name" autocomplete="off">
+                  </label>
+                  <label>App ID
+                    <input id="home-outside-appid" type="text" placeholder="Optional" autocomplete="off">
+                  </label>
+                </div>
+                <div id="home-search-row" class="home-search-row">
                   <input id="home-game-search" type="search" placeholder="Search games..." autocomplete="off">
                   <button id="home-refresh-games" type="button" class="primary"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg><span>Refresh</span></button>
                 </div>
@@ -428,6 +444,7 @@
         <p class="muted">On Windows, ACF updates are queued and applied by Steam/LumaCore instead of rewriting the manifest directly. Find build ids on SteamDB.</p>
         <div class="actions">
           <button id="older-submit" type="button" class="primary" data-requires-setup>Download Older Version</button>
+          <button id="older-unlock" type="button" title="Remove the version lock so Steam updates this game back to the latest build">Unlock Updates</button>
           <button id="older-open-steamdb" type="button">Open SteamDB depots</button>
           <button id="older-clear-log" type="button">Clear log</button>
         </div>
@@ -652,6 +669,10 @@
           <label>Steam account
             <select id="cloud-account"></select>
           </label>
+          <label>Steam32 ID
+            <input id="cloud-steam32" type="text" placeholder="e.g. 12345678" autocomplete="off">
+          </label>
+          <button id="cloud-save-id" type="button">Save ID</button>
           <button id="cloud-scan-locations" type="button" class="primary">Scan save locations</button>
           <button id="cloud-scan-backups" type="button">Scan backups</button>
           <span id="cloud-status" class="queue-summary">Loading...</span>
@@ -672,12 +693,39 @@
           <button id="cloud-drive-disconnect" type="button">Disconnect Drive</button>
           <button id="cloud-backup-selected" type="button" class="primary">Backup selected</button>
         </div>
-        <div class="cloud-toolbar">
-          <span id="cloud-rclone-status" class="queue-summary">rclone: select the rclone remote provider.</span>
-          <button id="cloud-rclone-list" type="button">List remotes</button>
-          <button id="cloud-rclone-test" type="button">Test remote</button>
-          <button id="cloud-rclone-config" type="button">Open rclone config</button>
-          <datalist id="cloud-rclone-remotes"></datalist>
+        <div id="cloud-rclone-panel" class="advanced-panel" hidden>
+          <div class="cloud-toolbar">
+            <label>rclone executable
+              <input id="cloud-rclone-exe" type="text" placeholder="Bundled rclone or path to rclone executable" autocomplete="off" size="40">
+            </label>
+            <button id="cloud-rclone-list" type="button">Load remotes</button>
+            <button id="cloud-rclone-test" type="button">Test remote</button>
+            <button id="cloud-rclone-config" type="button">Setup in Terminal</button>
+          </div>
+          <div class="cloud-rclone-chips" id="cloud-rclone-chips" aria-label="Cloud provider presets">
+            <button type="button" data-prefix="dropbox:SteaMidra/Saves">Dropbox</button>
+            <button type="button" data-prefix="onedrive:SteaMidra/Saves">OneDrive</button>
+            <button type="button" data-prefix="mega:SteaMidra/Saves">MEGA</button>
+            <button type="button" data-prefix="pcloud:SteaMidra/Saves">pCloud</button>
+            <button type="button" data-prefix="box:SteaMidra/Saves">Box</button>
+            <button type="button" data-prefix="protondrive:SteaMidra/Saves">Proton Drive</button>
+            <button type="button" data-prefix="b2:your-bucket/SteaMidra/Saves">Backblaze B2</button>
+            <button type="button" data-prefix="s3:your-bucket/SteaMidra/Saves">Amazon S3</button>
+            <button type="button" data-prefix="s3:your-bucket/SteaMidra/Saves">Wasabi</button>
+            <button type="button" data-prefix="yandex:SteaMidra/Saves">Yandex Disk</button>
+            <button type="button" data-prefix="jottacloud:SteaMidra/Saves">Jottacloud</button>
+            <button type="button" data-prefix="koofr:SteaMidra/Saves">Koofr</button>
+            <button type="button" data-prefix="storj:your-bucket/SteaMidra/Saves">Storj</button>
+            <button type="button" data-prefix="iclouddrive:SteaMidra/Saves">iCloud Drive</button>
+            <button type="button" data-prefix="sftp:hostname/SteaMidra/Saves">SFTP</button>
+            <button type="button" data-prefix="ftp:hostname/SteaMidra/Saves">FTP</button>
+            <button type="button" data-prefix="webdav:SteaMidra/Saves">WebDAV</button>
+          </div>
+          <div class="cloud-toolbar">
+            <span id="cloud-rclone-status" class="queue-summary">rclone: enter remote:path (for example dropbox:SteaMidra/Saves)</span>
+            <button id="cloud-provider-save" type="button" class="primary">Save Provider Config</button>
+            <datalist id="cloud-rclone-remotes"></datalist>
+          </div>
         </div>
         <div class="cloud-toolbar">
           <label>Custom save path App ID
@@ -688,6 +736,17 @@
           </label>
           <button id="cloud-custom-save" type="button">Save path</button>
           <button id="cloud-custom-clear" type="button">Clear path</button>
+        </div>
+        <div id="cloud-backup-progress" class="backup-progress" hidden>
+          <div class="cloud-progress-head">
+            <span id="cloud-backup-progress-label">Backing up...</span>
+            <span id="cloud-backup-progress-count">0 / 0</span>
+          </div>
+          <div class="progress-track"><div id="cloud-backup-progress-fill" class="progress-bar"></div></div>
+          <div class="cloud-progress-stats">
+            <span id="cloud-backup-progress-ok">&#10003; 0 done</span>
+            <span id="cloud-backup-progress-fail">&#10007; 0 failed</span>
+          </div>
         </div>
         <h3 class="cloud-section-title">Save locations</h3>
         <div id="cloud-locations-list" class="queue-list"></div>
@@ -772,6 +831,7 @@
           <button id="tools-linux-flat-repair" type="button">Repair flat files</button>
           <button id="tools-linux-gaming-mode" type="button">Patch Gaming Mode</button>
           <button id="tools-linux-safe-mode" type="button">Enable Deck SafeMode</button>
+          <button id="tools-open-linux-guide" type="button">Open Linux Guide</button>
           <button id="tools-clear-log" type="button">Clear log</button>
         </div>
         <pre id="tools-log" class="log-box">Ready.</pre>
@@ -782,9 +842,11 @@
             <input id="tools-applist-input" type="text" placeholder="Comma or space separated ids" autocomplete="off" size="26">
           </label>
           <button id="tools-applist-add" type="button" data-requires-setup>Add to AppList</button>
+          <button id="tools-applist-remove" type="button" data-requires-setup>Remove from AppList</button>
           <button id="tools-applist-refresh" type="button">Refresh AppList</button>
           <span id="tools-applist-status" class="queue-summary">Loading...</span>
         </div>
+        <div id="tools-applist-list" class="applist-chips"></div>
         <div class="cloud-toolbar">
           <label>Steam updates <span id="tools-updates-status" class="queue-summary">...</span></label>
           <button id="tools-updates-block" type="button">Block updates</button>
@@ -821,6 +883,70 @@
       </div>
     </section>
 
+        <section id="view-linux-guide" hidden>
+          <div class="settings-head">
+            <div>
+              <h2>Linux Guide</h2>
+              <p class="muted">SLSsteam setup, SteamOS Gaming Mode, and troubleshooting.</p>
+            </div>
+          </div>
+          <div class="guide-grid">
+            <div class="panel-card guide-card">
+              <h3>SLSsteam Overview</h3>
+              <p>SteaMidra on Linux uses <strong>SLSsteam</strong> for ownership injection, DLC unlocking and achievement support. LumaCore is Windows-only; SLSsteam is the Linux equivalent.</p>
+              <p>Run <strong>Linux Setup</strong> to download and configure SLSsteam through <strong>h3adcr-b</strong>, then restart Steam.</p>
+            </div>
+            <div class="panel-card guide-card">
+              <h3>Prerequisites</h3>
+              <ul>
+                <li><strong>.NET 9 Runtime</strong> for DepotDownloaderMod (installed by Linux Setup or from Microsoft).</li>
+                <li><strong>Steam native Linux client</strong>, installed and signed in.</li>
+                <li><strong>Proton</strong> enabled in Steam Play settings for Windows games.</li>
+              </ul>
+              <div class="actions">
+                <button id="guide-linux-setup" type="button" class="primary">Run Linux Setup</button>
+                <button id="guide-fix-hash" type="button">Fix Hash Issue</button>
+              </div>
+            </div>
+            <div class="panel-card guide-card guide-warning">
+              <h3>SteamOS / Steam Deck Users</h3>
+              <p><strong>Follow these steps before running Linux Setup.</strong></p>
+              <ol>
+                <li>If the Konsole prompt looks broken (<code>(1)deck@steamdeck</code>), edit <code>~/.bashrc</code> and replace <code>[[ $- != *i* ]] &amp;&amp; return</code> with a three-line <code>if [[ $- != *i* ]]; then return fi</code> block, then reopen Konsole.</li>
+                <li>Set an account password with <code>passwd</code> for sudo.</li>
+                <li>Disable the read-only filesystem: <code>sudo steamos-readonly disable</code>.</li>
+                <li>Run SteaMidra's Linux Setup to install SLSsteam.</li>
+              </ol>
+            </div>
+            <div class="panel-card guide-card">
+              <h3>Gaming Mode Setup</h3>
+              <p>SteamOS updates reset <code>/usr/bin/steam-jupiter</code>. Patch Gaming Mode injects <code>LD_AUDIT</code> for SLSsteam automatically and keeps a backup at <code>/usr/bin/steam-jupiter.bak</code>.</p>
+              <div class="actions">
+                <button id="guide-gaming-mode" type="button" class="primary">Patch Gaming Mode</button>
+                <button id="guide-safe-mode" type="button">Enable Deck SafeMode</button>
+              </div>
+              <p class="advanced-help">Manual steps: back up <code>/usr/bin/steam-jupiter</code>, insert <code>export LD_AUDIT="/home/deck/.local/share/SLSsteam/library-inject.so:/home/deck/.local/share/SLSsteam/SLSsteam.so"</code> before the <code>exec</code> line, then set <code>SafeMode: yes</code> in SLSsteam's <code>config.yaml</code>.</p>
+            </div>
+            <div class="panel-card guide-card">
+              <h3>Troubleshooting</h3>
+              <ul>
+                <li><strong>Unknown steamclient.so hash</strong>: run Fix Hash Issue, then Linux Setup if it persists.</li>
+                <li><strong>Games show Purchase instead of Play</strong>: restart Steam or re-run Linux Setup.</li>
+                <li><strong>DDMod fails to download</strong>: check <code>dotnet --version</code> reports 9.x.</li>
+                <li><strong>Gaming Mode boot loop</strong>: boot Desktop Mode and restore <code>/usr/bin/steam-jupiter.bak</code>, then enable SafeMode.</li>
+              </ul>
+            </div>
+            <div class="panel-card guide-card">
+              <h3>Further Reading</h3>
+              <div class="guide-links">
+                <button type="button" data-external-url="https://github.com/Deadboy666/h3adcr-b/wiki/Headcrab-Wiki">h3adcr-b Official Wiki</button>
+                <button type="button" data-external-url="https://www.reddit.com/r/SteamDeckPirates/comments/1leqim0/guide_slssteam_how_to_unlock_dlcs_bypass_family/">Community SLSsteam Guide</button>
+                <button type="button" data-external-url="https://github.com/AceSLS/SLSsteam">SLSsteam GitHub</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <section id="view-settings" hidden>
           <div class="settings-tabs" id="settings-tabs" role="tablist">
             <button class="settings-tab active" data-settings-tab="theme" type="button">Theme</button>
@@ -840,7 +966,7 @@
               <div id="theme-grid" class="theme-grid"></div>
             </div>
             <div class="panel-card">
-              <div class="card-head"><div><h3>Custom Background</h3><p>Use a local image and accent color on top of the selected theme.</p></div></div>
+              <div class="card-head"><div><h3>Custom Background</h3><p>Pick a local PNG, JPG, JPEG or WebP image. It is copied into the SteaMidra data folder; accent color applies on top of the selected theme.</p></div></div>
               <div class="custom-appearance-grid">
                 <label>Background image path
                   <input id="theme-background-input" type="text" placeholder="C:\Users\...\background.jpg" autocomplete="off">
@@ -905,6 +1031,67 @@
               </div>
               <div id="autobackup-status" class="queue-summary">Auto backup settings loading...</div>
             </div>
+            <div id="gbe-identity-panel" class="cloud-panel" hidden>
+              <h3 class="cloud-section-title">GBE Identity</h3>
+              <div class="identity-row">
+                <div id="settings-avatar-placeholder" class="avatar-placeholder" aria-hidden="true">
+                  <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg>
+                </div>
+                <img id="settings-avatar-preview" class="avatar-preview" src="" alt="Global GBE avatar" hidden>
+                <div class="identity-controls">
+                  <p class="advanced-help">Global GBE avatar applied to all games through <code>GSE Saves/settings/account_avatar.*</code>.</p>
+                  <label>Avatar image
+                    <input id="settings-avatar-path" type="text" placeholder="Select a PNG or JPG image" autocomplete="off">
+                  </label>
+                  <div class="actions">
+                    <button id="settings-avatar-apply" type="button" class="primary">Apply Avatar</button>
+                    <span id="settings-avatar-status" class="queue-summary">No avatar set.</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div id="provider-keys-panel" class="cloud-panel" hidden>
+              <h3 class="cloud-section-title">Provider Keys</h3>
+              <div class="cloud-toolbar">
+                <label>Hubcap API key
+                  <input id="provider-hubcap-key" type="password" placeholder="Enter Hubcap API key" autocomplete="off" size="32">
+                </label>
+                <button id="provider-hubcap-save" type="button" class="primary">Save</button>
+              </div>
+              <div class="cloud-toolbar">
+                <label>Ryuu reseller key
+                  <input id="provider-ryuu-key" type="password" placeholder="Enter reseller key" autocomplete="off" size="32">
+                </label>
+                <button id="provider-ryuu-save" type="button" class="primary">Save</button>
+                <button id="provider-ryuu-test" type="button">Test Key</button>
+              </div>
+              <div class="cloud-toolbar">
+                <label>Ryuu premium API key
+                  <input id="provider-ryuu-api-key" type="password" placeholder="Enter premium API key" autocomplete="off" size="32">
+                </label>
+                <button id="provider-ryuu-api-save" type="button" class="primary">Save</button>
+                <button id="provider-ryuu-api-test" type="button">Test Key</button>
+              </div>
+              <div class="cloud-toolbar">
+                <label>DepotBox API key
+                  <input id="provider-depotbox-key" type="password" placeholder="Enter DepotBox API key" autocomplete="off" size="32">
+                </label>
+                <button id="provider-depotbox-save" type="button" class="primary">Save</button>
+              </div>
+              <div class="cloud-toolbar">
+                <label>Steam Web API key
+                  <input id="provider-steam-web-api-key" type="password" placeholder="Enter Steam Web API key" autocomplete="off" size="32">
+                </label>
+                <button id="provider-steam-web-api-save" type="button" class="primary">Save</button>
+              </div>
+              <div class="cloud-toolbar">
+                <label>ManifestHub API key
+                  <input id="provider-manifesthub-key" type="password" placeholder="Enter ManifestHub API key" autocomplete="off" size="32">
+                </label>
+                <button id="provider-manifesthub-save" type="button" class="primary">Save</button>
+              </div>
+              <span id="provider-keys-status" class="queue-summary">Saved keys are encrypted; test probes use appid 440.</span>
+            </div>
             <div id="settings-list" class="settings-list"></div>
           </div>
           <div id="settings-panel-about" class="settings-panel" hidden>
@@ -913,6 +1100,7 @@
               <div class="cloud-toolbar">
                 <span id="shell-version" class="queue-summary">Version</span>
                 <button id="update-check" type="button" class="primary">Check for updates</button>
+                <button id="settings-replay-tutorial" type="button">Replay tutorial</button>
                 <span id="update-status" class="queue-summary">Not checked.</span>
               </div>
               <div id="update-result" class="dlc-box" hidden></div>
@@ -1060,6 +1248,25 @@
     </div>
   </div>
 
+  <div id="update-manifests-modal" class="modal-backdrop" hidden>
+    <div class="modal-card modal-lg" role="dialog" aria-modal="true" aria-labelledby="update-manifests-title">
+      <div class="modal-head">
+        <div><h3 id="update-manifests-title">Update All Manifests</h3><p>Choose which installed AppList games should refresh their manifests. Unchecked games are saved to the exclusion list.</p></div>
+      </div>
+      <div class="modal-body">
+        <div class="lu-toolbar">
+          <span id="um-count" class="queue-summary">Loading...</span>
+          <button id="um-toggle-all" type="button">Deselect All</button>
+        </div>
+        <div id="um-game-list" class="lu-list"><span class="empty-inline">Loading games...</span></div>
+      </div>
+      <div class="modal-footer">
+        <button id="um-run" type="button" class="primary" disabled>Update selected</button>
+        <button id="um-cancel" type="button">Cancel</button>
+      </div>
+    </div>
+  </div>
+
   <div id="let-updates-modal" class="modal-backdrop" hidden>
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="let-updates-title">
       <div class="modal-head">
@@ -1098,8 +1305,26 @@
     </div>
   </div>
 
+  <div id="tutorial-modal" class="modal-backdrop" hidden>
+    <div class="modal-card tutorial-card" role="dialog" aria-modal="true" aria-labelledby="tutorial-title">
+      <div class="modal-head">
+        <div><h3 id="tutorial-title">Tutorial</h3><p id="tutorial-step-count">1 / 1</p></div>
+      </div>
+      <div class="modal-body">
+        <p id="tutorial-body" class="tutorial-body"></p>
+      </div>
+      <div class="modal-footer">
+        <button id="tutorial-skip" type="button">Skip</button>
+        <button id="tutorial-back" type="button">Back</button>
+        <button id="tutorial-next" type="button" class="primary">Next</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast"></div>
   <script src="pickers.js"></script>
+  <script src="home_target.js"></script>
+  <script src="tutorial.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

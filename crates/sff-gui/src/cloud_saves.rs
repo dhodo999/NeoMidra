@@ -104,6 +104,40 @@ pub struct CloudBackupResult {
     pub message: String,
 }
 
+/// Per-entry progress emitted while backing up save locations.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct CloudBackupProgress {
+    /// Entries processed so far.
+    pub done: usize,
+    /// Total selected entries.
+    pub total: usize,
+    /// Completion percentage (0-100).
+    pub percent: u32,
+    /// Label of the entry just processed.
+    pub current_label: String,
+    /// Entries backed up successfully so far.
+    pub succeeded: usize,
+    /// Entries that failed so far.
+    pub failed: usize,
+}
+
+fn backup_progress(
+    done: usize,
+    total: usize,
+    label: &str,
+    succeeded: usize,
+    failed: usize,
+) -> CloudBackupProgress {
+    CloudBackupProgress {
+        done,
+        total,
+        percent: (done * 100).checked_div(total).unwrap_or(0) as u32,
+        current_label: label.to_string(),
+        succeeded,
+        failed,
+    }
+}
+
 /// Configuration for background save backups.
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -268,8 +302,25 @@ impl CloudSavesService {
         Ok(map)
     }
 
-    /// Resolves the bundled or PATH rclone executable.
-    pub fn rclone_executable(&self) -> Option<PathBuf> {
+    /// Resolves an explicit override, the saved `cloud_rclone_exe` setting, or
+    /// the bundled/PATH rclone executable.
+    pub fn resolve_rclone_executable(&self, override_exe: Option<&str>) -> Option<PathBuf> {
+        if let Some(raw) = override_exe
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            return Some(PathBuf::from(raw));
+        }
+        if let Ok(raw) = SettingsService::new(&self.data_dir).get_value("cloud_rclone_exe") {
+            let trimmed = raw.trim();
+            if !trimmed.is_empty() {
+                return Some(PathBuf::from(trimmed));
+            }
+        }
+        self.bundled_rclone_executable()
+    }
+
+    fn bundled_rclone_executable(&self) -> Option<PathBuf> {
         let candidates: [PathBuf; 2] = if cfg!(windows) {
             [
                 self.root
@@ -299,6 +350,11 @@ impl CloudSavesService {
             }
         }
         which_tool("rclone")
+    }
+
+    /// Resolves the configured or bundled/PATH rclone executable.
+    pub fn rclone_executable(&self) -> Option<PathBuf> {
+        self.resolve_rclone_executable(None)
     }
 
     fn rclone_default_runner(timeout: Duration) -> impl Fn(&[String]) -> (i32, String) {
@@ -367,9 +423,9 @@ impl CloudSavesService {
         }
     }
 
-    /// Lists configured rclone remotes with the bundled/PATH executable.
-    pub fn rclone_list_remotes(&self) -> RcloneRemotes {
-        let Some(exe) = self.rclone_executable() else {
+    /// Lists configured rclone remotes with an explicit/saved/default executable.
+    pub fn rclone_list_remotes_for(&self, override_exe: Option<&str>) -> RcloneRemotes {
+        let Some(exe) = self.resolve_rclone_executable(override_exe) else {
             return RcloneRemotes {
                 ok: false,
                 remotes: Vec::new(),
@@ -378,6 +434,11 @@ impl CloudSavesService {
         };
         let run = Self::rclone_default_runner(Duration::from_secs(20));
         self.rclone_list_remotes_with(&exe, &run)
+    }
+
+    /// Lists configured rclone remotes with the configured/bundled/PATH executable.
+    pub fn rclone_list_remotes(&self) -> RcloneRemotes {
+        self.rclone_list_remotes_for(None)
     }
 
     /// Tests one rclone remote root through an injected runner.
@@ -427,9 +488,9 @@ impl CloudSavesService {
         }
     }
 
-    /// Tests one rclone remote root with the bundled/PATH executable.
-    pub fn rclone_test_remote(&self, remote: &str) -> RcloneCheck {
-        let Some(exe) = self.rclone_executable() else {
+    /// Tests one rclone remote root with an explicit/saved/default executable.
+    pub fn rclone_test_remote_for(&self, remote: &str, override_exe: Option<&str>) -> RcloneCheck {
+        let Some(exe) = self.resolve_rclone_executable(override_exe) else {
             return RcloneCheck {
                 ok: false,
                 error: "rclone executable not found".to_string(),
@@ -437,6 +498,11 @@ impl CloudSavesService {
         };
         let run = Self::rclone_default_runner(Duration::from_secs(20));
         self.rclone_test_remote_with(&exe, remote, &run)
+    }
+
+    /// Tests one rclone remote root with the configured/bundled/PATH executable.
+    pub fn rclone_test_remote(&self, remote: &str) -> RcloneCheck {
+        self.rclone_test_remote_for(remote, None)
     }
 
     /// Uploads save locations to an rclone remote through an injected runner.
@@ -447,6 +513,29 @@ impl CloudSavesService {
         remote_dest: &str,
         now_iso: &str,
         run: &RcloneRunner<'_>,
+        log: &dyn Fn(&str),
+    ) -> Result<CloudBackupResult, String> {
+        self.backup_locations_rclone_with_progress(
+            entries,
+            exe,
+            remote_dest,
+            now_iso,
+            run,
+            &|_| {},
+            log,
+        )
+    }
+
+    /// Uploads rclone backups through an injected runner with per-entry progress.
+    #[allow(clippy::too_many_arguments)]
+    pub fn backup_locations_rclone_with_progress(
+        &self,
+        entries: &[Value],
+        exe: &Path,
+        remote_dest: &str,
+        now_iso: &str,
+        run: &RcloneRunner<'_>,
+        progress: &dyn Fn(CloudBackupProgress),
         log: &dyn Fn(&str),
     ) -> Result<CloudBackupResult, String> {
         if entries.is_empty() {
@@ -460,14 +549,19 @@ impl CloudSavesService {
             return Err(format!("rclone executable not found: {}", exe.display()));
         }
         let exe_text = exe.display().to_string();
+        let total = entries.len();
+        let mut done = 0usize;
         let mut succeeded = 0usize;
         let mut failed = 0usize;
         for entry in entries {
+            let label = entry.get("label").and_then(Value::as_str).unwrap_or("?");
             if backup_save_location_rclone(entry, &exe_text, remote_dest, now_iso, run, log) {
                 succeeded += 1;
             } else {
                 failed += 1;
             }
+            done += 1;
+            progress(backup_progress(done, total, label, succeeded, failed));
         }
         if succeeded > 0 {
             let remote_root = format!("{}/SteaMidraAllSaves", remote_dest.trim_end_matches('/'));
@@ -493,18 +587,38 @@ impl CloudSavesService {
         })
     }
 
-    /// Uploads save locations to rclone using the bundled/PATH executable.
+    /// Uploads save locations to rclone with per-entry progress.
+    pub fn backup_locations_rclone_progress(
+        &self,
+        entries: &[Value],
+        remote_dest: &str,
+        override_exe: Option<&str>,
+        progress: &dyn Fn(CloudBackupProgress),
+        log: &dyn Fn(&str),
+    ) -> Result<CloudBackupResult, String> {
+        let exe = self
+            .resolve_rclone_executable(override_exe)
+            .ok_or_else(|| "rclone executable not found".to_string())?;
+        let run = Self::rclone_default_runner(Duration::from_secs(900));
+        self.backup_locations_rclone_with_progress(
+            entries,
+            &exe,
+            remote_dest,
+            &now_iso(),
+            &run,
+            progress,
+            log,
+        )
+    }
+
+    /// Uploads save locations to rclone using the configured/bundled/PATH executable.
     pub fn backup_locations_rclone(
         &self,
         entries: &[Value],
         remote_dest: &str,
         log: &dyn Fn(&str),
     ) -> Result<CloudBackupResult, String> {
-        let exe = self
-            .rclone_executable()
-            .ok_or_else(|| "rclone executable not found".to_string())?;
-        let run = Self::rclone_default_runner(Duration::from_secs(900));
-        self.backup_locations_rclone_with(entries, &exe, remote_dest, &now_iso(), &run, log)
+        self.backup_locations_rclone_progress(entries, remote_dest, None, &|_| {}, log)
     }
 
     /// Scans an rclone backup root by downloading metadata into a temp folder.
@@ -545,17 +659,27 @@ impl CloudSavesService {
         Ok(locations)
     }
 
-    /// Scans an rclone backup root with the bundled/PATH executable.
+    /// Scans an rclone backup root with an explicit/saved/default executable.
+    pub fn scan_backup_root_rclone_for(
+        &self,
+        remote_dest: &str,
+        override_exe: Option<&str>,
+        log: &dyn Fn(&str),
+    ) -> Result<Value, String> {
+        let exe = self
+            .resolve_rclone_executable(override_exe)
+            .ok_or_else(|| "rclone executable not found".to_string())?;
+        let run = Self::rclone_default_runner(Duration::from_secs(300));
+        self.scan_backup_root_rclone_with(&exe, remote_dest, &run, log)
+    }
+
+    /// Scans an rclone backup root with the configured/bundled/PATH executable.
     pub fn scan_backup_root_rclone(
         &self,
         remote_dest: &str,
         log: &dyn Fn(&str),
     ) -> Result<Value, String> {
-        let exe = self
-            .rclone_executable()
-            .ok_or_else(|| "rclone executable not found".to_string())?;
-        let run = Self::rclone_default_runner(Duration::from_secs(300));
-        self.scan_backup_root_rclone_with(&exe, remote_dest, &run, log)
+        self.scan_backup_root_rclone_for(remote_dest, None, log)
     }
 
     /// Downloads and restores one rclone-backed save entry.
@@ -604,19 +728,29 @@ impl CloudSavesService {
         Ok(result)
     }
 
-    /// Downloads and restores one rclone-backed save entry.
-    pub fn restore_entry_rclone(&self, entry: &Value, log: &dyn Fn(&str)) -> Result<Value, String> {
+    /// Downloads and restores one rclone-backed save entry with an explicit executable.
+    pub fn restore_entry_rclone_for(
+        &self,
+        entry: &Value,
+        override_exe: Option<&str>,
+        log: &dyn Fn(&str),
+    ) -> Result<Value, String> {
         let exe = self
-            .rclone_executable()
+            .resolve_rclone_executable(override_exe)
             .ok_or_else(|| "rclone executable not found".to_string())?;
         let run = Self::rclone_default_runner(Duration::from_secs(900));
         self.restore_entry_rclone_with(entry, &exe, &run, log)
     }
 
-    /// Opens `rclone config` in a terminal or console window.
-    pub fn open_rclone_config(&self) -> Result<(), String> {
+    /// Downloads and restores one rclone-backed save entry.
+    pub fn restore_entry_rclone(&self, entry: &Value, log: &dyn Fn(&str)) -> Result<Value, String> {
+        self.restore_entry_rclone_for(entry, None, log)
+    }
+
+    /// Opens `rclone config` with an explicit executable.
+    pub fn open_rclone_config_for(&self, override_exe: Option<&str>) -> Result<(), String> {
         let exe = self
-            .rclone_executable()
+            .resolve_rclone_executable(override_exe)
             .ok_or_else(|| "rclone executable not found".to_string())?;
         let exe_text = exe.display().to_string();
         #[cfg(windows)]
@@ -650,6 +784,11 @@ impl CloudSavesService {
                 "No terminal emulator found. Open a terminal and run: {exe_text} config"
             ))
         }
+    }
+
+    /// Opens `rclone config` with the configured/bundled/PATH executable.
+    pub fn open_rclone_config(&self) -> Result<(), String> {
+        self.open_rclone_config_for(None)
     }
 
     /// Reads auto-backup interval and provider configuration from settings.
@@ -1437,17 +1576,34 @@ impl CloudSavesService {
         now_iso: &str,
         log: &dyn Fn(&str),
     ) -> Result<CloudBackupResult, String> {
+        self.backup_locations_local_with_progress(entries, dest_root, now_iso, &|_| {}, log)
+    }
+
+    /// Backs up local save locations and reports per-entry progress.
+    pub fn backup_locations_local_with_progress(
+        &self,
+        entries: &[Value],
+        dest_root: &Path,
+        now_iso: &str,
+        progress: &dyn Fn(CloudBackupProgress),
+        log: &dyn Fn(&str),
+    ) -> Result<CloudBackupResult, String> {
         if entries.is_empty() {
             return Err("No entries to back up.".to_string());
         }
+        let total = entries.len();
+        let mut done = 0usize;
         let mut succeeded = 0usize;
         let mut failed = 0usize;
         for entry in entries {
+            let label = entry.get("label").and_then(Value::as_str).unwrap_or("?");
             if backup_save_location_local(entry, dest_root, now_iso, log).is_some() {
                 succeeded += 1;
             } else {
                 failed += 1;
             }
+            done += 1;
+            progress(backup_progress(done, total, label, succeeded, failed));
         }
         let message = format!("Backup complete: {succeeded} succeeded, {failed} failed");
         log(&message);
@@ -1467,11 +1623,25 @@ impl CloudSavesService {
         now_iso: &str,
         log: &dyn Fn(&str),
     ) -> Result<CloudBackupResult, String> {
+        self.backup_locations_drive_with_progress(entries, client, now_iso, &|_| {}, log)
+    }
+
+    /// Uploads Drive backups through an injected client with per-entry progress.
+    pub fn backup_locations_drive_with_progress(
+        &self,
+        entries: &[Value],
+        client: &dyn DriveClient,
+        now_iso: &str,
+        progress: &dyn Fn(CloudBackupProgress),
+        log: &dyn Fn(&str),
+    ) -> Result<CloudBackupResult, String> {
         if entries.is_empty() {
             return Err("No entries to back up.".to_string());
         }
         let root_id = get_backup_root(client)
             .ok_or_else(|| "Could not create backup root on Google Drive.".to_string())?;
+        let total = entries.len();
+        let mut done = 0usize;
         let mut cache = BTreeMap::new();
         let mut succeeded = 0usize;
         let mut failed = 0usize;
@@ -1480,14 +1650,20 @@ impl CloudSavesService {
             if !entry_has_existing_source(entry) {
                 log(&format!("[SKIP] Source not found: {label}"));
                 failed += 1;
-                continue;
-            }
-            if backup_save_location_gdrive(entry, client, &root_id, now_iso, log, Some(&mut cache))
-            {
+            } else if backup_save_location_gdrive(
+                entry,
+                client,
+                &root_id,
+                now_iso,
+                log,
+                Some(&mut cache),
+            ) {
                 succeeded += 1;
             } else {
                 failed += 1;
             }
+            done += 1;
+            progress(backup_progress(done, total, label, succeeded, failed));
         }
         let message = format!("Backup complete: {succeeded} succeeded, {failed} failed");
         log(&message);
@@ -1507,6 +1683,18 @@ impl CloudSavesService {
         dest_root: Option<&Path>,
         log: &dyn Fn(&str),
     ) -> Result<CloudBackupResult, String> {
+        self.backup_locations_with_progress(entries, provider, dest_root, &|_| {}, log)
+    }
+
+    /// Backs up entries with per-entry progress for the configured provider.
+    pub fn backup_locations_with_progress(
+        &self,
+        entries: &[Value],
+        provider: &str,
+        dest_root: Option<&Path>,
+        progress: &dyn Fn(CloudBackupProgress),
+        log: &dyn Fn(&str),
+    ) -> Result<CloudBackupResult, String> {
         if entries.is_empty() {
             return Err("No entries to back up.".to_string());
         }
@@ -1516,12 +1704,18 @@ impl CloudSavesService {
                 let dest = dest_root
                     .map(Path::to_path_buf)
                     .unwrap_or_else(|| self.backup_root());
-                self.backup_locations_local(entries, &dest, &now_iso(), log)
+                self.backup_locations_local_with_progress(entries, &dest, &now_iso(), progress, log)
             }
             "gdrive_api" => {
                 let (http, token) = self.drive_access_token()?;
                 let drive = HttpDriveClient::new(&http, token.access_token);
-                self.backup_locations_drive_with(entries, &drive, &now_iso(), log)
+                self.backup_locations_drive_with_progress(
+                    entries,
+                    &drive,
+                    &now_iso(),
+                    progress,
+                    log,
+                )
             }
             other => Err(format!(
                 "Provider '{other}' not supported for all-saves backup."

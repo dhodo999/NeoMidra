@@ -202,8 +202,15 @@ fn utility_service_manages_applist_steam_updates_keys_and_let_updates() {
     assert!(service.applist_ids().is_empty());
     let added = service.add_applist_ids("730, 440 570 bad");
     assert_eq!(added.added, 3);
+    assert_eq!(added.removed, 0);
     assert_eq!(added.ids, vec![440, 570, 730]);
     assert_eq!(service.applist_ids(), vec![440, 570, 730]);
+    let removed = service.remove_applist_ids("730, 999");
+    assert_eq!(removed.removed, 1);
+    assert_eq!(removed.added, 0);
+    assert_eq!(removed.ids, vec![440, 570]);
+    assert!(!steam.join("config/stplug-in/730.lua").exists());
+    assert_eq!(service.applist_ids(), vec![440, 570]);
 
     assert_eq!(service.steam_updates_state(), "unknown");
     let state = service.set_steam_updates(true).unwrap();
@@ -383,9 +390,43 @@ fn utility_service_lists_and_applies_let_updates_pins() {
     assert!(helper.helper_exists);
     assert!(plug.join("00_LetUpdate_override.lua").exists());
 
+    let unlocked = service.add_let_updates_game("730");
+    assert!(unlocked.ok, "{:?}", unlocked.errors);
+    assert_eq!(unlocked.changed_games, 1);
+    assert!(
+        fs::read_to_string(plug.join("730.lua"))
+            .unwrap()
+            .contains("-- setManifestid(731")
+    );
+    // Existing selections stay allowed when adding one more game.
+    assert!(
+        fs::read_to_string(plug.join("440.lua"))
+            .unwrap()
+            .contains("-- setManifestid(441")
+    );
+    assert!(
+        unlocked
+            .games
+            .iter()
+            .find(|game| game.app_id == "730")
+            .unwrap()
+            .allow_update
+    );
+    assert!(
+        unlocked
+            .games
+            .iter()
+            .find(|game| game.app_id == "440")
+            .unwrap()
+            .allow_update
+    );
+    let repeat = service.add_let_updates_game("730");
+    assert!(repeat.ok, "{:?}", repeat.errors);
+    assert_eq!(repeat.changed_games, 0);
+
     let applied = service.apply_let_updates(&["730".to_string()]);
     assert!(applied.ok, "{:?}", applied.errors);
-    assert_eq!(applied.changed_games, 2);
+    assert_eq!(applied.changed_games, 1);
     assert!(applied.global_override);
     assert_eq!(applied.games.len(), 2);
     assert!(

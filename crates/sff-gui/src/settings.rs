@@ -18,6 +18,7 @@
 
 //! Desktop settings service over the core `settings.bin` store.
 
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use sff_core::settings::{SettingsStore as CoreSettingsStore, json_to_value, value_to_json};
@@ -148,6 +149,70 @@ impl SettingsService {
                 report.errors.join("; ")
             ))
         }
+    }
+
+    /// Copies a local image into `<data_dir>/webui_custom/background.<ext>`,
+    /// removes previous copies, and stores the copied path in settings.
+    pub fn set_custom_background(&self, source: &Path) -> Result<String, String> {
+        if !source.is_file() {
+            return Err("File not found".to_string());
+        }
+        let ext = source
+            .extension()
+            .and_then(|value| value.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if !matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp") {
+            return Err("Use PNG, JPG, JPEG, or WebP".to_string());
+        }
+        let size = fs::metadata(source).map_err(|err| err.to_string())?.len();
+        if size > 10 * 1024 * 1024 {
+            return Err("Image must be 10 MB or smaller".to_string());
+        }
+        let target_dir = self.data_dir.join("webui_custom");
+        fs::create_dir_all(&target_dir).map_err(|err| err.to_string())?;
+        let target = target_dir.join(format!("background.{ext}"));
+        let same_file = source
+            .canonicalize()
+            .ok()
+            .zip(target.canonicalize().ok())
+            .is_some_and(|(left, right)| left == right);
+        if let Ok(entries) = fs::read_dir(&target_dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path == target {
+                    continue;
+                }
+                let name = entry.file_name().to_string_lossy().to_string();
+                if name.starts_with("background.") && path.is_file() {
+                    let _ = fs::remove_file(path);
+                }
+            }
+        }
+        if !same_file {
+            fs::copy(source, &target).map_err(|err| err.to_string())?;
+        }
+        let stored = target.display().to_string();
+        self.set_value("custom_background_image", &stored)?;
+        Ok(stored)
+    }
+
+    /// Clears the custom background setting and removes copied background files.
+    pub fn clear_custom_background(&self) -> Result<(), String> {
+        self.store()
+            .clear("custom_background_image")
+            .map_err(|err| format!("failed to clear setting custom_background_image: {err}"))?;
+        let target_dir = self.data_dir.join("webui_custom");
+        if let Ok(entries) = fs::read_dir(&target_dir) {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                let path = entry.path();
+                if name.starts_with("background.") && path.is_file() {
+                    let _ = fs::remove_file(path);
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Writes one setting value from its string representation.

@@ -36,22 +36,23 @@ use sff_core::recent_files::RecentFiles;
 use sff_core::steam_client::CmClient;
 use sff_core::steam_cm::SteamCmClient;
 use sff_gui::{
-    ActionOutcome, AddGameRequest, AddGameResult, AddGameService, ApiKeyTestResult, AppListResult,
-    AppUpdateStatus, AutoBackupConfig, AutoBackupResult, AutoBackupSettings, BatchImportReport,
-    CloudBackupResult, CloudSavesService, CloudStatus, CrackFixCandidate, CrackFixRequest,
-    CrackFixResult, DesktopNotification, DlcRow, DlcStatus, DlcUnlockerRequest,
-    DownloadHistoryItem, DownloadHistoryService, DriveStatus, DrmReport, FixGameRequest,
-    FixGameResult, FixService, GameUpdateResult, INSTANCE_PORT, LanguageOption, LaunchRequest,
-    LetUpdatesApplyResult, LetUpdatesHelperResult, LetUpdatesList, LibraryGame, LibraryService,
-    LinuxStatus, LocaleBundle, LocaleService, LumaCoreService, LumacoreResult, LumacoreStatus,
-    LureFixResult, ManifestUpdateReport, MultiplayerFixRequest, NotificationService,
-    OlderVersionRequest, OlderVersionResult, OlderVersionService, OnlineFixResult, ProviderPreview,
-    QueueItemView, QueueRunResult, QueueService, QueueView, RcloneCheck, RcloneRemotes, RemoveMode,
-    RemoveResult, RestoreResult, SettingField, SettingsService, ShellService, SteamAccount,
-    SteamAutoRequest, SteamAutoResult, SteamDowngradeService, SteamDowngradeStatus,
-    SteamStubResult, StorePage, StoreRequest, StoreService, StoreStatus, TcpInstanceTransport,
-    ToolsService, UriStatus, UtilityService, VdfDepotKey, forward_instance_message,
-    open_in_browser, parse_launch_args, serve_instance_messages_with_uri,
+    ActionOutcome, AddGameRequest, AddGameResult, AddGameService, ApiKeyTestResult, AppListGame,
+    AppListResult, AppUpdateStatus, AutoBackupConfig, AutoBackupResult, AutoBackupSettings,
+    BatchImportReport, CloudBackupProgress, CloudBackupResult, CloudSavesService, CloudStatus,
+    CrackFixCandidate, CrackFixRequest, CrackFixResult, DesktopNotification, DlcRow, DlcStatus,
+    DlcUnlockerRequest, DownloadHistoryItem, DownloadHistoryService, DriveStatus, DrmReport,
+    FixGameRequest, FixGameResult, FixService, GameUpdateResult, INSTANCE_PORT, LanguageOption,
+    LaunchRequest, LetUpdatesApplyResult, LetUpdatesHelperResult, LetUpdatesList, LibraryGame,
+    LibraryService, LinuxStatus, LocaleBundle, LocaleService, LumaCoreService, LumacoreResult,
+    LumacoreStatus, LureFixResult, ManifestUpdateReport, MultiplayerFixRequest,
+    NotificationService, OlderVersionRequest, OlderVersionResult, OlderVersionService,
+    OnlineFixResult, ProviderPreview, QueueItemView, QueueRunResult, QueueService, QueueView,
+    RcloneCheck, RcloneRemotes, RemoveMode, RemoveResult, RestoreResult, SettingField,
+    SettingsService, ShellService, SteamAccount, SteamAutoRequest, SteamAutoResult,
+    SteamDowngradeService, SteamDowngradeStatus, SteamStubResult, StorePage, StoreRequest,
+    StoreService, StoreStatus, TcpInstanceTransport, ToolsService, UriStatus, UtilityService,
+    VdfDepotKey, forward_instance_message, open_in_browser, parse_launch_args,
+    serve_instance_messages_with_uri,
 };
 use sff_gui::{
     AppDepotList, DepotFiletreeResult, QueueEnqueueResult, StoreDownloadOutcome,
@@ -1175,6 +1176,7 @@ async fn cloud_backup_locations(
     entries: Vec<serde_json::Value>,
     provider: String,
     dest_path: String,
+    rclone_exe: Option<String>,
 ) -> Result<CloudBackupResult, String> {
     let cloud = cloud_service_snapshot(&state)?;
     let settings = state.settings.clone();
@@ -1183,16 +1185,36 @@ async fn cloud_backup_locations(
         let log = move |line: &str| {
             let _ = log_app.emit("cloud-log", line.to_string());
         };
+        let progress_app = app.clone();
+        let progress = move |item: CloudBackupProgress| {
+            let _ = progress_app.emit("cloud-backup-progress", item);
+        };
         let dest_text = dest_path.trim().to_string();
         let dest = if dest_text.is_empty() {
             None
         } else {
             Some(PathBuf::from(&dest_text))
         };
+        let exe_override = rclone_exe
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty());
         let result = if provider.trim().eq_ignore_ascii_case("rclone") {
-            cloud.backup_locations_rclone(&entries, &dest_text, &log)?
+            cloud.backup_locations_rclone_progress(
+                &entries,
+                &dest_text,
+                exe_override,
+                &progress,
+                &log,
+            )?
         } else {
-            cloud.backup_locations(&entries, &provider, dest.as_deref(), &log)?
+            cloud.backup_locations_with_progress(
+                &entries,
+                &provider,
+                dest.as_deref(),
+                &progress,
+                &log,
+            )?
         };
         if result.ok
             && matches!(
@@ -1217,6 +1239,7 @@ async fn cloud_scan_backup_root(
     app: AppHandle,
     provider: String,
     backup_root: String,
+    rclone_exe: Option<String>,
 ) -> Result<serde_json::Value, String> {
     let cloud = cloud_service_snapshot(&state)?;
     tauri::async_runtime::spawn_blocking(move || {
@@ -1230,8 +1253,12 @@ async fn cloud_scan_backup_root(
         } else {
             Some(PathBuf::from(&root_text))
         };
+        let exe_override = rclone_exe
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty());
         let locations = if provider.trim().eq_ignore_ascii_case("rclone") {
-            cloud.scan_backup_root_rclone(&root_text, &log)?
+            cloud.scan_backup_root_rclone_for(&root_text, exe_override, &log)?
         } else {
             cloud.scan_backup_root(&provider, root.as_deref(), &log)?
         };
@@ -1257,6 +1284,7 @@ async fn cloud_restore_entry(
     app: AppHandle,
     entry: serde_json::Value,
     provider: String,
+    rclone_exe: Option<String>,
 ) -> Result<serde_json::Value, String> {
     let cloud = cloud_service_snapshot(&state)?;
     tauri::async_runtime::spawn_blocking(move || {
@@ -1264,8 +1292,12 @@ async fn cloud_restore_entry(
         let log = move |line: &str| {
             let _ = log_app.emit("cloud-log", line.to_string());
         };
+        let exe_override = rclone_exe
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty());
         if provider.trim().eq_ignore_ascii_case("rclone") {
-            cloud.restore_entry_rclone(&entry, &log)
+            cloud.restore_entry_rclone_for(&entry, exe_override, &log)
         } else {
             cloud.restore_entry(&entry, &provider, &log)
         }
@@ -1275,21 +1307,40 @@ async fn cloud_restore_entry(
 }
 
 #[tauri::command]
-fn cloud_rclone_list_remotes(state: State<'_, AppState>) -> Result<RcloneRemotes, String> {
-    Ok(cloud_service_snapshot(&state)?.rclone_list_remotes())
+fn cloud_rclone_list_remotes(
+    state: State<'_, AppState>,
+    rclone_exe: Option<String>,
+) -> Result<RcloneRemotes, String> {
+    let exe_override = rclone_exe
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    Ok(cloud_service_snapshot(&state)?.rclone_list_remotes_for(exe_override))
 }
 
 #[tauri::command]
 fn cloud_rclone_test_remote(
     state: State<'_, AppState>,
     remote: String,
+    rclone_exe: Option<String>,
 ) -> Result<RcloneCheck, String> {
-    Ok(cloud_service_snapshot(&state)?.rclone_test_remote(&remote))
+    let exe_override = rclone_exe
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    Ok(cloud_service_snapshot(&state)?.rclone_test_remote_for(&remote, exe_override))
 }
 
 #[tauri::command]
-fn cloud_rclone_open_config(state: State<'_, AppState>) -> Result<ActionOutcome, String> {
-    match cloud_service_snapshot(&state)?.open_rclone_config() {
+fn cloud_rclone_open_config(
+    state: State<'_, AppState>,
+    rclone_exe: Option<String>,
+) -> Result<ActionOutcome, String> {
+    let exe_override = rclone_exe
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    match cloud_service_snapshot(&state)?.open_rclone_config_for(exe_override) {
         Ok(()) => Ok(ActionOutcome {
             ok: true,
             message: "rclone config opened".to_string(),
@@ -1825,6 +1876,15 @@ async fn app_update_check() -> Result<AppUpdateStatus, String> {
 }
 
 #[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    let trimmed = url.trim();
+    if !trimmed.starts_with("https://") && !trimmed.starts_with("http://") {
+        return Err("only http(s) URLs are allowed".to_string());
+    }
+    open_in_browser(trimmed)
+}
+
+#[tauri::command]
 fn open_release_page(url: String) -> Result<(), String> {
     if !ShellService::is_release_url(&url) {
         return Err("invalid release URL".to_string());
@@ -2017,6 +2077,17 @@ fn applist_add(state: State<'_, AppState>, raw: String) -> Result<AppListResult,
 }
 
 #[tauri::command]
+fn applist_remove(state: State<'_, AppState>, raw: String) -> Result<AppListResult, String> {
+    Ok(utility_service_snapshot(&state)?.remove_applist_ids(&raw))
+}
+
+#[tauri::command]
+fn update_manifests_games(state: State<'_, AppState>) -> Result<Vec<AppListGame>, String> {
+    let service = service_snapshot(&state)?;
+    Ok(AddGameService::new(&service.steam_path, &state.data_dir).applist_games())
+}
+
+#[tauri::command]
 fn steam_updates_status(state: State<'_, AppState>) -> Result<String, String> {
     Ok(utility_service_snapshot(&state)?.steam_updates_state())
 }
@@ -2060,6 +2131,18 @@ fn let_updates_apply(
     allow_updates: Vec<String>,
 ) -> Result<LetUpdatesApplyResult, String> {
     Ok(utility_service_snapshot(&state)?.apply_let_updates(&allow_updates))
+}
+
+#[tauri::command]
+fn let_updates_add_game(
+    state: State<'_, AppState>,
+    app_id: String,
+) -> Result<LetUpdatesApplyResult, String> {
+    let trimmed = app_id.trim();
+    if trimmed.is_empty() || !trimmed.chars().all(|ch| ch.is_ascii_digit()) {
+        return Err("App ID must be numeric".to_string());
+    }
+    Ok(utility_service_snapshot(&state)?.add_let_updates_game(trimmed))
 }
 
 #[tauri::command]
@@ -2239,6 +2322,29 @@ fn tools_linux_enable_safe_mode(state: State<'_, AppState>) -> Result<ActionOutc
             message: err,
         }),
     }
+}
+
+#[tauri::command]
+fn settings_set_custom_background(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<String, String> {
+    state.settings.set_custom_background(Path::new(path.trim()))
+}
+
+#[tauri::command]
+fn settings_clear_custom_background(state: State<'_, AppState>) -> Result<(), String> {
+    state.settings.clear_custom_background()
+}
+
+#[tauri::command]
+fn settings_global_avatar(state: State<'_, AppState>) -> Result<String, String> {
+    Ok(fix_service_snapshot(&state)?.global_avatar_data_url())
+}
+
+#[tauri::command]
+fn settings_set_global_avatar(state: State<'_, AppState>, path: String) -> Result<(), String> {
+    fix_service_snapshot(&state)?.set_global_avatar(Path::new(path.trim()))
 }
 
 #[tauri::command]
@@ -2515,6 +2621,10 @@ fn main() {
             tools_linux_enable_safe_mode,
             settings_export,
             settings_import,
+            settings_set_custom_background,
+            settings_clear_custom_background,
+            settings_global_avatar,
+            settings_set_global_avatar,
             settings_test_ryuu_key,
             cloud_status,
             cloud_accounts,
@@ -2555,6 +2665,8 @@ fn main() {
             open_steam_url,
             applist_ids,
             applist_add,
+            applist_remove,
+            update_manifests_games,
             steam_updates_status,
             steam_updates_set,
             vdf_depot_keys,
@@ -2562,6 +2674,7 @@ fn main() {
             let_updates_set,
             let_updates_games,
             let_updates_apply,
+            let_updates_add_game,
             let_updates_helper,
             restart_steam,
             provider_preview,
@@ -2583,6 +2696,7 @@ fn main() {
             register_uri_protocol,
             unregister_uri_protocol,
             app_update_check,
+            open_external_url,
             open_release_page,
             list_settings,
             get_setting,
