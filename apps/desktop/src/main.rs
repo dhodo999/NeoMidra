@@ -1883,19 +1883,30 @@ fn show_notification(app: &AppHandle, notification: Option<DesktopNotification>)
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TrayMenuAction {
+    Show,
+    Quit,
+    Recent(usize),
+    Ignore,
+}
+
+fn parse_tray_menu_action(id: &str) -> TrayMenuAction {
+    match id {
+        "tray-show" => TrayMenuAction::Show,
+        "tray-quit" => TrayMenuAction::Quit,
+        _ => id
+            .strip_prefix("tray-recent-")
+            .and_then(|raw| raw.parse::<usize>().ok())
+            .map(TrayMenuAction::Recent)
+            .unwrap_or(TrayMenuAction::Ignore),
+    }
+}
+
 fn setup_tray(app: &mut tauri::App) -> tauri::Result<()> {
     let data_dir = app.state::<AppState>().data_dir.clone();
-    let show_item = MenuItemBuilder::with_id("tray-show", "Show SteaMidra")
-        .handler(|item, _| focus_main_window(item.app_handle()))
-        .build(app)?;
-    let quit_item = MenuItemBuilder::with_id("tray-quit", "Quit SteaMidra")
-        .handler(|item, _| {
-            if let Some(state) = item.app_handle().try_state::<AppState>() {
-                state.quitting.store(true, Ordering::SeqCst);
-            }
-            item.app_handle().exit(0);
-        })
-        .build(app)?;
+    let show_item = MenuItemBuilder::with_id("tray-show", "Show SteaMidra").build(app)?;
+    let quit_item = MenuItemBuilder::with_id("tray-quit", "Quit SteaMidra").build(app)?;
     let mut recent_menu = SubmenuBuilder::new(app, "Recent Games");
     let recent = RecentFiles::open(data_dir.join("recent_files.json"))
         .ok()
@@ -1913,17 +1924,8 @@ fn setup_tray(app: &mut tauri::App) -> tauri::Result<()> {
                 .and_then(|name| name.to_str())
                 .unwrap_or("Recent file")
                 .to_string();
-            let path_text = path.display().to_string();
-            let item = MenuItemBuilder::with_id(format!("tray-recent-{index}"), label)
-                .handler(move |item, _| {
-                    deliver_launch_request(
-                        item.app_handle(),
-                        LaunchRequest::File {
-                            path: path_text.clone(),
-                        },
-                    );
-                })
-                .build(app)?;
+            let item =
+                MenuItemBuilder::with_id(format!("tray-recent-{index}"), label).build(app)?;
             recent_menu = recent_menu.item(&item);
         }
     }
@@ -1941,6 +1943,35 @@ fn setup_tray(app: &mut tauri::App) -> tauri::Result<()> {
         .tooltip("SteaMidra")
         .menu(&menu)
         .show_menu_on_left_click(false)
+        .on_menu_event(
+            |app, event| match parse_tray_menu_action(event.id().as_ref()) {
+                TrayMenuAction::Show => focus_main_window(app),
+                TrayMenuAction::Quit => {
+                    if let Some(state) = app.try_state::<AppState>() {
+                        state.quitting.store(true, Ordering::SeqCst);
+                    }
+                    app.exit(0);
+                }
+                TrayMenuAction::Recent(index) => {
+                    let Some(state) = app.try_state::<AppState>() else {
+                        return;
+                    };
+                    let recent = RecentFiles::open(state.data_dir.join("recent_files.json"))
+                        .ok()
+                        .and_then(|files| files.get_all().ok())
+                        .unwrap_or_default();
+                    if let Some(path) = recent.into_iter().take(5).nth(index) {
+                        deliver_launch_request(
+                            app,
+                            LaunchRequest::File {
+                                path: path.display().to_string(),
+                            },
+                        );
+                    }
+                }
+                TrayMenuAction::Ignore => {}
+            },
+        )
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {
                 button: MouseButton::Left,
@@ -2561,5 +2592,25 @@ fn main() {
     if let Err(err) = result {
         eprintln!("SteaMidra desktop failed: {err}");
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{TrayMenuAction, parse_tray_menu_action};
+
+    #[test]
+    fn tray_menu_actions_map_from_ids() {
+        assert_eq!(parse_tray_menu_action("tray-show"), TrayMenuAction::Show);
+        assert_eq!(parse_tray_menu_action("tray-quit"), TrayMenuAction::Quit);
+        assert_eq!(
+            parse_tray_menu_action("tray-recent-2"),
+            TrayMenuAction::Recent(2)
+        );
+        assert_eq!(
+            parse_tray_menu_action("tray-recent-none"),
+            TrayMenuAction::Ignore
+        );
+        assert_eq!(parse_tray_menu_action("other"), TrayMenuAction::Ignore);
     }
 }
