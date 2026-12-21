@@ -59,7 +59,7 @@ pub use older_version::{
     OlderVersionDeps, OlderVersionRequest, OlderVersionResult, OlderVersionService,
 };
 pub use queue::{QueueEnqueueResult, QueueItemView, QueueRunResult, QueueService, QueueView};
-pub use settings::{SettingField, SettingsService};
+pub use settings::{LegacyDataCandidate, LegacyImportReport, SettingField, SettingsService};
 pub use shell::{
     AppUpdateStatus, INSTANCE_PORT, LaunchRequest, ShellService, SystemUriRegistry,
     TcpInstanceTransport, UriRegistry, UriStatus, dispatch_instance_message_with_uri,
@@ -73,8 +73,8 @@ pub use store_download::{
 pub use tools::{DlcStatus, DlcUnlockerRequest, LinuxStatus, LinuxStatusOptions, ToolsService};
 pub use utility::{
     ActionOutcome, ApiKeyTestResult, AppListResult, LetUpdatesApplyResult, LetUpdatesGame,
-    LetUpdatesHelperResult, LetUpdatesList, LuaMigrationCheck, LuaMigrationResult, ProviderPreview,
-    RestartHooks, UtilityService, VdfDepotKey,
+    LetUpdatesHelperResult, LetUpdatesList, LuaMigrationCheck, LuaMigrationResult,
+    ProviderCacheStatus, ProviderPreview, RestartHooks, UtilityService, VdfDepotKey,
 };
 
 use std::collections::{BTreeMap, BTreeSet};

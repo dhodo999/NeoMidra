@@ -576,3 +576,55 @@ fn utility_service_requests_ryuu_branch_with_saved_premium_key() {
         Err("Select a non-public branch first.".to_string())
     );
 }
+
+#[test]
+fn utility_service_reports_provider_cache_status() {
+    let tmp = TempDir::new("provider-status");
+    let steam = tmp.path().join("steam");
+    let data = tmp.path().join("data");
+    let service = UtilityService::new(&steam, &data);
+    let initial = service.provider_cache_status(1_000);
+    assert!(!initial.available);
+    assert_eq!(initial.size_bytes, 0);
+    assert_eq!(initial.last_attempt_at, 0);
+    assert_eq!(initial.last_success_at, 0);
+    assert!(initial.due);
+    assert_eq!(initial.interval_seconds, 6 * 60 * 60);
+
+    fs::create_dir_all(data.join("provider_cache")).unwrap();
+    fs::write(
+        data.join("provider_cache").join("fallback_depotkeys.json"),
+        b"{\"730\":{}}",
+    )
+    .unwrap();
+    let store = sff_core::settings::SettingsStore::new(
+        data.join("settings.bin"),
+        data.join(".sff_encryption_key"),
+    );
+    store
+        .set(
+            "provider_last_update_attempt",
+            rmpv::Value::String("5000".into()),
+        )
+        .unwrap();
+    store
+        .set(
+            "provider_last_update_success",
+            rmpv::Value::String("5000".into()),
+        )
+        .unwrap();
+    store
+        .set(
+            "provider_last_update_error",
+            rmpv::Value::String("old error".into()),
+        )
+        .unwrap();
+    let status = service.provider_cache_status(6_000);
+    assert!(status.available);
+    assert!(status.size_bytes > 0);
+    assert_eq!(status.last_attempt_at, 5_000);
+    assert_eq!(status.last_success_at, 5_000);
+    assert_eq!(status.last_error, "old error");
+    assert!(!status.due);
+    assert!(service.provider_cache_status(100_000).due);
+}

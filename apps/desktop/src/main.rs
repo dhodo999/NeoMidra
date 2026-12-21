@@ -43,13 +43,14 @@ use sff_gui::{
     DesktopNotification, DlcRow, DlcStatus, DlcUnlockerRequest, DownloadHistoryItem,
     DownloadHistoryService, DriveStatus, DrmReport, FixGameRequest, FixGameResult, FixService,
     GameUpdateResult, GseIdentity, INSTANCE_PORT, LanguageOption, LaunchRequest,
-    LetUpdatesApplyResult, LetUpdatesHelperResult, LetUpdatesList, LibraryGame, LibraryService,
-    LinuxStatus, LocaleBundle, LocaleService, LuaMigrationCheck, LuaMigrationResult,
-    LumaCoreService, LumacoreResult, LumacoreStatus, LureFixResult, ManifestUpdateReport,
-    MultiplayerFixRequest, NotificationService, OlderVersionRequest, OlderVersionResult,
-    OlderVersionService, OnlineFixResult, ProviderPreview, QueueItemView, QueueRunResult,
-    QueueService, QueueView, RcloneCheck, RcloneRemotes, RemoveMode, RemoveResult, RestoreResult,
-    SettingField, SettingsService, ShellService, SteamAccount, SteamAutoRequest, SteamAutoResult,
+    LegacyDataCandidate, LegacyImportReport, LetUpdatesApplyResult, LetUpdatesHelperResult,
+    LetUpdatesList, LibraryGame, LibraryService, LinuxStatus, LocaleBundle, LocaleService,
+    LuaMigrationCheck, LuaMigrationResult, LumaCoreService, LumacoreResult, LumacoreStatus,
+    LureFixResult, ManifestUpdateReport, MultiplayerFixRequest, NotificationService,
+    OlderVersionRequest, OlderVersionResult, OlderVersionService, OnlineFixResult,
+    ProviderCacheStatus, ProviderPreview, QueueItemView, QueueRunResult, QueueService, QueueView,
+    RcloneCheck, RcloneRemotes, RemoveMode, RemoveResult, RestoreResult, SettingField,
+    SettingsService, ShellService, SteamAccount, SteamAutoRequest, SteamAutoResult,
     SteamDowngradeService, SteamDowngradeStatus, SteamStubResult, StorePage, StoreRequest,
     StoreService, StoreStatus, TcpInstanceTransport, ToolsService, UriStatus, UtilityService,
     VdfDepotKey, forward_instance_message, open_in_browser, parse_launch_args,
@@ -1493,6 +1494,21 @@ fn store_download_service(state: &State<'_, AppState>) -> Result<StoreDownloadSe
 }
 
 #[tauri::command]
+async fn store_game_platforms(
+    state: State<'_, AppState>,
+    app_id: String,
+) -> Result<Vec<String>, String> {
+    let service = store_download_service(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let http = ReqwestClient::new()
+            .map_err(|err| format!("could not initialize HTTP client: {err}"))?;
+        Ok(service.app_platforms(&app_id, &http))
+    })
+    .await
+    .map_err(|err| format!("platform list failed: {err}"))?
+}
+
+#[tauri::command]
 async fn store_game_branches(
     state: State<'_, AppState>,
     app_id: String,
@@ -2126,6 +2142,27 @@ fn applist_add(state: State<'_, AppState>, raw: String) -> Result<AppListResult,
 }
 
 #[tauri::command]
+fn legacy_data_candidates(state: State<'_, AppState>) -> Result<Vec<LegacyDataCandidate>, String> {
+    Ok(state.settings.legacy_data_candidates())
+}
+
+#[tauri::command]
+fn import_legacy_data(
+    state: State<'_, AppState>,
+    source: String,
+    overwrite: Option<bool>,
+) -> Result<LegacyImportReport, String> {
+    state
+        .settings
+        .import_legacy_data(Path::new(source.trim()), overwrite.unwrap_or(false))
+}
+
+#[tauri::command]
+fn provider_cache_status(state: State<'_, AppState>) -> Result<ProviderCacheStatus, String> {
+    Ok(utility_service_snapshot(&state)?.provider_cache_status(unix_now_secs()))
+}
+
+#[tauri::command]
 fn check_lua_folder_migration(state: State<'_, AppState>) -> Result<LuaMigrationCheck, String> {
     Ok(utility_service_snapshot(&state)?.check_lua_folder_migration())
 }
@@ -2734,6 +2771,7 @@ fn main() {
             store_browse,
             store_cover,
             store_app_depots,
+            store_game_platforms,
             store_game_branches,
             ryuu_request_branch,
             store_depot_filetree,
@@ -2745,6 +2783,9 @@ fn main() {
             applist_ids,
             applist_add,
             applist_remove,
+            legacy_data_candidates,
+            import_legacy_data,
+            provider_cache_status,
             check_lua_folder_migration,
             migrate_lua_folder,
             lua_folder_migration_dismiss,

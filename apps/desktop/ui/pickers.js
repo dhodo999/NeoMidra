@@ -116,6 +116,10 @@
       directory: false,
       filters: [VDF_FILTER, ALL_FILES_FILTER],
     },
+    "legacy-import-path": {
+      title: "Select Legacy SteaMidra Folder",
+      directory: true,
+    },
     "theme-background-input": {
       title: "Select Background Image",
       directory: false,

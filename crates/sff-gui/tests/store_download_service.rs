@@ -37,6 +37,7 @@ use sff_core::manifest::{
     PROTOBUF_METADATA_MAGIC, PROTOBUF_PAYLOAD_MAGIC, PROTOBUF_SIGNATURE_MAGIC,
 };
 use sff_core::steam_client::appinfo_http_url;
+use sff_core::steam_store::store_platforms_url;
 use sff_gui::{
     AddGameSource, DownloadHistoryService, QueueService, StoreDownloadRequest, StoreDownloadService,
 };
@@ -545,4 +546,24 @@ fn store_download_service_reads_ryuu_branches_and_refreshes_cache() {
     let refreshed = service.app_branches("730", &http, true);
     assert_eq!(refreshed.len(), 2);
     assert_eq!(http.request_count(), 2);
+}
+
+#[test]
+fn store_download_service_reads_app_platforms() {
+    let tmp = TempDir::new("platforms");
+    let service = StoreDownloadService::new(tmp.path().join("steam"), tmp.path().join("data"));
+    let http = FakeHttp::new().route(
+        &store_platforms_url(&[730]),
+        200,
+        &json!({"response": {"store_items": [
+            {"appid": 730, "platforms": {"windows": true, "steamos_linux": true}}
+        ]}})
+        .to_string(),
+    );
+    assert_eq!(
+        service.app_platforms("730", &http),
+        vec!["linux".to_string(), "windows".to_string()]
+    );
+    assert!(service.app_platforms("bad", &http).is_empty());
+    assert!(service.app_platforms("999", &FakeHttp::new()).is_empty());
 }

@@ -21,6 +21,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+pub use sff_core::legacy_import::LegacyImportReport;
+use sff_core::legacy_import::{self, is_legacy_data_dir, summarize_legacy_data};
 use sff_core::settings::{SettingsStore as CoreSettingsStore, json_to_value, value_to_json};
 use sff_core::settings_keys::{SETTINGS, SettingKind, find};
 
@@ -37,6 +39,23 @@ pub struct SettingField {
     pub kind: String,
     /// Current string value; secrets are masked as `[ENCRYPTED]`.
     pub value: String,
+}
+
+/// Detected legacy SteaMidra data folder that can be imported.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct LegacyDataCandidate {
+    /// Folder path.
+    pub path: String,
+    /// Human-readable label (folder name or path).
+    pub label: String,
+    /// Total files across known legacy entries.
+    pub files: usize,
+    /// True when `settings.bin` is present.
+    pub has_settings: bool,
+    /// Number of files under `saved_lua`.
+    pub saved_lua: usize,
+    /// Number of files under `manifests`.
+    pub manifests: usize,
 }
 
 /// Reads and writes preferences under `<data_dir>/settings.bin`.
@@ -149,6 +168,87 @@ impl SettingsService {
                 report.errors.join("; ")
             ))
         }
+    }
+
+    fn default_legacy_dirs(&self) -> Vec<PathBuf> {
+        let mut roots = Vec::new();
+        if let Some(value) = std::env::var_os("STEAMIDRA_LEGACY_DIR") {
+            let path = PathBuf::from(value);
+            if !path.as_os_str().is_empty() {
+                roots.push(path);
+            }
+        }
+        #[cfg(windows)]
+        {
+            if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+                roots.push(PathBuf::from(&local).join("SteaMidra"));
+                roots.push(PathBuf::from(local).join("Programs").join("SteaMidra"));
+            }
+        }
+        if let Ok(exe) = std::env::current_exe()
+            && let Some(parent) = exe.parent()
+        {
+            roots.push(parent.to_path_buf());
+        }
+        if let Ok(cwd) = std::env::current_dir() {
+            roots.push(cwd);
+        }
+        if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+            roots.push(PathBuf::from(home).join("SteaMidra"));
+        }
+        roots
+    }
+
+    /// Detects legacy SteaMidra data folders that differ from `data_dir`.
+    pub fn legacy_data_candidates(&self) -> Vec<LegacyDataCandidate> {
+        let roots = self.default_legacy_dirs();
+        self.legacy_data_candidates_with(&roots)
+    }
+
+    /// Candidate scan over explicit roots (tests and callers with known paths).
+    pub fn legacy_data_candidates_with(&self, roots: &[PathBuf]) -> Vec<LegacyDataCandidate> {
+        let target_real = self
+            .data_dir
+            .canonicalize()
+            .unwrap_or_else(|_| self.data_dir.clone());
+        let mut out = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for root in roots {
+            if !is_legacy_data_dir(root) {
+                continue;
+            }
+            let real = root.canonicalize().unwrap_or_else(|_| root.clone());
+            if real == target_real || !seen.insert(real) {
+                continue;
+            }
+            let summary = summarize_legacy_data(root);
+            if summary.files == 0 {
+                continue;
+            }
+            out.push(LegacyDataCandidate {
+                path: root.display().to_string(),
+                label: root
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or("legacy")
+                    .to_string(),
+                files: summary.files,
+                has_settings: summary.has_settings,
+                saved_lua: summary.saved_lua,
+                manifests: summary.manifests,
+            });
+        }
+        out
+    }
+
+    /// Copies known legacy files and folders into the active data directory.
+    pub fn import_legacy_data(
+        &self,
+        source: &Path,
+        overwrite: bool,
+    ) -> Result<LegacyImportReport, String> {
+        legacy_import::import_legacy_data(source, &self.data_dir, overwrite)
+            .map_err(|err| err.to_string())
     }
 
     /// Copies a local image into `<data_dir>/webui_custom/background.<ext>`,

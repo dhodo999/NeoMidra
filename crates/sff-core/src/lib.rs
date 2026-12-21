@@ -77,6 +77,7 @@ pub mod install_guard;
 pub mod integrity;
 pub mod keyboard_shortcuts;
 pub mod launch_options;
+pub mod legacy_import;
 pub mod library;
 pub mod library_scanner;
 pub mod linux_download;

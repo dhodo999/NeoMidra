@@ -55,6 +55,25 @@ pub struct AppListResult {
     pub removed: usize,
 }
 
+/// Provider depot-key cache status for the Store/Tools views.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ProviderCacheStatus {
+    /// True when a provider cache/database file exists.
+    pub available: bool,
+    /// Largest existing provider file size in bytes.
+    pub size_bytes: u64,
+    /// Last update attempt unix timestamp, 0 when never attempted.
+    pub last_attempt_at: u64,
+    /// Last successful update unix timestamp, 0 when unknown.
+    pub last_success_at: u64,
+    /// Last update error, empty on success.
+    pub last_error: String,
+    /// True when the cache is due for a refresh.
+    pub due: bool,
+    /// Auto-refresh interval in seconds.
+    pub interval_seconds: u64,
+}
+
 /// Lua folder migration scan result (`Steam/config/lua`).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct LuaMigrationCheck {
@@ -402,6 +421,44 @@ impl UtilityService {
             .flatten()
             .unwrap_or_default();
         sff_core::endpoints::ryuu_request_branch(http, app_id, branch, &key)
+    }
+
+    /// Reads the provider cache state and local provider file availability.
+    pub fn provider_cache_status(&self, now: u64) -> ProviderCacheStatus {
+        let state = sff_core::lua_provider::provider_update_state(&self.settings_store(), now);
+        let paths = sff_core::lua_provider::local_provider_candidates(&self.data_dir);
+        let mut available = false;
+        let mut size_bytes = 0u64;
+        for path in paths {
+            if let Ok(meta) = fs::metadata(&path)
+                && meta.is_file()
+            {
+                available = true;
+                size_bytes = size_bytes.max(meta.len());
+            }
+        }
+        let number = |key: &str| -> u64 {
+            state
+                .get(key)
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(0)
+        };
+        ProviderCacheStatus {
+            available,
+            size_bytes,
+            last_attempt_at: number("last_attempt_at"),
+            last_success_at: number("last_success_at"),
+            last_error: state
+                .get("last_error")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+            due: state
+                .get("due")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(true),
+            interval_seconds: number("interval_seconds"),
+        }
     }
 
     /// Tests the saved Ryuu reseller key (or premium API key when

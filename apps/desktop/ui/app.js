@@ -52,6 +52,11 @@ const settingsPanelTheme = document.getElementById("settings-panel-theme");
 const settingsPanelGeneral = document.getElementById("settings-panel-general");
 const settingsPanelAbout = document.getElementById("settings-panel-about");
 const settingsExportPath = document.getElementById("settings-export-path");
+const legacyImportPath = document.getElementById("legacy-import-path");
+const legacyImportDetect = document.getElementById("legacy-import-detect");
+const legacyImportRun = document.getElementById("legacy-import-run");
+const legacyImportOverwrite = document.getElementById("legacy-import-overwrite");
+const legacyImportStatus = document.getElementById("legacy-import-status");
 const settingsExport = document.getElementById("settings-export");
 const settingsImportPath = document.getElementById("settings-import-path");
 const settingsImport = document.getElementById("settings-import");
@@ -336,6 +341,7 @@ const storeConnect = document.getElementById("store-connect");
 const storeDisconnect = document.getElementById("store-disconnect");
 const storeCategories = document.getElementById("store-categories");
 const storeSummary = document.getElementById("store-summary");
+const storeProviderStatus = document.getElementById("store-provider-status");
 const storeGrid = document.getElementById("store-grid");
 const storePrev = document.getElementById("store-prev");
 const storeNext = document.getElementById("store-next");
@@ -567,6 +573,13 @@ const storeCustomPicks = new Map();
 let storeDownloadGame = null;
 let storeDownloadRunning = false;
 let storeDownloadBranchesAppId = "";
+let legacyImportChecked = false;
+const STORE_TARGET_OS_OPTIONS = [
+  { value: "windows", label: "Windows" },
+  { value: "linux", label: "Linux" },
+  { value: "all", label: "All depots" },
+  { value: "custom", label: "Custom depots..." },
+];
 let storeDepotList = [];
 let storeDepotAppId = "";
 let storeDepotGameName = "";
@@ -2360,6 +2373,8 @@ function renderSettingsPanels() {
   settingsPanelAbout.hidden = currentSettingsTab !== "updates";
   if (gbeIdentityPanel) gbeIdentityPanel.hidden = currentSettingsTab !== "paths";
   if (providerKeysPanel) providerKeysPanel.hidden = currentSettingsTab !== "paths";
+  const legacyImportPanel = document.getElementById("legacy-import-panel");
+  if (legacyImportPanel) legacyImportPanel.hidden = currentSettingsTab !== "paths";
   settingsTabs.querySelectorAll(".settings-tab").forEach((tab) => {
     tab.classList.toggle("active", tab.dataset.settingsTab === currentSettingsTab);
   });
@@ -2702,6 +2717,61 @@ function handleTutorialBack() {
   renderTutorialStep();
 }
 
+async function detectLegacyImportCandidates(announce) {
+  if (!invoke || !legacyImportStatus) return;
+  try {
+    const candidates = (await invoke("legacy_data_candidates")) || [];
+    if (!candidates.length) {
+      if (announce) {
+        legacyImportStatus.textContent = "No legacy SteaMidra data folder detected.";
+        showToast("No legacy SteaMidra data folder detected");
+      } else if (!legacyImportStatus.textContent.trim() || legacyImportStatus.textContent === "No legacy data selected.") {
+        legacyImportStatus.textContent = "No legacy SteaMidra data folder detected.";
+      }
+      return;
+    }
+    const first = candidates[0];
+    if (!legacyImportPath.value.trim()) legacyImportPath.value = first.path;
+    legacyImportStatus.textContent = `Found legacy data at ${first.path} (${first.files} file(s))`;
+    if (announce) showToast(`Found legacy data (${candidates.length} folder(s))`);
+  } catch (err) {
+    legacyImportStatus.textContent = `Legacy detection failed: ${err}`;
+  }
+}
+
+async function handleLegacyImport() {
+  if (!invoke || !legacyImportPath) return;
+  const source = legacyImportPath.value.trim();
+  if (!source) {
+    showToast("Select a legacy SteaMidra data folder first");
+    return;
+  }
+  legacyImportRun.disabled = true;
+  legacyImportStatus.textContent = "Importing legacy data...";
+  try {
+    const report = await invoke("import_legacy_data", {
+      source,
+      overwrite: Boolean(legacyImportOverwrite && legacyImportOverwrite.checked),
+    });
+    const parts = [`Imported ${report.imported_files} file(s)`];
+    if (report.skipped_files) parts.push(`skipped ${report.skipped_files}`);
+    if (report.errors && report.errors.length) parts.push(`${report.errors.length} error(s)`);
+    const message = parts.join(", ");
+    legacyImportStatus.textContent = message;
+    showToast(message);
+    if (report.imported_files > 0 || (report.errors && report.errors.length)) {
+      await loadSettings();
+      await loadLibrary();
+      await refreshRecentFiles();
+    }
+  } catch (err) {
+    legacyImportStatus.textContent = `Import failed: ${err}`;
+    showToast(`Legacy import failed: ${err}`);
+  } finally {
+    legacyImportRun.disabled = false;
+  }
+}
+
 async function loadSettings() {
   if (!invoke) return;
   settingsList.replaceChildren();
@@ -2721,6 +2791,10 @@ async function loadSettings() {
     await loadAutoBackupSettings();
     fillProviderKeyInputs();
     await loadGlobalAvatar();
+    if (!legacyImportChecked) {
+      legacyImportChecked = true;
+      await detectLegacyImportCandidates(false);
+    }
   } catch (err) {
     settingsList.replaceChildren();
     const error = document.createElement("p");
@@ -4007,6 +4081,35 @@ function appendStoreLog(line) {
   recordGlobalLog(text, "store");
 }
 
+function formatProviderTime(epoch) {
+  const seconds = Number(epoch || 0);
+  if (!seconds) return "never";
+  try {
+    return new Date(seconds * 1000).toLocaleString();
+  } catch (err) {
+    return "unknown";
+  }
+}
+
+async function loadProviderCacheStatus() {
+  if (!invoke || !storeProviderStatus) return;
+  try {
+    const data = await invoke("provider_cache_status");
+    const cacheLabel = data.available
+      ? `Depot keys: ready (${Number(data.size_bytes || 0).toLocaleString()} bytes)`
+      : "Depot key cache: unavailable";
+    const parts = [
+      cacheLabel,
+      `last attempt ${formatProviderTime(data.last_attempt_at)}`,
+      `last success ${formatProviderTime(data.last_success_at)}`,
+    ];
+    if (data.last_error) parts.push(`last error: ${data.last_error}`);
+    storeProviderStatus.textContent = parts.join(" • ");
+  } catch (err) {
+    storeProviderStatus.textContent = `Provider cache status failed: ${err}`;
+  }
+}
+
 function renderStoreStatus(status) {
   const data = status || {};
   storeStatus.textContent = `${data.games || 0} games · ${data.names || 0} names · ${data.dlc_names || 0} DLC names · Hubcap ${data.has_hubcap ? "connected" : "not connected"}`;
@@ -4514,6 +4617,49 @@ async function handleStoreRequestBranch() {
   }
 }
 
+function setStoreTargetOsOptions(platforms) {
+  if (!storeDownloadTargetOs) return;
+  const supported = (Array.isArray(platforms) ? platforms : []).filter(
+    (value) => value === "windows" || value === "linux"
+  );
+  const allowed = new Set(["all", "custom"]);
+  if (supported.length) {
+    for (const platform of supported) allowed.add(platform);
+  }
+  const options = STORE_TARGET_OS_OPTIONS.filter(
+    (option) => supported.length === 0 || allowed.has(option.value)
+  );
+  const current = storeDownloadTargetOs.value;
+  storeDownloadTargetOs.replaceChildren();
+  for (const option of options) {
+    const item = document.createElement("option");
+    item.value = option.value;
+    item.textContent = option.label;
+    storeDownloadTargetOs.appendChild(item);
+  }
+  if (options.some((option) => option.value === current)) {
+    storeDownloadTargetOs.value = current;
+  } else {
+    const preferred = appPlatform === "linux" ? "linux" : "windows";
+    if (supported.includes(preferred)) storeDownloadTargetOs.value = preferred;
+    else if (supported[0]) storeDownloadTargetOs.value = supported[0];
+    else if (options[0]) storeDownloadTargetOs.value = options[0].value;
+  }
+}
+
+async function loadStoreDownloadPlatforms(game) {
+  if (!invoke || !game) return;
+  const requested = String(game.app_id);
+  try {
+    const platforms = await invoke("store_game_platforms", { appId: requested });
+    if (!storeDownloadGame || storeDownloadGame.app_id !== requested) return;
+    setStoreTargetOsOptions(platforms);
+    updateStoreDownloadSummary();
+  } catch (err) {
+    console.debug("store platform lookup failed", err);
+  }
+}
+
 function syncStoreDownloadSourceFields() {
   const source = storeDownloadSource.value;
   const ryuu = source === "ryuu";
@@ -4571,6 +4717,7 @@ function openStoreDownloadModal(game) {
   storeDownloadBranchesAppId = "";
   populateStoreDownloadBranches([]);
   if (storeDownloadCrackBanner) storeDownloadCrackBanner.hidden = true;
+  setStoreTargetOsOptions([]);
   storeDownloadTargetOs.value = appPlatform === "linux" ? "linux" : "windows";
   storeDownloadDestination.value = "";
   storeDownloadUseCm.checked = true;
@@ -4583,6 +4730,7 @@ function openStoreDownloadModal(game) {
   updateStoreDownloadButtons();
   storeDownloadModal.hidden = false;
   loadStoreDownloadCrackBanner(storeDownloadGame);
+  loadStoreDownloadPlatforms(storeDownloadGame);
 }
 
 function closeStoreDownloadModal() {
@@ -5047,6 +5195,7 @@ function initStoreView() {
   updateStoreSelectionUi();
   renderStore();
   loadStoreStatus();
+  loadProviderCacheStatus();
   loadStoreSettings().then(() => {
     if (!storeState.loaded) loadStore();
     else renderStore();
@@ -6285,6 +6434,7 @@ async function runUtilityAction(label, command, args = {}) {
   } finally {
     utilityBusy = false;
     await loadToolsUtilityStatus();
+    await loadProviderCacheStatus();
   }
 }
 
@@ -7135,6 +7285,10 @@ async function init() {
   }
   settingsExport.addEventListener("click", handleSettingsExport);
   settingsImport.addEventListener("click", handleSettingsImport);
+  if (legacyImportDetect) {
+    legacyImportDetect.addEventListener("click", () => detectLegacyImportCandidates(true));
+  }
+  if (legacyImportRun) legacyImportRun.addEventListener("click", handleLegacyImport);
   settingsTestRyuu.addEventListener("click", () => handleSettingsKeyTest(false));
   settingsTestRyuuApi.addEventListener("click", () => handleSettingsKeyTest(true));
   autobackupProvider.addEventListener("change", syncAutoBackupFields);

@@ -145,6 +145,10 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
   destination/CM toggles, and Add to Library or Native Download actions.
 - Choosing Ryuu loads Steam branches from appinfo, with Refresh branches and
   Request branch controls and the selected branch passed to the Ryuu source.
+- The Target OS picker is filtered to the game's actual Steam platforms (Windows/
+  Linux/All/Custom), keeping the current OS when supported. The Store view also
+  shows the provider depot-key cache status (ready/unavailable, size, last
+  attempt/success and last error) and refreshes after Tools cache actions.
 - Opening the modal checks CrakFiles for the game and shows a crack banner; when the
   crack build differs from the latest cached build it offers Download Older Version
   (pre-filling App ID, Build ID and name in the Older Version view) plus a Crack
@@ -242,6 +246,12 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
 - Custom background images are copied into the data folder (`webui_custom/`) with
   size/format validation, and Updates & About offers Replay tutorial backed by
   `tutorial.js` with step highlighting across views.
+- Paths & Keys includes Import legacy SteaMidra data: detects a legacy data folder
+  (`%LOCALAPPDATA%/SteaMidra`, folder beside the executable, `STEAMIDRA_LEGACY_DIR`
+  or manual picker), reports file/saved-Lua/manifest counts, and copies known data
+  (settings + encryption key, recent files, queues/history, caches, provider keys,
+  saved Lua, manifests, store metadata, custom appearance) with an optional overwrite
+  toggle and per-file skip/error reporting.
 - Export/import versioned settings JSON (secrets excluded from exports by default)
   and test saved Ryuu reseller/API keys against the probe endpoint.
 - Saving a valid Steam path updates the live library service. Data directory is

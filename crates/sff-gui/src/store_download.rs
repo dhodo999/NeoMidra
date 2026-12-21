@@ -217,6 +217,16 @@ impl StoreDownloadService {
         provider.get_single_app_info_http_only(http, app_id)
     }
 
+    /// Lists supported OS tags for an app (`windows`, `linux`, `macos`).
+    pub fn app_platforms(&self, app_id: &str, http: &dyn HttpClient) -> Vec<String> {
+        let Ok(aid) = app_id.trim().parse::<i64>() else {
+            return Vec::new();
+        };
+        sff_core::steam_store::fetch_store_platforms_batch(http, &[aid])
+            .remove(&aid)
+            .unwrap_or_default()
+    }
+
     /// Lists Steam branches for an app from the appinfo cache/HTTP mirror.
     pub fn app_branches(
         &self,

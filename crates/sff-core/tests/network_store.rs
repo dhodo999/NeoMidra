@@ -41,9 +41,10 @@ use sff_core::pixeldrain::{
     save_cached_proxies, validate_archive,
 };
 use sff_core::steam_store::{
-    app_details_url, fetch_store_items_batch, get_app_details, get_app_name_from_store,
-    get_dlc_list, get_dlc_names, get_game_name_with, load_official_items_cache,
-    save_official_items_cache, search_store, store_items_url, store_page_url, store_search_url,
+    app_details_url, fetch_store_items_batch, fetch_store_platforms_batch, get_app_details,
+    get_app_name_from_store, get_dlc_list, get_dlc_names, get_game_name_with,
+    load_official_items_cache, parse_store_platforms, save_official_items_cache, search_store,
+    store_items_url, store_page_url, store_platforms_url, store_search_url,
 };
 
 fn write_file(path: &Path, bytes: &[u8]) {
@@ -498,4 +499,32 @@ fn steam_store_resolves_batch_items_and_searches_official_names() {
     save_official_items_cache(tmp.path(), &cache).unwrap();
     let loaded = load_official_items_cache(tmp.path());
     assert_eq!(loaded.get(&4150720).unwrap().name, "Drunken Goddess Reflux");
+}
+
+#[test]
+fn steam_store_platforms_batch_extracts_os_tags() {
+    let url = store_platforms_url(&[730, 440]);
+    assert!(url.contains("include_platforms"));
+    let http = FakeHttp::new().route(
+        &url,
+        200,
+        json!({"response": {"store_items": [
+            {"appid": 730, "platforms": {"windows": true, "mac": true, "steamos_linux": true}},
+            {"appid": 440, "platforms": {"linux": true}}
+        ]}})
+        .to_string(),
+    );
+    let platforms = fetch_store_platforms_batch(&http, &[730, 440]);
+    assert_eq!(
+        platforms.get(&730),
+        Some(&vec![
+            "linux".to_string(),
+            "macos".to_string(),
+            "windows".to_string()
+        ])
+    );
+    assert_eq!(platforms.get(&440), Some(&vec!["linux".to_string()]));
+    assert!(fetch_store_platforms_batch(&FakeHttp::new(), &[730]).is_empty());
+    assert!(fetch_store_platforms_batch(&http, &[0, -5]).is_empty());
+    assert!(parse_store_platforms(&json!({})).is_empty());
 }

@@ -320,6 +320,88 @@ pub fn fetch_store_items_batch(
     out
 }
 
+/// URL for the batched Steam Store `GetItems` platform request.
+pub fn store_platforms_url(app_ids: &[i64]) -> String {
+    let payload = json!({
+        "ids": app_ids.iter().map(|id| json!({"appid": id})).collect::<Vec<_>>(),
+        "context": {"language": "english", "country_code": "US"},
+        "data_request": {
+            "include_assets": false,
+            "include_platforms": true,
+            "include_basic_info": false,
+            "include_release": false
+        }
+    });
+    format!(
+        "https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json={}",
+        percent_encode(&payload.to_string())
+    )
+}
+
+/// Extracts sorted lowercase OS tags (`linux`, `macos`, `windows`) per app.
+pub fn parse_store_platforms(data: &Value) -> BTreeMap<i64, Vec<String>> {
+    let mut out = BTreeMap::new();
+    let Some(items) = data
+        .get("response")
+        .and_then(|response| response.get("store_items"))
+        .and_then(Value::as_array)
+    else {
+        return out;
+    };
+    for item in items {
+        let Some(app_id) = item.get("appid").and_then(Value::as_i64) else {
+            continue;
+        };
+        if app_id <= 0 {
+            continue;
+        }
+        let platforms = item.get("platforms").and_then(Value::as_object);
+        let mut tags = Vec::new();
+        if let Some(platforms) = platforms {
+            if platforms.get("windows").and_then(Value::as_bool) == Some(true) {
+                tags.push("windows".to_string());
+            }
+            if platforms.get("mac").and_then(Value::as_bool) == Some(true) {
+                tags.push("macos".to_string());
+            }
+            if platforms.get("steamos_linux").and_then(Value::as_bool) == Some(true)
+                || platforms.get("linux").and_then(Value::as_bool) == Some(true)
+            {
+                tags.push("linux".to_string());
+            }
+        }
+        tags.sort();
+        tags.dedup();
+        out.insert(app_id, tags);
+    }
+    out
+}
+
+/// Fetches platform tags for a batch of app ids via Store `GetItems`.
+pub fn fetch_store_platforms_batch(
+    http: &dyn HttpClient,
+    app_ids: &[i64],
+) -> BTreeMap<i64, Vec<String>> {
+    let ids: Vec<i64> = app_ids.iter().copied().filter(|id| *id > 0).collect();
+    let mut out = BTreeMap::new();
+    for chunk in ids.chunks(50) {
+        let request = HttpRequest::get(store_platforms_url(chunk))
+            .header("User-Agent", USER_AGENT)
+            .timeout_ms(8_000);
+        let Ok(response) = http.send(&request) else {
+            continue;
+        };
+        if !response.is_success() {
+            continue;
+        }
+        let Some(data) = response.json() else {
+            continue;
+        };
+        out.extend(parse_store_platforms(&data));
+    }
+    out
+}
+
 /// URL for the public Steam Store search endpoint.
 pub fn store_search_url(term: &str) -> String {
     format!(

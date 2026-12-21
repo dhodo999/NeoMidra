@@ -281,6 +281,7 @@
           <button class="category-chip" data-tag="Casual" type="button">Casual</button>
         </div>
         <div id="store-summary" class="queue-summary">Loading...</div>
+        <div id="store-provider-status" class="queue-summary">Depot key cache: checking...</div>
         <div id="store-grid" class="grid"></div>
         <div class="store-pager">
           <button id="store-prev" type="button">Previous</button>
@@ -999,6 +1000,21 @@
                 <button id="settings-test-ryuu" type="button">Test Ryuu key</button>
                 <button id="settings-test-ryuu-api" type="button">Test Ryuu API key</button>
                 <span id="settings-key-status" class="queue-summary">Test saved provider keys against the Ryuu probe endpoint.</span>
+              </div>
+            </div>
+            <div id="legacy-import-panel" class="cloud-panel" hidden>
+              <h3 class="cloud-section-title">Import legacy SteaMidra data</h3>
+              <p class="advanced-help">Copy settings (including encrypted keys), saved Lua, manifests, download queues/history, caches and provider keys from an older SteaMidra folder. Existing files are kept unless Overwrite is ticked.</p>
+              <div class="cloud-toolbar">
+                <label>Legacy data folder
+                  <input id="legacy-import-path" type="text" placeholder="Folder containing the old settings.bin / saved_lua / manifests" autocomplete="off" size="42">
+                </label>
+                <button id="legacy-import-detect" type="button">Detect</button>
+                <button id="legacy-import-run" type="button" class="primary">Import data</button>
+              </div>
+              <div class="cloud-toolbar">
+                <label class="check-line"><input id="legacy-import-overwrite" type="checkbox"> Overwrite existing files</label>
+                <span id="legacy-import-status" class="queue-summary">No legacy data selected.</span>
               </div>
             </div>
             <div class="cloud-panel">

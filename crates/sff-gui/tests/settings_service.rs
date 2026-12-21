@@ -167,3 +167,47 @@ fn settings_service_copies_replaces_and_clears_custom_background() {
     assert!(!tmp.path().join("webui_custom/background.jpg").exists());
     assert_eq!(service.get_value("custom_background_image").unwrap(), "");
 }
+
+#[test]
+fn settings_service_detects_and_imports_legacy_data() {
+    let tmp = TempDir::new("legacy-gui");
+    let legacy = tmp.path().join("legacy");
+    let data = tmp.path().join("data");
+    fs::create_dir_all(legacy.join("saved_lua")).unwrap();
+    fs::create_dir_all(legacy.join("manifests")).unwrap();
+    fs::write(legacy.join("settings.bin"), b"settings").unwrap();
+    fs::write(legacy.join("saved_lua").join("730.lua"), b"lua").unwrap();
+    fs::write(legacy.join("manifests").join("731_1.manifest"), b"manifest").unwrap();
+    let service = SettingsService::new(&data);
+    let candidates = service.legacy_data_candidates_with(&[
+        legacy.clone(),
+        data.clone(),
+        tmp.path().join("missing"),
+    ]);
+    assert_eq!(candidates.len(), 1);
+    assert_eq!(PathBuf::from(&candidates[0].path), legacy);
+    assert_eq!(candidates[0].files, 3);
+    assert!(candidates[0].has_settings);
+    assert_eq!(candidates[0].saved_lua, 1);
+    assert_eq!(candidates[0].manifests, 1);
+
+    let report = service.import_legacy_data(&legacy, false).unwrap();
+    assert_eq!(report.imported_files, 3);
+    assert!(data.join("settings.bin").is_file());
+    assert!(data.join("saved_lua").join("730.lua").is_file());
+    assert_eq!(
+        service
+            .legacy_data_candidates_with(std::slice::from_ref(&legacy))
+            .len(),
+        1,
+        "candidate still reports the legacy root"
+    );
+    let again = service.import_legacy_data(&legacy, false).unwrap();
+    assert_eq!(again.imported_files, 0);
+    assert_eq!(again.skipped_files, 3);
+    assert!(
+        service
+            .import_legacy_data(&tmp.path().join("missing"), false)
+            .is_err()
+    );
+}

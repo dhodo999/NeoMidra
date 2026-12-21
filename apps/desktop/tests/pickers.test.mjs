@@ -33,6 +33,7 @@ test("path field registry covers every desktop path input", () => {
     "fix-game-dir",
     "fix-avatar",
     "home-outside-path",
+    "legacy-import-path",
     "cloud-backup-root",
     "cloud-rclone-exe",
     "cloud-custom-path",
@@ -59,6 +60,7 @@ test("path field registry covers every desktop path input", () => {
   ]);
   assert.equal(pickers.PICKER_SPECS["fix-game-dir"].directory, true);
   assert.equal(pickers.PICKER_SPECS["home-outside-path"].directory, true);
+  assert.equal(pickers.PICKER_SPECS["legacy-import-path"].directory, true);
   assert.equal(pickers.PICKER_SPECS["cloud-rclone-exe"].directory, false);
   assert.deepEqual(pickers.PICKER_SPECS["fix-avatar"].filters[0].extensions, [
     "png",
