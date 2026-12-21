@@ -78,6 +78,89 @@ fn query_matches_substring(query: &str, game: &Value) -> bool {
     game_name(game).to_lowercase().contains(query)
 }
 
+fn normalize_crack_name(value: &str) -> String {
+    value
+        .to_lowercase()
+        .replace('\u{2019}', "'")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Finds a CrakFiles entry by exact normalized name or word-boundary prefix.
+pub fn find_crack_entry(query: &str, all_games: &[Value]) -> Option<Value> {
+    let target = normalize_crack_name(query);
+    if target.is_empty() {
+        return None;
+    }
+    for entry in all_games {
+        if normalize_crack_name(&game_name(entry)) == target {
+            return Some(entry.clone());
+        }
+    }
+    for entry in all_games {
+        let name = normalize_crack_name(&game_name(entry));
+        if !name.is_empty() && target.starts_with(&name) {
+            let rest = &target[name.len()..];
+            let boundary = rest
+                .chars()
+                .next()
+                .is_none_or(|first| !first.is_alphanumeric());
+            if boundary {
+                return Some(entry.clone());
+            }
+        }
+    }
+    None
+}
+
+/// Picks the preferred fix: Crack Only > Crack > CrackFix, preserving order
+/// within the same rank; fixes without an `href` are ignored.
+pub fn pick_crack_fix(entry: &Value) -> Option<Value> {
+    let fixes: Vec<&Value> = entry
+        .get("fixes")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter(|fix| {
+                    fix.get("href")
+                        .and_then(Value::as_str)
+                        .is_some_and(|href| !href.is_empty())
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if fixes.is_empty() {
+        return None;
+    }
+    let rank = |fix: &&Value| -> u8 {
+        let badges: Vec<String> = fix
+            .get("badges")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_lowercase)
+                    .collect()
+            })
+            .unwrap_or_default();
+        if badges.iter().any(|badge| badge == "crack only") {
+            0
+        } else if badges.iter().any(|badge| badge == "crack") {
+            1
+        } else if badges.iter().any(|badge| badge == "crackfix") {
+            2
+        } else {
+            3
+        }
+    };
+    let mut sorted = fixes;
+    sorted.sort_by_key(rank);
+    sorted.first().map(|fix| (*fix).clone())
+}
+
 /// Sorted comma-joined union of every fix's badges.
 pub fn badge_summary(game: &Value) -> String {
     let mut badges: BTreeSet<String> = BTreeSet::new();

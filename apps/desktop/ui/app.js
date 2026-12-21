@@ -299,6 +299,10 @@ const storeDownloadBranch = document.getElementById("store-download-branch");
 const storeDownloadBranchActions = document.getElementById("store-download-branch-actions");
 const storeDownloadRefreshBranches = document.getElementById("store-download-refresh-branches");
 const storeDownloadRequestBranch = document.getElementById("store-download-request-branch");
+const storeDownloadCrackBanner = document.getElementById("store-download-crack-banner");
+const storeDownloadCrackText = document.getElementById("store-download-crack-text");
+const storeDownloadCrackOlder = document.getElementById("store-download-crack-older");
+const storeDownloadCrackSource = document.getElementById("store-download-crack-source");
 const storeDownloadTargetOs = document.getElementById("store-download-target-os");
 const storeDownloadDestination = document.getElementById("store-download-destination");
 const storeDownloadUseCm = document.getElementById("store-download-use-cm");
@@ -4395,6 +4399,71 @@ function populateStoreDownloadBranches(branches) {
   storeDownloadBranch.value = keep ? previous : "public";
 }
 
+async function loadStoreDownloadCrackBanner(game) {
+  if (!storeDownloadCrackBanner) return;
+  storeDownloadCrackBanner.hidden = true;
+  if (storeDownloadCrackText) storeDownloadCrackText.textContent = "";
+  if (!invoke || !game) return;
+  const requested = String(game.app_id);
+  try {
+    const info = await invoke("crack_fix_info", {
+      appId: requested,
+      gameName: game.name || "",
+    });
+    if (!storeDownloadGame || storeDownloadGame.app_id !== requested) return;
+    if (!info?.found) return;
+    const matchesLatest = info.match_latest === true;
+    if (storeDownloadCrackText) {
+      storeDownloadCrackText.textContent = matchesLatest
+        ? "Crack available for this game — it matches the latest build. Use Add to Library (Download through Steam, Fastest) to install it."
+        : `Crack available for this game — it needs Build ID ${info.crack_buildid || "?"}. Use Download Older Version.`;
+    }
+    if (storeDownloadCrackOlder) {
+      storeDownloadCrackOlder.hidden = matchesLatest;
+      storeDownloadCrackOlder.dataset.appId = requested;
+      storeDownloadCrackOlder.dataset.buildId = info.crack_buildid || "";
+      storeDownloadCrackOlder.dataset.gameName = game.name || "";
+    }
+    const source = Array.isArray(info.source_crack) ? info.source_crack[0] || "" : "";
+    if (storeDownloadCrackSource) {
+      storeDownloadCrackSource.hidden = !source;
+      storeDownloadCrackSource.dataset.url = source;
+    }
+    storeDownloadCrackBanner.hidden = false;
+  } catch (err) {
+    console.debug("crack banner lookup failed", err);
+  }
+}
+
+function openOlderVersionForCrack(appId, buildId, gameName) {
+  closeStoreDownloadModal();
+  switchView("older");
+  if (olderAppId) olderAppId.value = String(appId || "");
+  if (olderBuildId) olderBuildId.value = String(buildId || "");
+  if (olderGameName && gameName) olderGameName.value = String(gameName);
+  showToast(`Pre-filled Older Version for App ${appId}`);
+}
+
+async function handleStoreCrackOlder() {
+  if (!storeDownloadCrackOlder) return;
+  const appId = storeDownloadCrackOlder.dataset.appId || "";
+  const buildId = storeDownloadCrackOlder.dataset.buildId || "";
+  const gameName = storeDownloadCrackOlder.dataset.gameName || "";
+  if (!appId) return;
+  openOlderVersionForCrack(appId, buildId, gameName);
+}
+
+async function handleStoreCrackSource() {
+  if (!storeDownloadCrackSource) return;
+  const url = storeDownloadCrackSource.dataset.url || "";
+  if (!url) return;
+  try {
+    await invoke("open_external_url", { url });
+  } catch (err) {
+    showToast(`Could not open instructions: ${err}`);
+  }
+}
+
 async function loadStoreDownloadBranches(appId, forceRefresh = false) {
   if (!invoke || !appId) return;
   const requested = String(appId);
@@ -4501,6 +4570,7 @@ function openStoreDownloadModal(game) {
   storeDownloadRyuuPremium.checked = false;
   storeDownloadBranchesAppId = "";
   populateStoreDownloadBranches([]);
+  if (storeDownloadCrackBanner) storeDownloadCrackBanner.hidden = true;
   storeDownloadTargetOs.value = appPlatform === "linux" ? "linux" : "windows";
   storeDownloadDestination.value = "";
   storeDownloadUseCm.checked = true;
@@ -4512,6 +4582,7 @@ function openStoreDownloadModal(game) {
   updateStoreDownloadSummary();
   updateStoreDownloadButtons();
   storeDownloadModal.hidden = false;
+  loadStoreDownloadCrackBanner(storeDownloadGame);
 }
 
 function closeStoreDownloadModal() {
@@ -6760,6 +6831,12 @@ async function init() {
   }
   if (storeDownloadRequestBranch) {
     storeDownloadRequestBranch.addEventListener("click", handleStoreRequestBranch);
+  }
+  if (storeDownloadCrackOlder) {
+    storeDownloadCrackOlder.addEventListener("click", handleStoreCrackOlder);
+  }
+  if (storeDownloadCrackSource) {
+    storeDownloadCrackSource.addEventListener("click", handleStoreCrackSource);
   }
   storeDownloadTargetOs.addEventListener("change", updateStoreDownloadSummary);
   storeDownloadPickDepots.addEventListener("click", () => {

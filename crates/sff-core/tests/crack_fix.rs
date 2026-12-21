@@ -27,7 +27,7 @@ use common::FakeHttp;
 use serde_json::{Value, json};
 use sff_core::crack_fix::{
     CRACK_JSON_URL, CrackFixContext, apply_crack_fix_with, badge_summary, crack_choices,
-    fetch_crack_games, format_choice, search_crack_games,
+    fetch_crack_games, find_crack_entry, format_choice, pick_crack_fix, search_crack_games,
 };
 
 #[test]
@@ -415,4 +415,47 @@ fn apply_crack_fix_handles_failures_and_confirmation_flows() {
                 .to_string()
         )
     );
+}
+
+#[test]
+fn find_crack_entry_matches_strictly_and_pick_crack_fix_ranks_badges() {
+    let games = vec![
+        json!({"name": "Red Dead Redemption 2", "buildid": 222, "fixes": []}),
+        json!({
+            "name": "Hades",
+            "buildid": 111,
+            "source_crack": ["https://example.com/guide"],
+            "fixes": [
+                {"href": "https://example.com/fix.zip", "filename": "fix.zip", "badges": ["CrackFix"]},
+                {"href": "https://example.com/crack.zip", "filename": "crack.zip", "badges": ["Crack"]},
+                {"href": "https://example.com/only.zip", "filename": "only.zip", "badges": ["Crack Only"]}
+            ]
+        }),
+    ];
+    assert_eq!(
+        find_crack_entry("  HADES ", &games).unwrap()["name"],
+        "Hades"
+    );
+    assert_eq!(
+        find_crack_entry("Hades: Deluxe Edition", &games).unwrap()["name"],
+        "Hades"
+    );
+    assert!(find_crack_entry("HadesII", &games).is_none());
+    assert!(find_crack_entry("Red Dead Redemption", &games).is_none());
+    assert_eq!(
+        find_crack_entry("Red Dead Redemption 2", &games).unwrap()["name"],
+        "Red Dead Redemption 2"
+    );
+    assert!(find_crack_entry("", &games).is_none());
+    let hades = find_crack_entry("Hades", &games).unwrap();
+    assert_eq!(pick_crack_fix(&hades).unwrap()["filename"], "only.zip");
+    let no_only = json!({"fixes": [
+        {"href": "a", "filename": "a.zip", "badges": ["CrackFix"]},
+        {"href": "b", "filename": "b.zip", "badges": ["Crack"]}
+    ]});
+    assert_eq!(pick_crack_fix(&no_only).unwrap()["filename"], "b.zip");
+    let fallback = json!({"fixes": [{"href": "c", "filename": "c.zip", "badges": []}]});
+    assert_eq!(pick_crack_fix(&fallback).unwrap()["filename"], "c.zip");
+    assert!(pick_crack_fix(&json!({"fixes": [{"badges": ["Crack"]}]})).is_none());
+    assert!(pick_crack_fix(&json!({})).is_none());
 }

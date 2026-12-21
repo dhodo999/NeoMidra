@@ -35,7 +35,8 @@ use sff_core::archive::extract_archive_with_tools;
 use sff_core::cache::ApiCache;
 use sff_core::config_generator::gbe_saves_root_with;
 use sff_core::crack_fix::{
-    CrackFixContext, apply_crack_fix_with, fetch_crack_games, format_choice, search_crack_games,
+    CrackFixContext, apply_crack_fix_with, fetch_crack_games, find_crack_entry, format_choice,
+    pick_crack_fix, search_crack_games,
 };
 use sff_core::dlc::{DlcType, classify_dlcs};
 use sff_core::fix_game_cache::FixGameCache;
@@ -65,6 +66,25 @@ use sff_core::writer::{ManifestMap, find_app_manifest_acf, patch_acf_depot_manif
 
 fn default_steam_id() -> String {
     "76561198001737783".to_string()
+}
+
+/// Crack availability summary for a Store download modal.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct CrackInfo {
+    /// True when a catalogue entry matched the game name.
+    pub found: bool,
+    /// Matched catalogue name.
+    pub name: String,
+    /// Build id the crack targets.
+    pub crack_buildid: String,
+    /// Latest public build id from cached appinfo.
+    pub latest_buildid: String,
+    /// Whether the crack build matches the latest public build.
+    pub match_latest: Option<bool>,
+    /// Preferred downloadable fix entry.
+    pub fix: Option<Value>,
+    /// First source/instructions URL, when listed.
+    pub source_crack: Vec<String>,
 }
 
 /// Global GSE Saves identity loaded from `configs.user.ini`.
@@ -945,6 +965,79 @@ impl FixService {
             }
         };
         self.apply_crack_fix_with_io(request, http, &download, &extract, log)
+    }
+
+    /// Builds the Store download modal crack banner summary using cached
+    /// appinfo for the latest public build id.
+    pub fn crack_info_with(
+        &self,
+        http: &dyn HttpClient,
+        app_id: &str,
+        game_name: &str,
+    ) -> CrackInfo {
+        let all_games = fetch_crack_games(http);
+        let Some(entry) = find_crack_entry(game_name, &all_games) else {
+            return CrackInfo::default();
+        };
+        let latest_buildid = app_id
+            .trim()
+            .parse::<u64>()
+            .ok()
+            .and_then(|aid| {
+                let cache_path = self.data_dir.join("appinfo_cache.json");
+                ApiCache::open(cache_path)
+                    .ok()?
+                    .get_stale(&format!("app_info_{aid}"))
+                    .and_then(|info| {
+                        info.get("depots")
+                            .and_then(|depots| depots.get("branches"))
+                            .and_then(|branches| branches.get("public"))
+                            .and_then(|public| public.get("buildid"))
+                            .and_then(|value| match value {
+                                Value::String(text) => Some(text.trim().to_string()),
+                                Value::Number(number) => Some(number.to_string()),
+                                _ => None,
+                            })
+                            .filter(|value| !value.is_empty())
+                    })
+            })
+            .unwrap_or_default();
+        let crack_buildid = match entry.get("buildid") {
+            Some(Value::Number(number)) if number.as_f64() == Some(0.0) => String::new(),
+            Some(Value::Number(number)) => number.to_string(),
+            Some(Value::String(text)) => text.clone(),
+            _ => String::new(),
+        };
+        let match_latest = if latest_buildid.is_empty() || crack_buildid.is_empty() {
+            None
+        } else {
+            Some(latest_buildid == crack_buildid)
+        };
+        let source_crack: Vec<String> = entry
+            .get("source_crack")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .take(1)
+                    .collect()
+            })
+            .unwrap_or_default();
+        CrackInfo {
+            found: true,
+            name: entry
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+            crack_buildid,
+            latest_buildid,
+            match_latest,
+            fix: pick_crack_fix(&entry),
+            source_crack,
+        }
     }
 
     /// Searches the CrakFiles catalogue for matches without downloading.

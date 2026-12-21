@@ -47,10 +47,10 @@ pub use cloud_saves::{
 };
 pub use download_history::{DownloadHistoryItem, DownloadHistoryService};
 pub use fix_game::{
-    CrackFixCandidate, CrackFixRequest, CrackFixResult, DlcRow, DrmReport, FixGameRequest,
-    FixGameResult, FixService, GseIdentity, LureFixResult, MultiplayerFixRequest, RestoreResult,
-    SteamAutoRequest, SteamAutoResult, SteamStubResult, check_drm_message, default_fix_backend,
-    open_in_browser,
+    CrackFixCandidate, CrackFixRequest, CrackFixResult, CrackInfo, DlcRow, DrmReport,
+    FixGameRequest, FixGameResult, FixService, GseIdentity, LureFixResult, MultiplayerFixRequest,
+    RestoreResult, SteamAutoRequest, SteamAutoResult, SteamStubResult, check_drm_message,
+    default_fix_backend, open_in_browser,
 };
 pub use locale::{LanguageOption, LocaleBundle, LocaleService, WEBUI_LOCALE_PREFIX};
 pub use lumacore::{LumaCoreService, LumacoreResult, LumacoreStatus, OnlineFixResult};

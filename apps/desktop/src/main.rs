@@ -39,7 +39,7 @@ use sff_gui::{
     ActionOutcome, AddGameRequest, AddGameResult, AddGameService, ApiKeyTestResult, AppBranch,
     AppListGame, AppListResult, AppUpdateStatus, AutoBackupConfig, AutoBackupResult,
     AutoBackupSettings, BatchImportReport, CloudBackupProgress, CloudBackupResult,
-    CloudSavesService, CloudStatus, CrackFixCandidate, CrackFixRequest, CrackFixResult,
+    CloudSavesService, CloudStatus, CrackFixCandidate, CrackFixRequest, CrackFixResult, CrackInfo,
     DesktopNotification, DlcRow, DlcStatus, DlcUnlockerRequest, DownloadHistoryItem,
     DownloadHistoryService, DriveStatus, DrmReport, FixGameRequest, FixGameResult, FixService,
     GameUpdateResult, GseIdentity, INSTANCE_PORT, LanguageOption, LaunchRequest,
@@ -705,6 +705,22 @@ async fn crack_fix_candidates(
     })
     .await
     .map_err(|err| format!("crack fix search failed: {err}"))?
+}
+
+#[tauri::command]
+async fn crack_fix_info(
+    state: State<'_, AppState>,
+    app_id: String,
+    game_name: String,
+) -> Result<CrackInfo, String> {
+    let service = fix_service_snapshot(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let http = ReqwestClient::new()
+            .map_err(|err| format!("could not initialize HTTP client: {err}"))?;
+        Ok(service.crack_info_with(&http, &app_id, &game_name))
+    })
+    .await
+    .map_err(|err| format!("crack info lookup failed: {err}"))?
 }
 
 #[tauri::command]
@@ -2646,6 +2662,7 @@ fn main() {
             check_drm,
             check_dlc,
             crack_fix_candidates,
+            crack_fix_info,
             apply_crack_fix,
             multiplayer_fix,
             fix_unpack_steamstub,

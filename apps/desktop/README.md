@@ -145,6 +145,10 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
   destination/CM toggles, and Add to Library or Native Download actions.
 - Choosing Ryuu loads Steam branches from appinfo, with Refresh branches and
   Request branch controls and the selected branch passed to the Ryuu source.
+- Opening the modal checks CrakFiles for the game and shows a crack banner; when the
+  crack build differs from the latest cached build it offers Download Older Version
+  (pre-filling App ID, Build ID and name in the Older Version view) plus a Crack
+  instructions link when the catalogue lists one.
 
 ### Cloud Saves
 

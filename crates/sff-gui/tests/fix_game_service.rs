@@ -28,6 +28,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::{Value, json};
+use sff_core::cache::ApiCache;
 use sff_core::crack_fix::CRACK_JSON_URL;
 use sff_core::fix_game_service::{EmuMode, FixGameBackend, STEAM_STORE_API};
 use sff_core::goldberg_applier::GoldbergApplier;
@@ -867,4 +868,62 @@ fn fix_service_reads_gse_identity_from_global_user_ini() {
     let empty = missing.gse_identity();
     assert!(empty.name.is_empty());
     assert!(empty.steam_id.is_empty());
+}
+
+#[test]
+fn fix_service_crack_info_reports_build_match_and_preferred_fix() {
+    let tmp = TempDir::new("crack-info");
+    let service = service(&tmp);
+    let cache_path = tmp.path().join("data").join("appinfo_cache.json");
+    let cache = ApiCache::open(cache_path.clone()).unwrap();
+    cache
+        .set(
+            "app_info_730",
+            json!({"depots": {"branches": {"public": {"buildid": "123"}}}}),
+            None,
+        )
+        .unwrap();
+    let catalog = json!([
+        {
+            "name": "Other Game",
+            "buildid": 1,
+            "fixes": []
+        },
+        {
+            "name": "Test Game",
+            "buildid": 123,
+            "source_crack": ["https://example.com/guide", "https://example.com/2"],
+            "fixes": [
+                {"filename": "fix.zip", "href": "https://example.com/fix.zip", "badges": ["CrackFix"]},
+                {"filename": "only.zip", "href": "https://example.com/only.zip", "badges": ["Crack Only"]}
+            ]
+        }
+    ])
+    .to_string();
+    let http = FakeHttp::new().route(CRACK_JSON_URL, 200, catalog);
+    let info = service.crack_info_with(&http, "730", "Test Game: Deluxe Edition");
+    assert!(info.found);
+    assert_eq!(info.name, "Test Game");
+    assert_eq!(info.crack_buildid, "123");
+    assert_eq!(info.latest_buildid, "123");
+    assert_eq!(info.match_latest, Some(true));
+    assert_eq!(info.fix.unwrap()["filename"], "only.zip");
+    assert_eq!(info.source_crack, vec!["https://example.com/guide"]);
+
+    let refreshed = ApiCache::open(cache_path).unwrap();
+    refreshed
+        .set(
+            "app_info_730",
+            json!({"depots": {"branches": {"public": {"buildid": "999"}}}}),
+            None,
+        )
+        .unwrap();
+    let mismatch = service.crack_info_with(&http, "730", "Test Game");
+    assert!(mismatch.found);
+    assert_eq!(mismatch.latest_buildid, "999");
+    assert_eq!(mismatch.match_latest, Some(false));
+
+    let missing = service.crack_info_with(&http, "730", "Not In Catalog");
+    assert!(!missing.found);
+    assert_eq!(missing.match_latest, None);
 }

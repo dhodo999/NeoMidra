@@ -428,6 +428,10 @@ button.is-loading { cursor: progress; }
 .store-dl-grid label.check-line { flex-direction: row; align-items: center; gap: 7px; }
 .store-dl-branch-row { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .store-dl-branch-row[hidden] { display: none; }
+.store-dl-crack-banner { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--primary); border-radius: 8px; background: var(--surface-low); font-size: 12px; color: var(--text-muted); display: flex; flex-direction: column; gap: 8px; }
+.store-dl-crack-banner[hidden] { display: none; }
+.store-dl-crack-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.store-dl-crack-actions [hidden] { display: none; }
 .store-dl-depot-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .store-dl-progress { display: flex; flex-direction: column; gap: 6px; }
 .store-dl-log { min-height: 96px; max-height: 170px; }
