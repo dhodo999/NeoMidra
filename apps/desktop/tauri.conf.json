@@ -23,6 +23,30 @@
     }
   },
   "bundle": {
-    "active": false
+    "active": true,
+    "targets": "all",
+    "publisher": "Midrags",
+    "homepage": "https://github.com/drappula/NeoMidra",
+    "copyright": "Copyright (c) 2025-2026 Midrags",
+    "license": "GPL-3.0-or-later",
+    "licenseFile": "../../LICENSE",
+    "category": "Utility",
+    "shortDescription": "Steam game setup and manifest tool",
+    "longDescription": "SteaMidra installs Steam manifests and depot keys, manages libraries, downloads game content, applies game fixes and emulators, and backs up Steam saves.",
+    "icon": ["icons/icon.png", "icons/icon.ico"],
+    "resources": {
+      "../../sff/locales/": "sff/locales/",
+      "../../third_party/": "third_party/",
+      "../../third_party_licenses/": "third_party_licenses/",
+      "../../LICENSE": "LICENSE",
+      "../../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "compression": "zlib",
+        "installerHooks": "installer-hooks.nsh"
+      }
+    }
   }
 }

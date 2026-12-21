@@ -65,3 +65,6 @@ jobs:
 
       - name: Build desktop shell
         run: cargo build --manifest-path apps/desktop/Cargo.toml
+
+      - name: Desktop unit tests
+        run: cargo test --manifest-path apps/desktop/Cargo.toml

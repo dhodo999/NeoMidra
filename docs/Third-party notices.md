@@ -326,6 +326,17 @@ Modified: No, unless otherwise stated
 Used for: MIDI playback support.
 Notes: If this library includes or links third-party code, the relevant upstream licenses should be included or referenced here.
 
+### steamkit-rs
+
+Author / maintainer: steamkit-rs contributors
+Path: `vendor/steamkit-rs` (vendored 1.0.2)
+License file: `third_party_licenses/steamkit-rs.LICENSE`
+Bundled: Yes, compiled into the Rust desktop binary
+Modified: Yes (build-only Windows gating patch, see `third_party_licenses/steamkit-rs.PATCH.md`)
+Used for: Steam CM anonymous logon, PICS app info and CDN credentials.
+License: GNU Lesser General Public License v2.1 only (LGPL-2.1-only).
+Notes: Distributed as a separate library under LGPL-2.1; the local patch keeps Windows behavior unchanged and allows Linux builds to compile.
+
 ---
 
 ## License scope

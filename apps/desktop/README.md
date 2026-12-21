@@ -261,8 +261,48 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
 
 ```bash
 cargo build --manifest-path apps/desktop/Cargo.toml
+cargo test --manifest-path apps/desktop/Cargo.toml
 cargo run --manifest-path apps/desktop/Cargo.toml
 ```
+
+### Packaging / installers
+
+Tauri bundling is enabled in `tauri.conf.json`:
+
+- Windows: NSIS (`installer-hooks.nsh`) and MSI.
+- Linux: deb and AppImage.
+- Resources bundled into the install: `sff/locales`, `third_party`,
+  `third_party_licenses`, `LICENSE`, and `THIRD_PARTY_NOTICES.md` (including the
+  `steamkit-rs` LGPL-2.1 notice and local-patch note in
+  `third_party_licenses/steamkit-rs.*`).
+- `resolve_app_root` in `src/main.rs` finds resources from a packaged layout
+  (Windows exe folder, Linux `../lib/<binary>` / AppDir `usr/lib` paths) as well as
+  source/dev checkouts.
+
+Build installers locally (requires Node/npx for the Tauri CLI):
+
+```bash
+# Windows
+cd apps/desktop
+npx --yes @tauri-apps/cli@^2 build --bundles nsis,msi
+
+# Linux
+cd apps/desktop
+npx --yes @tauri-apps/cli@^2 build --bundles deb,appimage
+```
+
+Artifacts land under `apps/desktop/target/release/bundle/` (`nsis`, `msi`, `deb`,
+`appimage`). `.github/workflows/desktop-release.yml` runs the same builds on `v*`
+tags and manual dispatch and uploads them as artifacts.
+
+**Legacy installer upgrade rule:** the NSIS hook detects an older Python-era
+SteaMidra install (registry/InstallDir or `%LOCALAPPDATA%\SteaMidra` with
+`SteaMidra_GUI.exe`), copies known user/game data (`settings.bin`, encryption key,
+saved Lua, manifests, caches, queues/history, store metadata, etc.) to
+`%APPDATA%\SteaMidra_legacy_backup`, runs the old uninstaller/removes the old
+folder, lets the latest build install, then merges the backup into
+`%APPDATA%\SteaMidra` without overwriting existing newer files. The backup folder
+also appears as a legacy-import candidate in Settings.
 
 Set `SFF_DATA_DIR` to override the data directory (`%APPDATA%/SteaMidra` on Windows,
 `~/.local/share/SteaMidra` otherwise). The shell lives outside the root cargo

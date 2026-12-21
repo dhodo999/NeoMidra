@@ -200,29 +200,86 @@ fn detect_locales_dir(root: &Path) -> PathBuf {
         .join("locales")
 }
 
-fn detect_app_root() -> PathBuf {
-    if let Some(value) = std::env::var_os("SFF_ROOT") {
-        return PathBuf::from(value);
+fn app_root_has_resources(dir: &Path) -> bool {
+    dir.join("third_party").is_dir() || dir.join("sff").join("locales").is_dir()
+}
+
+fn canonical_or_original(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+}
+
+fn resolve_app_root(
+    env_root: Option<PathBuf>,
+    cwd: Option<&Path>,
+    exe: Option<&Path>,
+    appdir: Option<&Path>,
+) -> PathBuf {
+    if let Some(root) = env_root.filter(|path| !path.as_os_str().is_empty()) {
+        return root;
     }
-    if let Ok(cwd) = std::env::current_dir() {
-        let mut cursor: Option<&Path> = Some(cwd.as_path());
-        while let Some(dir) = cursor {
-            if dir.join("third_party").exists() {
-                return dir.to_path_buf();
+    if let Some(cwd) = cwd {
+        for dir in cwd.ancestors() {
+            if app_root_has_resources(dir) {
+                return canonical_or_original(dir);
             }
-            cursor = dir.parent();
         }
     }
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(dir) = exe.parent()
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Some(exe) = exe
+        && let Some(exe_dir) = exe.parent()
     {
-        for candidate in [dir, dir.parent().unwrap_or(dir)] {
-            if candidate.join("third_party").exists() {
-                return candidate.to_path_buf();
+        candidates.push(exe_dir.to_path_buf());
+        candidates.push(exe_dir.join("resources"));
+        if let Some(parent) = exe_dir.parent() {
+            candidates.push(parent.to_path_buf());
+            candidates.push(parent.join("resources"));
+        }
+        let stem = exe
+            .file_stem()
+            .and_then(|value| value.to_str())
+            .unwrap_or("steamidra")
+            .to_string();
+        for name in [
+            stem,
+            "steamidra".to_string(),
+            "steamidra-desktop".to_string(),
+        ] {
+            if let Some(parent) = exe_dir.parent() {
+                candidates.push(parent.join("lib").join(&name));
+                candidates.push(parent.join("share").join(&name));
+            }
+            if let Some(appdir) = appdir {
+                candidates.push(appdir.join("usr").join("lib").join(&name));
+                candidates.push(appdir.join("usr").join("share").join(&name));
             }
         }
     }
-    std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+    if let Some(appdir) = appdir {
+        candidates.push(appdir.to_path_buf());
+        candidates.push(appdir.join("usr").join("lib").join("steamidra"));
+        candidates.push(appdir.join("usr").join("lib").join("steamidra-desktop"));
+    }
+    for candidate in candidates {
+        if app_root_has_resources(&candidate) {
+            return canonical_or_original(&candidate);
+        }
+    }
+    if let Some(cwd) = cwd {
+        return cwd.to_path_buf();
+    }
+    PathBuf::from(".")
+}
+
+fn detect_app_root() -> PathBuf {
+    let cwd = std::env::current_dir().ok();
+    let exe = std::env::current_exe().ok();
+    let appdir = std::env::var_os("APPDIR").map(PathBuf::from);
+    resolve_app_root(
+        std::env::var_os("SFF_ROOT").map(PathBuf::from),
+        cwd.as_deref(),
+        exe.as_deref(),
+        appdir.as_deref(),
+    )
 }
 
 fn fix_service_snapshot(state: &State<'_, AppState>) -> Result<FixService, String> {
@@ -2834,7 +2891,70 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{TrayMenuAction, parse_tray_menu_action};
+    use super::{TrayMenuAction, parse_tray_menu_action, resolve_app_root};
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    fn temp_root(label: &str) -> PathBuf {
+        let path = std::env::temp_dir().join(format!(
+            "steamidra-root-{label}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|value| value.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    #[test]
+    fn app_root_detection_handles_packaged_layouts() {
+        let root = temp_root("layouts");
+        let override_root = root.join("override");
+        assert_eq!(
+            resolve_app_root(Some(override_root.clone()), None, None, None),
+            override_root
+        );
+
+        let project = root.join("project");
+        fs::create_dir_all(project.join("third_party")).unwrap();
+        let nested = project.join("apps").join("desktop");
+        fs::create_dir_all(&nested).unwrap();
+        assert_eq!(
+            resolve_app_root(None, Some(&nested), None, None),
+            project.canonicalize().unwrap()
+        );
+
+        let install = root.join("install");
+        fs::create_dir_all(install.join("third_party")).unwrap();
+        let exe = install.join("steamidra.exe");
+        fs::write(&exe, b"exe").unwrap();
+        let empty_cwd = root.join("cwd");
+        fs::create_dir_all(&empty_cwd).unwrap();
+        assert_eq!(
+            resolve_app_root(None, Some(&empty_cwd), Some(&exe), None),
+            install.canonicalize().unwrap()
+        );
+
+        let appdir = root.join("AppDir");
+        let lib_dir = appdir.join("usr").join("lib").join("steamidra");
+        fs::create_dir_all(lib_dir.join("sff").join("locales")).unwrap();
+        let linux_exe = appdir.join("usr").join("bin").join("steamidra");
+        fs::create_dir_all(linux_exe.parent().unwrap()).unwrap();
+        fs::write(&linux_exe, b"exe").unwrap();
+        assert_eq!(
+            resolve_app_root(
+                None,
+                Some(&empty_cwd),
+                Some(&linux_exe),
+                Some(Path::new(&appdir))
+            ),
+            lib_dir.canonicalize().unwrap()
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn tray_menu_actions_map_from_ids() {

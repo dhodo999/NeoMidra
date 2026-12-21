@@ -184,6 +184,9 @@ impl SettingsService {
                 roots.push(PathBuf::from(&local).join("SteaMidra"));
                 roots.push(PathBuf::from(local).join("Programs").join("SteaMidra"));
             }
+            if let Some(roaming) = std::env::var_os("APPDATA") {
+                roots.push(PathBuf::from(roaming).join("SteaMidra_legacy_backup"));
+            }
         }
         if let Ok(exe) = std::env::current_exe()
             && let Some(parent) = exe.parent()
