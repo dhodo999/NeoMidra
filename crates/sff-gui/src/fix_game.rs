@@ -843,6 +843,11 @@ impl FixService {
                 state.set_str("SizeOnDisk", &size.to_string());
             }
         }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&acf_path, std::fs::Permissions::from_mode(0o644));
+        }
         std::fs::write(&acf_path, document.dump()).map_err(|err| err.to_string())?;
         #[cfg(unix)]
         {
