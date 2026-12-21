@@ -35,10 +35,13 @@
     "longDescription": "SteaMidra installs Steam manifests and depot keys, manages libraries, downloads game content, applies game fixes and emulators, and backs up Steam saves.",
     "icon": ["icons/icon.png", "icons/icon.ico"],
     "resources": {
-      "../../sff/locales/": "sff/locales/",
+      "../../locales/": "locales/",
+      "../../data/manifest.yaml": "data/manifest.yaml",
+      "../../resources/dlc_unlockers/": "resources/dlc_unlockers/",
       "../../third_party/": "third_party/",
       "../../third_party_licenses/": "third_party_licenses/",
       "../../LICENSE": "LICENSE",
+      "../../SFF.png": "SFF.png",
       "../../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md"
     },
     "windows": {

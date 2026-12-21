@@ -29,7 +29,7 @@ use common::TempDir;
 use sff_core::i18n::{Translator, is_rtl_language, resolve_language, resolve_language_prefixed};
 
 fn repo_locales() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sff/locales")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../locales")
 }
 
 fn sample_locales() -> TempDir {

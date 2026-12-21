@@ -1,19 +1,18 @@
 # Quick Reference
 
-**Run SteaMidra**
+**Run SteaMidra desktop**
 ```bash
-python Main.py
+steamidra
 ```
 
-**Other useful commands**
+**Run the CLI**
 ```bash
-python Main.py --version
-python Main.py --help
-python Main.py --batch file1.lua file2.lua
-python Main.py --quiet
-python Main.py --dry-run
+SteaMidra --help
+SteaMidra --version
+SteaMidra add-game <steam_path> <app_id> [options]
+SteaMidra queue run <data_dir> <plans_dir> <output_root>
 ```
-Dry run shows what would happen without doing it. Quiet mode reduces output.
+See [Build from source](../README.md#build-from-source) for building from a checkout.
 
 **Main menu**
 

@@ -231,7 +231,7 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
 ### Languages
 
 - The `language` setting is a dropdown covering all supported locales plus `Auto`.
-- Translations load from the shipped `sff/locales/webui_*.json` files through
+- Translations load from the shipped `locales/webui_*.json` files through
   `sff-core::i18n` and `sff-gui::LocaleService`, with English per-key fallback.
 - Switching language applies live (no restart): static and newly created UI text and
   placeholder/title attributes are translated, and right-to-left locales switch the
@@ -271,8 +271,9 @@ Tauri bundling is enabled in `tauri.conf.json`:
 
 - Windows: NSIS (`installer-hooks.nsh`) and MSI.
 - Linux: deb and AppImage.
-- Resources bundled into the install: `sff/locales`, `third_party`,
-  `third_party_licenses`, `LICENSE`, and `THIRD_PARTY_NOTICES.md` (including the
+- Resources bundled into the install: `locales`, `data/manifest.yaml`,
+  `resources/dlc_unlockers`, `third_party`, `third_party_licenses`, `LICENSE`,
+  `SFF.png` and `THIRD_PARTY_NOTICES.md` (including the
   `steamkit-rs` LGPL-2.1 notice and local-patch note in
   `third_party_licenses/steamkit-rs.*`).
 - `resolve_app_root` in `src/main.rs` finds resources from a packaged layout

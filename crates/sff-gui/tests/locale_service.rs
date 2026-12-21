@@ -56,7 +56,7 @@ impl Drop for TempDir {
 }
 
 fn repo_locales() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sff/locales")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../locales")
 }
 
 #[test]
@@ -142,7 +142,7 @@ fn bundle_resolves_auto_region_fallback_and_english_fallback() {
 #[test]
 fn shipped_webui_locales_load_for_every_supported_language() {
     let locales = repo_locales();
-    assert!(locales.is_dir(), "expected sff/locales at {locales:?}");
+    assert!(locales.is_dir(), "expected locales at {locales:?}");
     let service = LocaleService::new(&locales);
     let mut loaded = 0usize;
     for option in service.languages() {

@@ -92,11 +92,10 @@ fn get_dll_uses_cache_then_local_resources_and_alt_names() {
     let local = tmp.path().join("app");
     assert!(get_dll(&cache, &local, UnlockerType::SmokeApi, "32").is_none());
 
-    // Local resource folder layout: <root>/sff/dlc_unlockers/resources/<Name>.
+    // Local resource folder layout: <root>/resources/dlc_unlockers/<Name>.
     let local_smoke = local
-        .join("sff")
-        .join("dlc_unlockers")
         .join("resources")
+        .join("dlc_unlockers")
         .join("SmokeAPI");
     fs::create_dir_all(&local_smoke).unwrap();
     fs::write(local_smoke.join("smoke_api32.dll"), b"s32").unwrap();
@@ -133,9 +132,8 @@ fn download_latest_prefers_local_then_cache_then_github_release() {
     let cache = tmp.path().join("cache");
     let local = tmp.path().join("app");
     let local_cream = local
-        .join("sff")
-        .join("dlc_unlockers")
         .join("resources")
+        .join("dlc_unlockers")
         .join("CreamAPI");
     fs::create_dir_all(&local_cream).unwrap();
     fs::write(local_cream.join("steam_api.dll"), b"local").unwrap();

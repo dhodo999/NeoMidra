@@ -1,1 +1,0 @@
-# SteaMidra game package

@@ -5,6 +5,11 @@ on:
     branches: [main]
     paths:
       - 'apps/desktop/**'
+      - 'locales/**'
+      - 'data/**'
+      - 'resources/**'
+      - 'third_party/**'
+      - 'SFF.png'
       - 'crates/sff-gui/**'
       - 'crates/sff-core/**'
       - 'Cargo.toml'
@@ -14,6 +19,11 @@ on:
   pull_request:
     paths:
       - 'apps/desktop/**'
+      - 'locales/**'
+      - 'data/**'
+      - 'resources/**'
+      - 'third_party/**'
+      - 'SFF.png'
       - 'crates/sff-gui/**'
       - 'crates/sff-core/**'
       - 'Cargo.toml'

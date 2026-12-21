@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 
 use sff_core::i18n::{Translator, is_rtl_language};
 
-/// Prefix of the web UI translation files under `sff/locales`.
+/// Prefix of the web UI translation files under `locales`.
 pub const WEBUI_LOCALE_PREFIX: &str = "webui_";
 
 /// Language choice shown in Settings.

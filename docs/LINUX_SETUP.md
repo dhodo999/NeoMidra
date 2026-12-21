@@ -41,8 +41,8 @@ Other distros usually work if Steam itself runs there. The path detector probes 
 ### 1. Get SteaMidra
 
 Two options:
-- **AppImage** (`SteaMidra-x.x.x-linux.AppImage`): chmod +x, double-click. Easiest path.
-- **ZIP** (`SteaMidra-x.x.x-linux.zip`): extract, run `./SteaMidra_GUI`.
+- **AppImage** (`SteaMidra_<version>_amd64.AppImage`): chmod +x, double-click. Easiest path.
+- **deb** (`SteaMidra_<version>_amd64.deb`): install with `sudo apt install ./SteaMidra_<version>_amd64.deb`.
 
 Both bundle Python and the GUI runtime. No system Python needed.
 

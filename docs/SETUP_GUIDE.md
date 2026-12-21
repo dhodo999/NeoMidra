@@ -2,22 +2,22 @@
 
 What you need to use SteaMidra and how to get started.
 
-> Running from source (Python)? See [Python Setup](PYTHON_SETUP.md) instead.
+> Building from source? See [Build from source](../README.md#build-from-source).
 
 ---
 
 ## Before you start
 
 - Steam must be installed on your PC.
-- Exclude the SteaMidra folder from Windows Security — especially `sff\dlc_unlockers\resources` — or CreamInstaller resources may not work. Add a Windows Defender exclusion for the folder.
+- Exclude the SteaMidra folder from Windows Security if needed — especially `resources\dlc_unlockers` — so DLC unlocker resources are not quarantined.
 
 ---
 
 ## Step 1: Download SteaMidra
 
-Download the latest release from [GitHub Releases](https://github.com/Midrags/SFF/releases/latest).
+Download the latest release from the [releases page](../../releases/latest).
 
-Extract the ZIP anywhere — you will get a folder with `SteaMidra_GUI.exe` and an `_internal/` folder inside. Place the whole folder wherever you want (e.g. `C:\SteaMidra\`) and run `SteaMidra_GUI.exe` from inside it.
+Run the Windows NSIS setup (`SteaMidra_<version>_x64-setup.exe`) or the Linux `.deb`/`.AppImage`. The NSIS installer upgrades legacy SteaMidra installs and preserves user data.
 
 ---
 

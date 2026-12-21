@@ -55,7 +55,7 @@ Restart SteaMidra after adding the exclusion.
 
 ### Step 4 — Run SteaMidra as Administrator
 
-Right-click `SteaMidra_GUI.exe` → **Run as administrator**. Some sandbox/permission configurations prevent Chromium sub-processes from launching without elevated rights.
+Right-click the SteaMidra shortcut or `steamidra.exe` → **Run as administrator**. Some sandbox/permission configurations prevent WebView2 child processes from launching without elevated rights.
 
 ---
 
@@ -70,7 +70,7 @@ Open **Task Manager** while SteaMidra is running and look for a process called `
 
 ### Step 6 — Diagnose with Event Viewer
 
-Press `Win + R` → type `eventvwr` → **Windows Logs** → **Application**. Look for crash or error entries mentioning `QtWebEngineProcess` or `SteaMidra_GUI`. The error description will identify whether it is a missing DLL, access-denied, or GPU driver issue.
+Press `Win + R` → type `eventvwr` → **Windows Logs** → **Application**. Look for crash or error entries mentioning `WebView2` or `steamidra`. The error description will identify whether it is a missing DLL, access-denied, or GPU driver issue.
 
 ---
 
@@ -96,15 +96,9 @@ SteaMidra needs to know where Steam is installed. If it cannot find it automatic
 
 ---
 
-## Dependency conflicts / urllib3 error
+## Legacy Python build removed
 
-Run both install commands — `requirements.txt` first, then `pip install steam==1.4.4 --no-deps`. If conflicts persist with other projects on your system, use a virtual environment. See [Python Setup](PYTHON_SETUP.md).
-
----
-
-## ModuleNotFoundError
-
-Dependencies are not installed. Run `pip install -r requirements.txt`. See [Python Setup](PYTHON_SETUP.md) for full steps.
+The Python desktop/CLI tree has been removed; SteaMidra now ships as the Rust desktop app and `SteaMidra` CLI. See [Build from source](../README.md#build-from-source). If you still need the old Python release, download it from an older GitHub Release.
 
 ---
 
@@ -116,19 +110,19 @@ In the GUI, clicking "Remove SteamStub" opens a file picker. Navigate to your ga
 
 ## SteamAutoCrack not found / "Failed to extract" error
 
-SteamAutoCrack is bundled inside the `_internal/` folder (shipped alongside `SteaMidra_GUI.exe`) and is found automatically. You do **not** need to download or extract it manually.
+SteamAutoCrack is bundled under `third_party/SteamAutoCrack` in the installed app folder and is found automatically. You do **not** need to download or extract it manually.
 
 If you still see this error:
 - Make sure you are using the latest version of SteaMidra.
-- Install SteaMidra in a short path like `C:\SFF\` — very long install paths can cause Windows path-length errors (260-character limit).
+- Use the default short per-user install path; very deep custom paths can hit Windows path-length limits.
 
-If you previously tried to fix this by extracting the SteamAutoCrack release ZIP into the `third_party\SteamAutoCrack\` folder, **delete those extracted files**. The full archive contains hundreds of deeply-nested .NET build files that cause the "Failed to extract … fopen: No such file or directory" error. Only the CLI bundled in `_internal/` is needed.
+Do not replace the bundled `third_party\SteamAutoCrack` folder with a full release archive; the packaged CLI layout is required.
 
 ---
 
 ## Antivirus flags SteaMidra files
 
-Starting with version 5.3.0, SteaMidra uses the one-dir distribution format. All files are pre-extracted into the `_internal/` folder next to `SteaMidra_GUI.exe` at install time. Nothing is extracted to `%TEMP%` at runtime, which greatly reduces false positives.
+The Rust desktop app installs its resources (`third_party`, `locales`, `resources`, licenses) next to `steamidra.exe`. Nothing is extracted to `%TEMP%` at runtime.
 
 If your antivirus still flags files, add your SteaMidra folder (e.g. `C:\SteaMidra\`) to your AV exclusions. The `_internal/` folder contains Python runtime files and bundled tools — none of them are malware.
 

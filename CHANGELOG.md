@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Removed the legacy Python application tree and Python build/release scripts; runtime resources now live in `locales/`, `data/manifest.yaml` and `resources/dlc_unlockers/`, with packaging, tests and docs updated for the Rust-only repository.
+
 ## 6.11.0
 
 ### Added

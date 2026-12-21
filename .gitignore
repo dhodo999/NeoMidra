@@ -44,8 +44,6 @@ saved_lua/
 manifests/
 all_games.txt
 flat_file_repair_last_check
-sff/lua/contributor_state.json
-sff/lua/fallback_depotkeys.json
 store_metadata/topselling.json
 
 # Test / temp folders
@@ -71,11 +69,7 @@ notes.txt
 
 # Dev/internal-only scripts and docs (not needed by end users)
 docs/FUTURE_MANIFEST_INTEGRATION.md
-prepare_consumer_release.py
 BEFORE_UPLOAD.md
-debug_analytics.py
-validate_installation.py
-convert_icon.py
 release-note.md
 
 # Tests and test tooling
@@ -98,21 +92,15 @@ __pycache__/
 # DLL Analysis
 DLL_files/
 DLL_Analysis/
-analyze_dlls.py
-deep_analyze_dlls.py
-even_deeper_analyze_dlls.py
-tmp_stfixer/
+deep_even_deeper_tmp_stfixer/
 GLDLL/
 GLDLL_Analysis/
-diff_gl.py
 diff_output.txt
 _gc.py
-sff/_gc.py
 
 .sff_encryption_key
 download_queue.json
 acf_pending_queue.json
-sff/lua/trionine_depotkeys.json
 
 # Store metadata cache: refreshed at runtime, refetched from GitHub when absent
 store_metadata/

@@ -189,19 +189,18 @@ fn detect_locales_dir(root: &Path) -> PathBuf {
     if let Some(value) = std::env::var_os("SFF_LOCALES_DIR") {
         return PathBuf::from(value);
     }
-    let candidate = root.join("sff").join("locales");
+    let candidate = root.join("locales");
     if candidate.is_dir() {
         return candidate;
     }
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("..")
         .join("..")
-        .join("sff")
         .join("locales")
 }
 
 fn app_root_has_resources(dir: &Path) -> bool {
-    dir.join("third_party").is_dir() || dir.join("sff").join("locales").is_dir()
+    dir.join("third_party").is_dir() || dir.join("locales").is_dir()
 }
 
 fn canonical_or_original(path: &Path) -> PathBuf {
@@ -2940,7 +2939,7 @@ mod tests {
 
         let appdir = root.join("AppDir");
         let lib_dir = appdir.join("usr").join("lib").join("steamidra");
-        fs::create_dir_all(lib_dir.join("sff").join("locales")).unwrap();
+        fs::create_dir_all(lib_dir.join("locales")).unwrap();
         let linux_exe = appdir.join("usr").join("bin").join("steamidra");
         fs::create_dir_all(linux_exe.parent().unwrap()).unwrap();
         fs::write(&linux_exe, b"exe").unwrap();

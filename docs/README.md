@@ -1,6 +1,6 @@
 # SteaMidra Documentation
 
-SteaMidra helps you set up games to work with Steam using Lua scripts, manifests, and LumaCore. It writes the right files into your Steam folder so games can run. It does not replace or crack Steam itself.
+SteaMidra is a native Rust desktop app that sets up games to work with Steam using Lua scripts, manifests, LumaCore/SLSsteam, emulators and save tools. It writes the right files into your Steam folder so games can run. It does not replace or crack Steam itself.
 
 **What you need before using SteaMidra**
 
@@ -17,10 +17,10 @@ SteaMidra helps you set up games to work with Steam using Lua scripts, manifests
 **Guides**
 
 [Setup Guide](SETUP_GUIDE.md)  
-What to install (LumaCore) and how to get started with the EXE.
+What to install (LumaCore) and how to get started with the desktop app.
 
-[Python Setup](PYTHON_SETUP.md)  
-Running or building SteaMidra from source. Dependencies, virtual environment, and EXE build steps.
+[Build Guide](../README.md#build-from-source)  
+Building and packaging the Rust desktop app and CLI from source.
 
 [User Guide](USER_GUIDE.md)  
 What each menu option does and how to add games step by step. Covers both CLI and GUI.

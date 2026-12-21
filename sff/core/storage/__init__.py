@@ -1,1 +1,0 @@
-# SteaMidra core storage package

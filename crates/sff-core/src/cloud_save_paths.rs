@@ -29,9 +29,9 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
-/// Path of the bundled Ludusavi manifest under an `sff` folder.
-pub fn manifest_path(sff_dir: &Path) -> PathBuf {
-    sff_dir.join("data").join("manifest.yaml")
+/// Path of the bundled Ludusavi manifest under an app root.
+pub fn manifest_path(root: &Path) -> PathBuf {
+    root.join("data").join("manifest.yaml")
 }
 
 /// One `files:` entry from a game block.

@@ -1289,14 +1289,7 @@ impl CloudSavesService {
     }
 
     fn manifest_text(&self) -> Option<String> {
-        let candidates = [
-            self.root.join("data").join("manifest.yaml"),
-            self.root.join("sff").join("data").join("manifest.yaml"),
-            self.root
-                .join("resources")
-                .join("data")
-                .join("manifest.yaml"),
-        ];
+        let candidates = [self.root.join("data").join("manifest.yaml")];
         for candidate in candidates {
             if let Ok(text) = fs::read_to_string(candidate) {
                 return Some(text);

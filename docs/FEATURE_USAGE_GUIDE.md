@@ -63,6 +63,6 @@ SteaMidra shows a system tray icon. Right-click it to show/hide the window or ex
 
 **Command line**
 
-You can run SteaMidra with extra options: for example `--batch file1.lua file2.lua` to process several files, or `--dry-run` to see what would happen without doing it. Run `python Main.py --help` to see all options.
+Use the desktop app for the full UI, or run the `SteaMidra` CLI with `--help` to see its subcommands.
 
 For step-by-step use of the main menu, see the [User Guide](USER_GUIDE.md). If something goes wrong, check the error message and the debug.log file in the SteaMidra folder, or ask for help on Discord.

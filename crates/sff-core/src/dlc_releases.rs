@@ -155,9 +155,8 @@ pub fn cached_dll_dir(cache_dir: &Path, unlocker: UnlockerType) -> Option<PathBu
 pub fn local_resource_dir(local_root: &Path, unlocker: UnlockerType) -> Option<PathBuf> {
     let name = resource_name(unlocker)?;
     let dir = local_root
-        .join("sff")
-        .join("dlc_unlockers")
         .join("resources")
+        .join("dlc_unlockers")
         .join(name);
     dir.is_dir().then_some(dir)
 }
