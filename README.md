@@ -39,7 +39,7 @@ Linux packages need the usual WebKitGTK runtime dependencies; the `.deb` declare
 - **Cloud Saves** — Steam userdata, Ludusavi and emulator/custom save scanning with grouped locations, local/rclone/Google Drive backup, restore safety copies, progress events and auto-backup watcher.
 - **Tools** — CreamAPI/SmokeAPI/Uplay DLC unlockers, Linux setup/hash-fix/update-block/permissions/flat-file repair/Gaming Mode/Deck SafeMode, AppList management, LetUpdate overrides, VDF key extraction, provider cache actions, Steam client downgrade and utilities.
 - **Linux Guide** — SLSsteam overview, prerequisites, SteamOS/Deck notes, Gaming Mode setup and troubleshooting links.
-- **Settings** — themes/custom background, global GBE avatar, dedicated encrypted provider key fields (including Ryuu free-account Discord login), legacy data import, settings export/import, auto-backup, locale translations, updates/about and replayable tutorial.
+- **Settings** — themes/custom background, global GBE avatar, dedicated encrypted provider key fields (including Ryuu free-account Discord login, which is unofficial and subject to Ryuu's rules and daily limits), legacy data import, settings export/import, auto-backup, locale translations, updates/about and replayable tutorial.
 - **Shell integration** — single-instance loopback forwarding, `midra://` protocol registration, launch arguments/deep links, system tray (Show/Recent Games/Quit), close-to-tray and desktop notifications.
 
 On Windows, LumaCore handles ownership injection. On Linux, SteaMidra uses SLSsteam plus SLScheevo instead.

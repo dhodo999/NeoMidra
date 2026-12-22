@@ -24,7 +24,7 @@
 use std::sync::OnceLock;
 
 /// Application version.
-pub const VERSION: &str = "6.11.1";
+pub const VERSION: &str = "6.12.0";
 
 /// Base64 form of the shared provider Steam Web API key.
 const STEAM_WEB_API_KEY_BASE64: &str = "MUREMDQ1MEE5OUY1NzM2OTNDRDAzMUVCQjE2MDkwN0Q=";

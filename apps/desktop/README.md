@@ -241,7 +241,7 @@ Thin Tauri v2 shell over `crates/sff-gui` and `crates/sff-core`.
 
 - Lists `settings.bin` preferences through `sff-gui::SettingsService`.
 - Masks encrypted secrets in the list, decrypts on demand, validates booleans.
-- Paths & Keys includes dedicated provider key fields with Save/Test Ryuu buttons
+- Paths & Keys includes dedicated provider key fields with Save/Test Ryuu buttons, a Ryuu free-account Discord login window (with an explicit non-affiliation/usage disclaimer), session status and Logout
   and a global GBE avatar preview/apply flow (`GSE Saves/settings/account_avatar.*`).
 - Custom background images are copied into the data folder (`webui_custom/`) with
   size/format validation, and Updates & About offers Replay tutorial backed by

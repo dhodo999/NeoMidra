@@ -38,7 +38,7 @@
         <div class="brand-bar">
           <div class="brand-mark"><img src="icon.png" alt="SteaMidra icon"></div>
           <span class="brand-name">SteaMidra</span>
-          <span id="version" class="brand-version">v6.11.1</span>
+          <span id="version" class="brand-version">v6.12.0</span>
         </div>
         <nav class="nav" aria-label="Main navigation">
           <button id="tab-home" class="nav-item active" type="button"><svg class="icon" aria-hidden="true"><use href="#i-home"/></svg><span class="nav-label">Home</span></button>
@@ -94,7 +94,7 @@
           <div class="stat-grid">
             <div class="stat-card"><span class="stat-label">Games</span><span id="home-stat-games" class="stat-value">—</span><span id="home-stat-games-detail" class="stat-detail">Loading...</span></div>
             <div class="stat-card"><span class="stat-label">Queue</span><span id="home-stat-queue" class="stat-value">—</span><span id="home-stat-queue-detail" class="stat-detail">Checking...</span></div>
-            <div class="stat-card"><span class="stat-label">Shell</span><span id="home-stat-version" class="stat-value">v6.11.1</span><span class="stat-detail">Rust desktop</span></div>
+            <div class="stat-card"><span class="stat-label">Shell</span><span id="home-stat-version" class="stat-value">v6.12.0</span><span class="stat-detail">Rust desktop</span></div>
             <div class="stat-card"><span class="stat-label">Steam</span><span id="home-stat-steam" class="stat-value">Detecting</span><span id="home-stat-steam-detail" class="stat-detail">Library root</span></div>
           </div>
           <div id="lumacore-warning-banner" class="setup-banner lumacore-warning" hidden>
@@ -1094,6 +1094,12 @@
                 <button id="provider-ryuu-discord-logout" type="button" disabled>Logout</button>
                 <span id="provider-ryuu-session-status" class="queue-summary">Not logged in.</span>
               </div>
+              <p class="advanced-help" role="note">
+                <strong>Disclaimer:</strong> SteaMidra is not affiliated with Ryuu's Manifests. Login opens the official
+                generator.ryuu.lol Discord page in a separate window; your Discord credentials are entered only on Discord.
+                The saved session cookie is stored encrypted on this PC, and free-account downloads remain subject to Ryuu's
+                rules and daily limits. Use your own account at your own risk.
+              </p>
               <div class="cloud-toolbar">
                 <label>DepotBox API key
                   <input id="provider-depotbox-key" type="password" placeholder="Enter DepotBox API key" autocomplete="off" size="32">
