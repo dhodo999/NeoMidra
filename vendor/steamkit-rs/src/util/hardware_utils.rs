@@ -350,15 +350,18 @@ fn machine_name() -> String {
 /// Reads the machine GUID from the Windows registry.
 #[cfg(target_os = "windows")]
 fn query_machine_guid() -> Option<String> {
-    let output = std::process::Command::new("reg")
-        .args([
-            "query",
-            r"HKLM\SOFTWARE\Microsoft\Cryptography",
-            "/v",
-            "MachineGuid",
-        ])
-        .output()
-        .ok()?;
+    let mut command = std::process::Command::new("reg");
+    command.args([
+        "query",
+        r"HKLM\SOFTWARE\Microsoft\Cryptography",
+        "/v",
+        "MachineGuid",
+    ]);
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    let output = command.output().ok()?;
 
     if !output.status.success() {
         return None;

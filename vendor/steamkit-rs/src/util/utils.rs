@@ -80,8 +80,13 @@ fn detect_os_type() -> EOSType {
 fn detect_windows_os_type() -> EOSType {
     // `cmd /c ver` prints e.g. "Microsoft Windows [Version 10.0.19045.4046]".
     // The bracketed part doesn't depend on the locale.
-    let version = std::process::Command::new("cmd")
-        .args(["/c", "ver"])
+    let mut command = std::process::Command::new("cmd");
+    command.args(["/c", "ver"]);
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    let version = command
         .output()
         .ok()
         .and_then(|output| String::from_utf8(output.stdout).ok())

@@ -42,10 +42,14 @@ pub(crate) fn run_powershell(script: &str) -> Result<String, String> {
     let mut last_error = String::from("no PowerShell interpreter was found");
 
     for program in ["powershell", "pwsh"] {
-        let output = match std::process::Command::new(program)
-            .args(["-NoProfile", "-NonInteractive", "-Command", script])
-            .output()
+        let mut command = std::process::Command::new(program);
+        command.args(["-NoProfile", "-NonInteractive", "-Command", script]);
+        #[cfg(windows)]
         {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x0800_0000);
+        }
+        let output = match command.output() {
             Ok(output) => output,
             Err(error) => {
                 last_error = format!("{program} could not be started: {error}");

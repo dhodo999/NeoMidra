@@ -1,5 +1,11 @@
 # Changelog
 
+## 6.12.1
+
+### Fixed
+
+- Vendored `steamkit-rs` machine-id and OS probes (`reg.exe`, PowerShell and `cmd /c ver`) now run with `CREATE_NO_WINDOW` on Windows, removing the remaining console/PowerShell popups when opening a Steam CM session during Add to Library and native downloads.
+
 ## 6.12.0
 
 ### Added
