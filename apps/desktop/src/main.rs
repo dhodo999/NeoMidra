@@ -27,7 +27,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use sff_core::download_queue::DownloadQueue;
 use sff_core::game_content::PlanDownloadProgress;
@@ -49,8 +49,8 @@ use sff_gui::{
     LureFixResult, ManifestUpdateReport, MultiplayerFixRequest, NotificationService,
     OlderVersionRequest, OlderVersionResult, OlderVersionService, OnlineFixResult,
     ProviderCacheStatus, ProviderPreview, QueueItemView, QueueRunResult, QueueService, QueueView,
-    RcloneCheck, RcloneRemotes, RemoveMode, RemoveResult, RestoreResult, SettingField,
-    SettingsService, ShellService, SteamAccount, SteamAutoRequest, SteamAutoResult,
+    RcloneCheck, RcloneRemotes, RemoveMode, RemoveResult, RestoreResult, RyuuSessionStatus,
+    SettingField, SettingsService, ShellService, SteamAccount, SteamAutoRequest, SteamAutoResult,
     SteamDowngradeService, SteamDowngradeStatus, SteamStubResult, StorePage, StoreRequest,
     StoreService, StoreStatus, TcpInstanceTransport, ToolsService, UriStatus, UtilityService,
     VdfDepotKey, forward_instance_message, open_in_browser, parse_launch_args,
@@ -62,7 +62,7 @@ use sff_gui::{
 };
 use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_notification::NotificationExt;
 
 struct AppState {
@@ -113,12 +113,34 @@ struct DownloadProgressEvent {
     percent: u32,
 }
 
+#[derive(serde::Serialize, Clone)]
+struct RyuuLoginEvent {
+    ok: bool,
+    message: String,
+}
+
 #[derive(serde::Serialize)]
 struct AppInfo {
     steam_path: String,
     data_dir: String,
     version: String,
     platform: &'static str,
+}
+
+fn is_ryuu_login_home(url: &tauri::Url) -> bool {
+    url.host_str() == Some("generator.ryuu.lol") && url.path() == "/"
+}
+
+fn ryuu_session_cookie(cookies: &[tauri::webview::Cookie<'static>]) -> Option<String> {
+    cookies
+        .iter()
+        .find(|cookie| {
+            cookie.name() == "session"
+                && cookie
+                    .domain()
+                    .is_none_or(|domain| domain.trim_start_matches('.').ends_with("ryuu.lol"))
+        })
+        .map(|cookie| cookie.value().to_string())
 }
 
 fn now_secs() -> f64 {
@@ -2531,6 +2553,93 @@ async fn settings_test_ryuu_key(
 }
 
 #[tauri::command]
+fn ryuu_session_status(state: State<'_, AppState>) -> Result<RyuuSessionStatus, String> {
+    Ok(utility_service_snapshot(&state)?.ryuu_session_status())
+}
+
+#[tauri::command]
+async fn ryuu_discord_login(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    if let Some(existing) = app.get_webview_window("ryuu-login") {
+        let _ = existing.set_focus();
+        return Ok(());
+    }
+    let service = service_snapshot(&state)?;
+    let steam_path = service.steam_path;
+    let data_dir = state.data_dir.clone();
+    let login_url: tauri::Url = "https://generator.ryuu.lol/login/discord"
+        .parse()
+        .map_err(|err| format!("invalid Ryuu login URL: {err}"))?;
+    WebviewWindowBuilder::new(&app, "ryuu-login", WebviewUrl::External(login_url))
+        .title("Ryuu's Manifests - Discord Login")
+        .inner_size(1000.0, 820.0)
+        .min_inner_size(720.0, 560.0)
+        .build()
+        .map_err(|err| format!("could not open Ryuu login window: {err}"))?;
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        let service = UtilityService::new(steam_path, data_dir);
+        loop {
+            std::thread::sleep(Duration::from_millis(500));
+            let Some(window) = handle.get_webview_window("ryuu-login") else {
+                let _ = handle.emit(
+                    "ryuu-login",
+                    RyuuLoginEvent {
+                        ok: false,
+                        message: "Ryuu login window closed.".to_string(),
+                    },
+                );
+                break;
+            };
+            let url = window.url().ok();
+            let Some(url) = url else {
+                continue;
+            };
+            if url.host_str() != Some("generator.ryuu.lol") {
+                continue;
+            }
+            if !is_ryuu_login_home(&url) {
+                continue;
+            }
+            let Some(value) = window
+                .cookies()
+                .ok()
+                .and_then(|cookies| ryuu_session_cookie(&cookies))
+            else {
+                continue;
+            };
+            if value.trim().is_empty() {
+                continue;
+            }
+            let event = match service.save_ryuu_session(&value) {
+                Ok(_) => RyuuLoginEvent {
+                    ok: true,
+                    message: "Ryuu Discord login saved.".to_string(),
+                },
+                Err(err) => RyuuLoginEvent {
+                    ok: false,
+                    message: err,
+                },
+            };
+            let _ = handle.emit("ryuu-login", event);
+            let _ = window.close();
+            break;
+        }
+    });
+    Ok(())
+}
+
+#[tauri::command]
+fn ryuu_discord_logout(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<RyuuSessionStatus, String> {
+    if let Some(window) = app.get_webview_window("ryuu-login") {
+        let _ = window.close();
+    }
+    utility_service_snapshot(&state)?.clear_ryuu_session()
+}
+
+#[tauri::command]
 fn settings_export(
     state: State<'_, AppState>,
     path: Option<String>,
@@ -2796,6 +2905,9 @@ fn main() {
             settings_set_global_avatar,
             fix_gse_identity,
             settings_test_ryuu_key,
+            ryuu_session_status,
+            ryuu_discord_login,
+            ryuu_discord_logout,
             cloud_status,
             cloud_accounts,
             cloud_scan_locations,
@@ -2890,7 +3002,10 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{TrayMenuAction, parse_tray_menu_action, resolve_app_root};
+    use super::{
+        TrayMenuAction, is_ryuu_login_home, parse_tray_menu_action, resolve_app_root,
+        ryuu_session_cookie,
+    };
     use std::fs;
     use std::path::{Path, PathBuf};
 
@@ -2953,6 +3068,28 @@ mod tests {
             lib_dir.canonicalize().unwrap()
         );
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn ryuu_login_helpers_detect_home_and_cookie() {
+        let home: tauri::Url = "https://generator.ryuu.lol/".parse().unwrap();
+        let login: tauri::Url = "https://generator.ryuu.lol/login?error=oauth_failed"
+            .parse()
+            .unwrap();
+        assert!(is_ryuu_login_home(&home));
+        assert!(!is_ryuu_login_home(&login));
+
+        let cookie = tauri::webview::Cookie::build(("session", "abc123"))
+            .domain(".ryuu.lol")
+            .build();
+        let ignored = tauri::webview::Cookie::build(("other", "x"))
+            .domain(".example.com")
+            .build();
+        assert_eq!(
+            ryuu_session_cookie(&[ignored, cookie]),
+            Some("abc123".to_string())
+        );
+        assert_eq!(ryuu_session_cookie(&[]), None);
     }
 
     #[test]

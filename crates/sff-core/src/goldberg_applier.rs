@@ -585,10 +585,10 @@ pub fn create_desktop_shortcut_with(
     match run_powershell {
         Some(runner) => runner(&script)?,
         None => {
-            let output = std::process::Command::new("powershell")
-                .args(["-NoProfile", "-NonInteractive", "-Command", &script])
-                .output()
-                .map_err(|err| err.to_string())?;
+            let mut command = std::process::Command::new("powershell");
+            command.args(["-NoProfile", "-NonInteractive", "-Command", &script]);
+            crate::process_runner::hide_console_window(&mut command);
+            let output = command.output().map_err(|err| err.to_string())?;
             if !output.status.success() {
                 return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
             }

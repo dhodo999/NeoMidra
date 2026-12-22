@@ -24,6 +24,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use sff_core::http::{HttpClient, HttpError, HttpRequest, HttpResponse};
@@ -345,6 +346,69 @@ fn utility_service_tests_saved_ryuu_keys() {
     );
     assert!(!rejected.ok);
     assert!(rejected.message.contains("HTTP 401"));
+}
+
+#[test]
+fn utility_service_saves_clears_ryuu_session_and_requests_branch() {
+    let tmp = TempDir::new("ryuu-session");
+    let steam = tmp.path().join("steam");
+    let data = tmp.path().join("data");
+    fs::create_dir_all(&steam).unwrap();
+    let service = UtilityService::new(&steam, &data);
+    assert!(!service.ryuu_session_status().logged_in);
+
+    let saved = service.save_ryuu_session("  SESSION-COOKIE  ").unwrap();
+    assert!(saved.logged_in);
+    assert!(service.ryuu_session_status().logged_in);
+    let settings = sff_gui::SettingsService::new(&data);
+    assert_eq!(
+        settings.get_value("ryuu_session").unwrap(),
+        "SESSION-COOKIE"
+    );
+
+    struct BranchHttp {
+        requests: Mutex<Vec<HttpRequest>>,
+    }
+    impl HttpClient for BranchHttp {
+        fn send(&self, request: &HttpRequest) -> Result<HttpResponse, HttpError> {
+            self.requests.lock().unwrap().push(request.clone());
+            Ok(HttpResponse {
+                status: 200,
+                body: b"{\"message\":\"Branch requested\"}".to_vec(),
+                headers: Vec::new(),
+            })
+        }
+    }
+    let http = BranchHttp {
+        requests: Mutex::new(Vec::new()),
+    };
+    let message = service.request_ryuu_branch(&http, "730", "beta").unwrap();
+    assert_eq!(message, "Branch requested");
+    let requests = http.requests.lock().unwrap();
+    let request = &requests[0];
+    assert_eq!(
+        request.url,
+        "https://generator.ryuu.lol/requestbranch?appid=730&branch=beta"
+    );
+    assert!(
+        request
+            .headers
+            .iter()
+            .any(|(k, v)| k == "Cookie" && v == "session=SESSION-COOKIE")
+    );
+    assert!(!request.headers.iter().any(|(k, _)| k == "X-Auth-Key"));
+
+    let cleared = service.clear_ryuu_session().unwrap();
+    assert!(!cleared.logged_in);
+    assert!(!service.ryuu_session_status().logged_in);
+    assert_eq!(settings.get_value("ryuu_session").unwrap(), "");
+    let missing = service
+        .request_ryuu_branch(&FakeHttp::new(), "730", "beta")
+        .unwrap_err();
+    assert!(
+        missing.contains("No Ryuu premium API key set"),
+        "err: {missing}"
+    );
 }
 
 #[test]

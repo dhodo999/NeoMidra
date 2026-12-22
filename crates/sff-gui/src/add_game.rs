@@ -93,6 +93,48 @@ fn default_true() -> bool {
     true
 }
 
+fn configured_setting(data_dir: &Path, key: &str) -> Option<String> {
+    crate::SettingsService::new(data_dir)
+        .get_value(key)
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+}
+
+fn resolve_ryuu_source(
+    data_dir: &Path,
+    key: &str,
+    premium: bool,
+    branch: Option<String>,
+    file_type: Option<String>,
+) -> Result<AddGameLuaSource, String> {
+    let key = key.trim();
+    if !key.is_empty() {
+        return Ok(AddGameLuaSource::Ryuu {
+            key: key.to_string(),
+            premium,
+            branch,
+            file_type,
+        });
+    }
+    if let Some(saved) = configured_setting(data_dir, "ryuu_key") {
+        return Ok(AddGameLuaSource::Ryuu {
+            key: saved,
+            premium,
+            branch,
+            file_type,
+        });
+    }
+    if let Some(cookie) = configured_setting(data_dir, "ryuu_session") {
+        return Ok(AddGameLuaSource::RyuuSession {
+            cookie,
+            branch,
+            file_type,
+        });
+    }
+    Err("Ryuu key or Discord login is not configured in Settings.".to_string())
+}
+
 fn is_importable_file(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
@@ -365,12 +407,13 @@ impl AddGameService {
                 premium,
                 branch,
                 file_type,
-            } => AddGameLuaSource::Ryuu {
-                key: key.clone(),
-                premium: *premium,
-                branch: branch.clone(),
-                file_type: file_type.clone(),
-            },
+            } => resolve_ryuu_source(
+                &self.data_dir,
+                key,
+                *premium,
+                branch.clone(),
+                file_type.clone(),
+            )?,
             AddGameSource::Hubcap { key } => AddGameLuaSource::Hubcap { key: key.clone() },
             AddGameSource::Depotbox { key } => AddGameLuaSource::Depotbox { key: key.clone() },
         };
@@ -1117,10 +1160,6 @@ impl AddGameService {
             AddGameSource::Depotbox { key } if key.trim().is_empty() => {
                 *key = configured_key("depotbox_key")
                     .ok_or_else(|| "DepotBox API key is not configured in Settings.".to_string())?;
-            }
-            AddGameSource::Ryuu { key, .. } if key.trim().is_empty() => {
-                *key = configured_key("ryuu_key")
-                    .ok_or_else(|| "Ryuu key is not configured in Settings.".to_string())?;
             }
             _ => {}
         }

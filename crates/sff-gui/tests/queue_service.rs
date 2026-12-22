@@ -21,10 +21,12 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
+use sff_core::http::{HttpClient, HttpError, HttpRequest, HttpResponse};
 use sff_gui::{QueueService, SettingsService};
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -330,4 +332,110 @@ fn queue_service_history_records_pool_results_and_clears() {
 
     assert!(service.clear_history().unwrap().is_empty());
     assert!(service.history().is_empty());
+}
+
+struct RyuuQueueHttp {
+    requests: Mutex<Vec<HttpRequest>>,
+}
+
+impl HttpClient for RyuuQueueHttp {
+    fn send(&self, request: &HttpRequest) -> Result<HttpResponse, HttpError> {
+        self.requests.lock().unwrap().push(request.clone());
+        if request
+            .url
+            .starts_with("https://generator.ryuu.lol/api/download/730")
+        {
+            assert!(
+                request
+                    .headers
+                    .iter()
+                    .any(|(k, v)| k == "Cookie" && v == "session=SESSIONQ")
+            );
+            let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            let options = zip::write::SimpleFileOptions::default();
+            writer.start_file("730.lua", options).unwrap();
+            writer
+                .write_all(
+                    b"addappid(730)
+addappid(731, 0, \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\")
+",
+                )
+                .unwrap();
+            writer.start_file("731_555.manifest", options).unwrap();
+            writer.write_all(b"fake").unwrap();
+            let body = writer.finish().unwrap().into_inner();
+            return Ok(HttpResponse {
+                status: 200,
+                body,
+                headers: Vec::new(),
+            });
+        }
+        Err(HttpError::Request(format!("unexpected {}", request.url)))
+    }
+}
+
+#[test]
+fn queue_service_prepares_ryuu_plan_with_saved_discord_session() {
+    let tmp = TempDir::new("ryuu-plan");
+    let data = tmp.path().join("data");
+    let steam = tmp.path().join("steam");
+    write(
+        &steam.join("config").join("config.vdf"),
+        b"\"InstallConfigStore\"
+{
+	\"Software\"
+	{
+		\"Valve\"
+		{
+			\"Steam\"
+			{
+				\"depots\"
+				{
+				}
+			}
+		}
+	}
+}
+",
+    );
+    write(
+        &steam.join("config").join("libraryfolders.vdf"),
+        format!(
+            "\"libraryfolders\"
+{{
+	\"0\"
+	{{
+		\"path\"		\"{}\"
+		\"apps\"
+		{{
+		}}
+	}}
+}}
+",
+            steam.display()
+        )
+        .as_bytes(),
+    );
+    write(&steam.join("depotcache").join("731_555.manifest"), b"fake");
+    SettingsService::new(&data)
+        .set_value("ryuu_session", "SESSIONQ")
+        .unwrap();
+    let service = QueueService::new(&steam, &data);
+    let http = RyuuQueueHttp {
+        requests: Mutex::new(Vec::new()),
+    };
+    let logs: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    let log = |line: &str| logs.lock().unwrap().push(line.to_string());
+    let plan = service
+        .prepare_queue_plan_with("730", "ryuu", &http, &log)
+        .unwrap();
+    assert!(plan.exists());
+    assert_eq!(plan, data.join("plans").join("730.json"));
+    let requests = http.requests.lock().unwrap();
+    assert!(!requests.is_empty());
+    assert!(
+        requests[0]
+            .url
+            .starts_with("https://generator.ryuu.lol/api/download/730")
+    );
 }

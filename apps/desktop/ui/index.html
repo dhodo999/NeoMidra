@@ -255,7 +255,7 @@
             <select id="store-select-source">
               <option value="freelua">MidraEveryDay</option>
               <option value="hubcap">Hubcap</option>
-              <option value="ryuu">Ryuu</option>
+              <option value="ryuu">Ryuu (key / Discord login)</option>
               <option value="depotbox">DepotBox</option>
             </select>
           </label>
@@ -319,14 +319,14 @@
               <option value="freelua">MidraEveryDay (provider keys)</option>
               <option value="hubcap">Hubcap (API key)</option>
               <option value="depotbox">DepotBox (API key)</option>
-              <option value="ryuu">Ryuu (reseller key)</option>
+              <option value="ryuu">Ryuu (key or Discord login)</option>
             </select>
           </label>
           <label id="add-local-field">File path
             <input id="add-local-path" type="text" placeholder="C:\path\to\game.lua or .zip" autocomplete="off">
           </label>
           <label id="add-key-field" hidden>API / reseller key
-            <input id="add-key" type="password" placeholder="Key" autocomplete="off">
+            <input id="add-key" type="password" placeholder="Key (optional for Ryuu if saved/Discord login)" autocomplete="off">
           </label>
           <label id="add-ryuu-premium-field" hidden>Ryuu premium
             <span class="check-line"><input id="add-premium" type="checkbox"> Use premium endpoint order</span>
@@ -1089,6 +1089,12 @@
                 <button id="provider-ryuu-api-test" type="button">Test Key</button>
               </div>
               <div class="cloud-toolbar">
+                <span class="queue-summary">Ryuu free account (Discord)</span>
+                <button id="provider-ryuu-discord-login" type="button" class="primary">Login with Discord</button>
+                <button id="provider-ryuu-discord-logout" type="button" disabled>Logout</button>
+                <span id="provider-ryuu-session-status" class="queue-summary">Not logged in.</span>
+              </div>
+              <div class="cloud-toolbar">
                 <label>DepotBox API key
                   <input id="provider-depotbox-key" type="password" placeholder="Enter DepotBox API key" autocomplete="off" size="32">
                 </label>
@@ -1177,6 +1183,7 @@
           </label>
           <label id="store-download-ryuu-field" hidden>
             <span class="check-line"><input id="store-download-ryuu-premium" type="checkbox"> Ryuu premium endpoint</span>
+            <span class="advanced-help">Uses your saved Ryuu key or Discord login from Settings.</span>
           </label>
           <label id="store-download-branch-field" hidden>Ryuu branch
             <select id="store-download-branch">

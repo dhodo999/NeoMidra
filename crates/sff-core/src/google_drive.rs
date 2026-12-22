@@ -1512,11 +1512,12 @@ fn current_browser_platform() -> BrowserPlatform {
 /// Opens `url` in the default browser without waiting for the browser process.
 pub fn open_browser(url: &str) -> std::io::Result<()> {
     let (program, args) = browser_command_for(current_browser_platform(), url);
-    Command::new(program)
+    let mut command = Command::new(program);
+    command
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map(|_| ())
+        .stderr(Stdio::null());
+    crate::process_runner::hide_console_window(&mut command);
+    command.spawn().map(|_| ())
 }

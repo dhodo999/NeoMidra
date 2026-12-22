@@ -24,11 +24,14 @@
 //! store result dicts. Network goes through [`HttpClient`]; ordering of the
 //! caches is sorted by appid rather than JSON insertion order.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 use std::path::Path;
 use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use serde::Deserializer;
+use serde::de::{MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value, json};
 
 use crate::http::{HttpClient, HttpRequest};
@@ -255,25 +258,6 @@ pub fn normalized_tokens(text: &str) -> Vec<String> {
         .collect()
 }
 
-fn is_game_entry(info: &Value) -> bool {
-    let gtype = info
-        .get("type")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_lowercase();
-    if !matches!(gtype.trim(), "game" | "demo" | "") {
-        return false;
-    }
-    let name_lower = info
-        .get("name")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_lowercase();
-    !NON_GAME_NAME_KEYWORDS
-        .iter()
-        .any(|keyword| name_lower.contains(keyword))
-}
-
 fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     let year = year - i64::from(month <= 2);
     let era = if year >= 0 { year } else { year - 399 } / 400;
@@ -349,39 +333,507 @@ pub fn format_iso_utc(secs: i64) -> String {
     format!("{year:04}-{month:02}-{day:02}T{hours:02}:{minutes:02}:{seconds:02}+00:00")
 }
 
-fn updated_ts(info: &Value) -> f64 {
-    let last_modified = match info.get("last_modified") {
-        Some(Value::Number(number)) => number.as_f64().unwrap_or(0.0),
-        Some(Value::String(text)) => text.trim().parse::<f64>().unwrap_or(0.0),
-        _ => 0.0,
-    };
-    if last_modified != 0.0 {
-        return last_modified;
+/// Compact in-memory game entry built from `games.json`.
+#[derive(Debug, Clone, Default)]
+struct GameRecord {
+    app_id: String,
+    name: String,
+    kind: String,
+    last_modified: f64,
+    updated_date: String,
+    header_image: String,
+    drm: bool,
+    tags: Vec<String>,
+    nsfw: bool,
+    dlc: BTreeMap<String, Value>,
+    updated_ts: f64,
+    is_game: bool,
+}
+
+impl GameRecord {
+    fn from_value(app_id: &str, info: &Value) -> Option<GameRecord> {
+        if !info.is_object() {
+            return None;
+        }
+        let name = info
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let kind = info
+            .get("type")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let last_modified = match info.get("last_modified") {
+            Some(Value::Number(number)) => number.as_f64().unwrap_or(0.0),
+            Some(Value::String(text)) => text.trim().parse::<f64>().unwrap_or(0.0),
+            _ => 0.0,
+        };
+        let updated_date = info
+            .get("updated_date")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let header_image = info
+            .get("header_image")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let drm = info.get("drm").is_some_and(truthy);
+        let tags = info
+            .get("tags")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let nsfw = info.get("nsfw").is_some_and(truthy);
+        let dlc = match info.get("dlc") {
+            Some(Value::Object(map)) => map
+                .iter()
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .collect(),
+            _ => BTreeMap::new(),
+        };
+        let mut record = GameRecord {
+            app_id: app_id.to_string(),
+            name,
+            kind,
+            last_modified,
+            updated_date,
+            header_image,
+            drm,
+            tags,
+            nsfw,
+            dlc,
+            updated_ts: 0.0,
+            is_game: false,
+        };
+        record.refresh_derived();
+        Some(record)
     }
-    if let Some(updated_date) = info.get("updated_date").and_then(Value::as_str)
-        && let Some(secs) = parse_iso_utc(updated_date)
+
+    fn refresh_derived(&mut self) {
+        self.updated_ts = if self.last_modified != 0.0 {
+            self.last_modified
+        } else {
+            parse_iso_utc(&self.updated_date)
+                .map(|secs| secs as f64)
+                .unwrap_or(0.0)
+        };
+        let kind_lower = self.kind.to_lowercase();
+        let allowed_kind = matches!(kind_lower.trim(), "game" | "demo" | "");
+        let name_lower = self.name.to_lowercase();
+        self.is_game = allowed_kind
+            && !NON_GAME_NAME_KEYWORDS
+                .iter()
+                .any(|keyword| name_lower.contains(keyword));
+    }
+
+    fn merge_from(&mut self, other: &GameRecord) {
+        if !other.name.is_empty() {
+            self.name = other.name.clone();
+        }
+        if !other.kind.is_empty() {
+            self.kind = other.kind.clone();
+        }
+        if other.last_modified != 0.0 {
+            self.last_modified = other.last_modified;
+        }
+        if !other.updated_date.is_empty() {
+            self.updated_date = other.updated_date.clone();
+        }
+        if !other.header_image.is_empty() {
+            self.header_image = other.header_image.clone();
+        }
+        if other.drm {
+            self.drm = true;
+        }
+        if !other.tags.is_empty() {
+            self.tags = other.tags.clone();
+        }
+        if other.nsfw {
+            self.nsfw = true;
+        }
+        if !other.dlc.is_empty() {
+            self.dlc = other.dlc.clone();
+        }
+        self.refresh_derived();
+    }
+
+    fn app_id_value(&self) -> Value {
+        self.app_id
+            .parse::<i64>()
+            .map(Value::from)
+            .unwrap_or_else(|_| Value::String(self.app_id.clone()))
+    }
+
+    fn app_id_i64(&self) -> i64 {
+        self.app_id.parse::<i64>().unwrap_or(0)
+    }
+
+    fn tags_value(&self) -> Value {
+        Value::Array(
+            self.tags
+                .iter()
+                .cloned()
+                .map(Value::String)
+                .collect::<Vec<_>>(),
+        )
+    }
+
+    fn dlc_value(&self) -> Value {
+        Value::Object(
+            self.dlc
+                .iter()
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .collect(),
+        )
+    }
+
+    fn info_value(&self) -> Value {
+        let mut map = Map::new();
+        map.insert("appid".to_string(), self.app_id_value());
+        if !self.name.is_empty() {
+            map.insert("name".to_string(), Value::String(self.name.clone()));
+        }
+        if !self.kind.is_empty() {
+            map.insert("type".to_string(), Value::String(self.kind.clone()));
+        }
+        if self.last_modified != 0.0 {
+            map.insert(
+                "last_modified".to_string(),
+                number_value(self.last_modified),
+            );
+        }
+        if !self.updated_date.is_empty() {
+            map.insert(
+                "updated_date".to_string(),
+                Value::String(self.updated_date.clone()),
+            );
+        }
+        if !self.header_image.is_empty() {
+            map.insert(
+                "header_image".to_string(),
+                Value::String(self.header_image.clone()),
+            );
+        }
+        if self.drm {
+            map.insert("drm".to_string(), Value::Bool(true));
+        }
+        if !self.tags.is_empty() {
+            map.insert("tags".to_string(), self.tags_value());
+        }
+        if self.nsfw {
+            map.insert("nsfw".to_string(), Value::Bool(true));
+        }
+        if !self.dlc.is_empty() {
+            map.insert("dlc".to_string(), self.dlc_value());
+        }
+        Value::Object(map)
+    }
+
+    fn cache_value(&self) -> Value {
+        let mut map = Map::new();
+        map.insert("appid".to_string(), self.app_id_value());
+        if !self.name.is_empty() {
+            map.insert("name".to_string(), Value::String(self.name.clone()));
+        }
+        if !self.kind.is_empty() {
+            map.insert("type".to_string(), Value::String(self.kind.clone()));
+        }
+        if self.last_modified != 0.0 {
+            map.insert(
+                "last_modified".to_string(),
+                number_value(self.last_modified),
+            );
+        }
+        if !self.updated_date.is_empty() {
+            map.insert(
+                "updated_date".to_string(),
+                Value::String(self.updated_date.clone()),
+            );
+        }
+        if !self.header_image.is_empty() {
+            map.insert(
+                "header_image".to_string(),
+                Value::String(self.header_image.clone()),
+            );
+        }
+        if self.drm {
+            map.insert("drm".to_string(), Value::Bool(true));
+        }
+        if !self.tags.is_empty() {
+            map.insert("tags".to_string(), self.tags_value());
+        }
+        if self.nsfw {
+            map.insert("nsfw".to_string(), Value::Bool(true));
+        }
+        if !self.dlc.is_empty() {
+            map.insert("dlc".to_string(), self.dlc_value());
+        }
+        Value::Object(map)
+    }
+
+    fn search_value(&self) -> Value {
+        json!({
+            "app_id": self.app_id_i64(),
+            "name": self.name,
+            "drm": self.drm,
+            "tags": self.tags_value(),
+            "nsfw": self.nsfw,
+            "header_image": self.header_image,
+            "dlc": self.dlc_value(),
+            "source": "games_json",
+        })
+    }
+
+    fn tag_value(&self) -> Value {
+        let name = if self.name.is_empty() {
+            format!("App {}", self.app_id)
+        } else {
+            self.name.clone()
+        };
+        json!({
+            "app_id": self.app_id_i64(),
+            "name": name,
+            "last_updated": self.updated_date,
+            "status": "",
+            "size": 0,
+            "image_url": self.header_image,
+            "drm": self.drm,
+            "tags": self.tags_value(),
+            "nsfw": self.nsfw,
+            "dlc": self.dlc_value(),
+            "source": "games_json",
+        })
+    }
+
+    fn browse_value(&self) -> Value {
+        let last_updated = if self.updated_ts > 0.0 {
+            format_iso_utc(self.updated_ts as i64)
+        } else {
+            String::new()
+        };
+        json!({
+            "app_id": self.app_id_i64(),
+            "name": self.name,
+            "last_updated": last_updated,
+            "status": "",
+            "size": 0,
+            "image_url": self.header_image,
+            "drm": self.drm,
+            "tags": self.tags_value(),
+            "nsfw": self.nsfw,
+            "dlc": self.dlc_value(),
+            "source": "games_json",
+        })
+    }
+}
+
+fn number_value(value: f64) -> Value {
+    if value.fract() == 0.0 && value >= 0.0 && value <= i64::MAX as f64 {
+        Value::from(value as i64)
+    } else {
+        Value::from(value)
+    }
+}
+
+struct GamesArrayVisitor;
+
+impl<'de> Visitor<'de> for GamesArrayVisitor {
+    type Value = Vec<GameRecord>;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        formatter.write_str("a JSON array of game entries")
+    }
+
+    fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+    where
+        A: SeqAccess<'de>,
     {
-        return secs as f64;
+        let mut records = Vec::new();
+        while let Some(item) = seq.next_element::<Value>()? {
+            let Some(object) = item.as_object() else {
+                continue;
+            };
+            let Some(appid) = object.get("appid") else {
+                continue;
+            };
+            if !truthy(appid) {
+                continue;
+            }
+            let key = appid_key(appid);
+            if let Some(record) = GameRecord::from_value(&key, &item) {
+                records.push(record);
+            }
+        }
+        Ok(records)
     }
-    0.0
 }
 
-fn url_list(value: Value) -> Value {
-    match value {
-        Value::Array(_) => value,
-        _ => json!([]),
+struct NameMapVisitor;
+
+impl<'de> Visitor<'de> for NameMapVisitor {
+    type Value = BTreeMap<u64, String>;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        formatter.write_str("a JSON object mapping app ids to names")
+    }
+
+    fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+    where
+        A: MapAccess<'de>,
+    {
+        let mut out = BTreeMap::new();
+        while let Some(key) = map.next_key::<String>()? {
+            let value = map.next_value::<Value>()?;
+            let Ok(app_id) = key.parse::<u64>() else {
+                continue;
+            };
+            let name = match value {
+                Value::String(name) => Some(name),
+                Value::Object(object) => object
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+                _ => None,
+            };
+            if let Some(name) = name.filter(|name| !name.is_empty()) {
+                out.insert(app_id, name);
+            }
+        }
+        Ok(out)
     }
 }
 
-/// Lazy metadata cache with its token indexes and TTL bookkeeping.
+fn parse_name_map_text(text: &str) -> Option<BTreeMap<u64, String>> {
+    let trimmed = text.trim_start();
+    if trimmed.starts_with('{') {
+        let mut deserializer = serde_json::Deserializer::from_str(text);
+        let parsed = deserializer.deserialize_map(NameMapVisitor).ok()?;
+        let _ = deserializer.end();
+        Some(parsed)
+    } else if trimmed.starts_with('[') {
+        let data: Value = serde_json::from_str(text).ok()?;
+        Some(
+            normalize_name_data(&data)
+                .into_iter()
+                .filter_map(|(key, name)| key.parse::<u64>().ok().map(|id| (id, name)))
+                .collect(),
+        )
+    } else {
+        None
+    }
+}
+
+fn parse_games_text(text: &str) -> Option<Vec<GameRecord>> {
+    let trimmed = text.trim_start();
+    if trimmed.starts_with('[') {
+        let mut deserializer = serde_json::Deserializer::from_str(text);
+        let mut records = deserializer.deserialize_seq(GamesArrayVisitor).ok()?;
+        let _ = deserializer.end();
+        records.sort_by(|left, right| left.app_id.cmp(&right.app_id));
+        Some(records)
+    } else if trimmed.starts_with('{') {
+        let data: Value = serde_json::from_str(text).ok()?;
+        let cleaned = normalize_games_data(&data);
+        Some(
+            cleaned
+                .iter()
+                .filter_map(|(app_id, info)| GameRecord::from_value(app_id, info))
+                .collect(),
+        )
+    } else {
+        None
+    }
+}
+
+fn write_games_json(path: &Path, records: &[GameRecord]) {
+    use std::io::Write;
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let tmp = path.with_extension("json.tmp");
+    let Ok(mut file) = std::fs::File::create(&tmp) else {
+        return;
+    };
+    let _ = file.write_all(b"[\n");
+    for (index, record) in records.iter().enumerate() {
+        if index > 0 {
+            let _ = file.write_all(b",\n");
+        }
+        let _ = serde_json::to_writer(&mut file, &record.cache_value());
+    }
+    let _ = file.write_all(b"\n]\n");
+    drop(file);
+    if std::fs::rename(&tmp, path).is_err() {
+        let _ = std::fs::remove_file(path);
+        let _ = std::fs::rename(&tmp, path);
+    }
+}
+
+fn merge_records_into(map: &mut BTreeMap<String, GameRecord>, record: GameRecord) {
+    match map.get_mut(&record.app_id) {
+        Some(existing) => existing.merge_from(&record),
+        None => {
+            map.insert(record.app_id.clone(), record);
+        }
+    }
+}
+
+fn merge_preserving_rich(
+    existing: Vec<GameRecord>,
+    new: Vec<GameRecord>,
+    cache_dir: &Path,
+    bundled: Option<&Path>,
+) -> Vec<GameRecord> {
+    let mut merged: BTreeMap<String, GameRecord> = BTreeMap::new();
+    let mut dirs: Vec<&Path> = Vec::new();
+    if let Some(bundled_dir) = bundled {
+        dirs.push(bundled_dir);
+    }
+    dirs.push(cache_dir);
+    for dir in dirs {
+        let path = dir.join("games.json");
+        if let Ok(text) = std::fs::read_to_string(&path)
+            && let Some(records) = parse_games_text(&text)
+        {
+            for record in records {
+                merge_records_into(&mut merged, record);
+            }
+        }
+    }
+    for record in existing {
+        merge_records_into(&mut merged, record);
+    }
+    for record in new {
+        merge_records_into(&mut merged, record);
+    }
+    merged.into_values().collect()
+}
+
+fn name_matches_tokens(name: &str, tokens: &[String]) -> bool {
+    let normalized = normalize_text(name);
+    tokens.iter().all(|token| {
+        normalized
+            .split_whitespace()
+            .any(|word| word == token.as_str())
+    })
+}
+
+/// Lazy metadata cache with compact game entries and TTL bookkeeping.
 #[derive(Debug, Default)]
 pub struct StoreMetadata {
-    games: BTreeMap<String, Value>,
-    games_tokens: BTreeMap<String, Vec<String>>,
+    games: Vec<GameRecord>,
     games_cache_time: u64,
-    name_cache: BTreeMap<String, String>,
-    dlc_name_cache: BTreeMap<String, String>,
-    name_tokens: BTreeMap<String, Vec<String>>,
+    name_cache: BTreeMap<u64, String>,
+    dlc_name_cache: BTreeMap<u64, String>,
     name_cache_time: u64,
     name_mtime: u64,
     loaded: bool,
@@ -429,24 +881,11 @@ impl StoreMetadata {
         !self.games.is_empty()
     }
 
-    fn rebuild_tokens(&mut self) {
-        self.games_tokens = self
-            .games
-            .iter()
-            .filter_map(|(appid, info)| {
-                let name = info.get("name").and_then(Value::as_str)?;
-                if name.is_empty() {
-                    return None;
-                }
-                Some((appid.clone(), normalized_tokens(name)))
-            })
-            .collect();
-        self.name_tokens = self
-            .name_cache
-            .iter()
-            .filter(|(_, name)| !name.is_empty())
-            .map(|(appid, name)| (appid.clone(), normalized_tokens(name)))
-            .collect();
+    fn record(&self, app_id: &str) -> Option<&GameRecord> {
+        self.games
+            .binary_search_by(|record| record.app_id.as_str().cmp(app_id))
+            .ok()
+            .map(|index| &self.games[index])
     }
 
     fn load_cached_games_json(&mut self, cache_dir: &Path, bundled: Option<&Path>) -> bool {
@@ -462,64 +901,18 @@ impl StoreMetadata {
             let Ok(text) = std::fs::read_to_string(&path) else {
                 continue;
             };
-            let Ok(data) = serde_json::from_str::<Value>(&text) else {
+            let Some(records) = parse_games_text(&text) else {
                 continue;
             };
-            let cleaned = normalize_games_data(&data);
-            if cleaned.is_empty() {
+            if records.is_empty() {
                 continue;
             }
-            self.games = cleaned;
-            self.rebuild_tokens();
+            self.games = records;
             self.games_cache_time = mtime_secs(&path);
             self.loaded = true;
             return true;
         }
         false
-    }
-
-    fn merge_preserving_rich(
-        &self,
-        new: BTreeMap<String, Value>,
-        cache_dir: &Path,
-        bundled: Option<&Path>,
-    ) -> BTreeMap<String, Value> {
-        fn overlay(target: &mut BTreeMap<String, Value>, source: BTreeMap<String, Value>) {
-            for (appid, entry) in source {
-                match (target.get(&appid), entry) {
-                    (Some(Value::Object(base)), Value::Object(over)) => {
-                        let mut merged = base.clone();
-                        for (key, value) in over {
-                            merged.insert(key, value);
-                        }
-                        target.insert(appid, Value::Object(merged));
-                    }
-                    (_, entry) => {
-                        target.insert(appid, entry);
-                    }
-                }
-            }
-        }
-        let mut merged = BTreeMap::new();
-        let mut dirs: Vec<&Path> = Vec::new();
-        if let Some(bundled_dir) = bundled {
-            dirs.push(bundled_dir);
-        }
-        dirs.push(cache_dir);
-        for dir in dirs {
-            let path = dir.join("games.json");
-            if !path.exists() {
-                continue;
-            }
-            if let Ok(text) = std::fs::read_to_string(&path)
-                && let Ok(data) = serde_json::from_str::<Value>(&text)
-            {
-                overlay(&mut merged, normalize_games_data(&data));
-            }
-        }
-        overlay(&mut merged, self.games.clone());
-        overlay(&mut merged, new);
-        merged
     }
 
     fn load_name_source(
@@ -530,15 +923,15 @@ impl StoreMetadata {
         bundled: Option<&Path>,
         http: &dyn HttpClient,
         now: u64,
-    ) -> (BTreeMap<String, String>, u64) {
+    ) -> (BTreeMap<u64, String>, u64) {
         let path = cache_dir.join(fname);
         let mut cached = BTreeMap::new();
         let mut cached_mtime = 0;
         if path.exists()
             && let Ok(text) = std::fs::read_to_string(&path)
-            && let Ok(data) = serde_json::from_str::<Value>(&text)
+            && let Some(parsed) = parse_name_map_text(&text)
         {
-            cached = normalize_name_data(&data);
+            cached = parsed;
             cached_mtime = mtime_secs(&path);
         }
         if cached.is_empty()
@@ -547,9 +940,9 @@ impl StoreMetadata {
             let seed = bundled_dir.join(fname);
             if seed.exists()
                 && let Ok(text) = std::fs::read_to_string(&seed)
-                && let Ok(data) = serde_json::from_str::<Value>(&text)
+                && let Some(parsed) = parse_name_map_text(&text)
             {
-                cached = normalize_name_data(&data);
+                cached = parsed;
                 cached_mtime = mtime_secs(&seed);
             }
         }
@@ -568,15 +961,17 @@ impl StoreMetadata {
             if !response.is_success() {
                 continue;
             }
-            let Some(data) = response.json() else {
+            let Ok(text) = String::from_utf8(response.body) else {
                 continue;
             };
-            let normalized = normalize_name_data(&data);
+            let Some(normalized) = parse_name_map_text(&text) else {
+                continue;
+            };
             if !normalized.is_empty() {
                 let written = Value::Object(
                     normalized
                         .iter()
-                        .map(|(key, value)| (key.clone(), Value::String(value.clone())))
+                        .map(|(key, value)| (key.to_string(), Value::String(value.clone())))
                         .collect(),
                 );
                 atomic_json_write(&path, &written);
@@ -622,7 +1017,6 @@ impl StoreMetadata {
         }
         self.name_mtime = latest_mtime;
         self.name_cache_time = now;
-        self.rebuild_tokens();
     }
 
     fn load_games_json(
@@ -653,22 +1047,20 @@ impl StoreMetadata {
             .send(&request)
             .ok()
             .filter(|response| response.is_success())
-            .and_then(|response| response.json())
-            .map(|data| normalize_games_data(&data));
+            .and_then(|response| String::from_utf8(response.body).ok())
+            .and_then(|text| parse_games_text(&text));
         match fetched {
             Some(entries) if !entries.is_empty() => {
-                let merged = self.merge_preserving_rich(entries, cache_dir, bundled);
+                let existing = std::mem::take(&mut self.games);
+                let merged = merge_preserving_rich(existing, entries, cache_dir, bundled);
                 self.games = merged;
-                self.rebuild_tokens();
-                let list = Value::Array(self.games.values().cloned().collect());
-                atomic_json_write(&cache_dir.join("games.json"), &list);
+                write_games_json(&cache_dir.join("games.json"), &self.games);
                 self.games_cache_time = now;
                 self.loaded = true;
                 true
             }
             Some(_) => {
                 self.games.clear();
-                self.rebuild_tokens();
                 self.games_cache_time = now;
                 self.loaded = true;
                 false
@@ -705,9 +1097,9 @@ impl StoreMetadata {
             for dir in &dirs {
                 let path = dir.join(fname);
                 if let Ok(text) = std::fs::read_to_string(&path)
-                    && let Ok(data) = serde_json::from_str::<Value>(&text)
+                    && let Some(parsed) = parse_name_map_text(&text)
                 {
-                    names.extend(normalize_name_data(&data));
+                    names.extend(parsed);
                 }
             }
         }
@@ -715,16 +1107,15 @@ impl StoreMetadata {
             for dir in &dirs {
                 let path = dir.join(fname);
                 if let Ok(text) = std::fs::read_to_string(&path)
-                    && let Ok(data) = serde_json::from_str::<Value>(&text)
+                    && let Some(parsed) = parse_name_map_text(&text)
                 {
-                    dlc_names.extend(normalize_name_data(&data));
+                    dlc_names.extend(parsed);
                 }
             }
         }
         self.name_cache = names;
         self.dlc_name_cache = dlc_names;
         self.name_cache_time = unix_now();
-        self.rebuild_tokens();
         !self.games.is_empty()
     }
 
@@ -743,68 +1134,75 @@ impl StoreMetadata {
         self.loaded || !self.name_cache.is_empty() || !self.dlc_name_cache.is_empty()
     }
 
-    /// Raw metadata entry for an app id.
-    pub fn game_info(&self, app_id: i64) -> Option<&Value> {
-        self.games.get(&app_id.to_string())
+    /// Compact metadata entry for an app id.
+    pub fn game_info(&self, app_id: i64) -> Option<Value> {
+        self.record(&app_id.to_string()).map(GameRecord::info_value)
     }
 
     /// Name from `games.json`, then the app/software name map.
     pub fn app_name(&self, app_id: &str) -> String {
         if let Some(name) = self
-            .games
-            .get(app_id)
-            .and_then(|info| info.get("name"))
-            .and_then(Value::as_str)
+            .record(app_id)
+            .map(|record| record.name.as_str())
             .filter(|name| !name.is_empty())
         {
             return name.to_string();
         }
-        self.name_cache.get(app_id).cloned().unwrap_or_default()
+        app_id
+            .parse::<u64>()
+            .ok()
+            .and_then(|id| self.name_cache.get(&id).cloned())
+            .unwrap_or_default()
     }
 
     /// DLC name lookup.
     pub fn dlc_name(&self, app_id: &str) -> String {
-        self.dlc_name_cache.get(app_id).cloned().unwrap_or_default()
+        app_id
+            .parse::<u64>()
+            .ok()
+            .and_then(|id| self.dlc_name_cache.get(&id).cloned())
+            .unwrap_or_default()
     }
 
     /// DRM field (defaults to `false`).
     pub fn game_drm(&self, app_id: i64) -> Value {
-        self.game_info(app_id)
-            .and_then(|info| info.get("drm"))
-            .cloned()
-            .unwrap_or(Value::Bool(false))
+        Value::Bool(
+            self.record(&app_id.to_string())
+                .is_some_and(|record| record.drm),
+        )
     }
 
     /// Tags list (defaults to empty).
     pub fn game_tags(&self, app_id: i64) -> Value {
-        self.game_info(app_id)
-            .and_then(|info| info.get("tags"))
-            .cloned()
+        self.record(&app_id.to_string())
+            .map(GameRecord::tags_value)
             .unwrap_or_else(|| json!([]))
     }
 
     /// NSFW flag.
     pub fn is_nsfw(&self, app_id: i64) -> bool {
-        self.game_info(app_id)
-            .and_then(|info| info.get("nsfw"))
-            .is_some_and(truthy)
+        self.record(&app_id.to_string())
+            .is_some_and(|record| record.nsfw)
     }
 
     /// Header image URL (defaults to empty).
     pub fn game_header(&self, app_id: i64) -> String {
-        self.game_info(app_id)
-            .and_then(|info| info.get("header_image"))
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string()
+        self.record(&app_id.to_string())
+            .map(|record| record.header_image.clone())
+            .unwrap_or_default()
     }
 
     /// DLC map (defaults to empty object).
     pub fn game_dlc(&self, app_id: i64) -> Map<String, Value> {
-        match self.game_info(app_id).and_then(|info| info.get("dlc")) {
-            Some(Value::Object(map)) => map.clone(),
-            _ => Map::new(),
-        }
+        self.record(&app_id.to_string())
+            .map(|record| {
+                record
+                    .dlc
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     /// Token search over the name-only map with substring fallback.
@@ -817,18 +1215,13 @@ impl StoreMetadata {
             return Vec::new();
         }
         let mut results = Vec::new();
-        for (appid_str, name) in &self.name_cache {
+        for (app_id, name) in &self.name_cache {
             if name.is_empty() {
                 continue;
             }
-            let name_tokens = self
-                .name_tokens
-                .get(appid_str)
-                .cloned()
-                .unwrap_or_else(|| normalized_tokens(name));
-            if tokens.iter().all(|token| name_tokens.contains(token)) {
+            if name_matches_tokens(name, &tokens) {
                 results.push(json!({
-                    "app_id": appid_str.parse::<i64>().unwrap_or(0),
+                    "app_id": *app_id as i64,
                     "name": name,
                 }));
                 if results.len() >= limit {
@@ -838,13 +1231,13 @@ impl StoreMetadata {
         }
         if results.is_empty() {
             let query_lower = query.trim().to_lowercase();
-            for (appid_str, name) in &self.name_cache {
+            for (app_id, name) in &self.name_cache {
                 if name.is_empty() {
                     continue;
                 }
                 if name.to_lowercase().contains(&query_lower) {
                     results.push(json!({
-                        "app_id": appid_str.parse::<i64>().unwrap_or(0),
+                        "app_id": *app_id as i64,
                         "name": name,
                     }));
                     if results.len() >= limit {
@@ -854,24 +1247,6 @@ impl StoreMetadata {
             }
         }
         results
-    }
-
-    fn format_game_json_result(appid_str: &str, info: &Value) -> Value {
-        let name = info
-            .get("name")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
-        json!({
-            "app_id": appid_str.parse::<i64>().unwrap_or(0),
-            "name": name,
-            "drm": info.get("drm").cloned().unwrap_or(Value::Bool(false)),
-            "tags": url_list(info.get("tags").cloned().unwrap_or_else(|| json!([]))),
-            "nsfw": info.get("nsfw").is_some_and(truthy),
-            "header_image": info.get("header_image").and_then(Value::as_str).unwrap_or(""),
-            "dlc": info.get("dlc").cloned().unwrap_or_else(|| json!({})),
-            "source": "games_json",
-        })
     }
 
     /// Token search over `games.json` with substring fallback.
@@ -884,20 +1259,12 @@ impl StoreMetadata {
             return Vec::new();
         }
         let mut results = Vec::new();
-        for (appid_str, info) in &self.games {
-            let Some(name) = info.get("name").and_then(Value::as_str) else {
-                continue;
-            };
-            if name.is_empty() {
+        for record in &self.games {
+            if record.name.is_empty() {
                 continue;
             }
-            let name_tokens = self
-                .games_tokens
-                .get(appid_str)
-                .cloned()
-                .unwrap_or_else(|| normalized_tokens(name));
-            if tokens.iter().all(|token| name_tokens.contains(token)) {
-                results.push(Self::format_game_json_result(appid_str, info));
+            if name_matches_tokens(&record.name, &tokens) {
+                results.push(record.search_value());
                 if results.len() >= limit {
                     break;
                 }
@@ -905,15 +1272,12 @@ impl StoreMetadata {
         }
         if results.is_empty() {
             let query_lower = query.trim().to_lowercase();
-            for (appid_str, info) in &self.games {
-                let Some(name) = info.get("name").and_then(Value::as_str) else {
-                    continue;
-                };
-                if name.is_empty() {
+            for record in &self.games {
+                if record.name.is_empty() {
                     continue;
                 }
-                if name.to_lowercase().contains(&query_lower) {
-                    results.push(Self::format_game_json_result(appid_str, info));
+                if record.name.to_lowercase().contains(&query_lower) {
+                    results.push(record.search_value());
                     if results.len() >= limit {
                         break;
                     }
@@ -923,38 +1287,6 @@ impl StoreMetadata {
         results
     }
 
-    fn format_tag_result(appid_str: &str, info: &Value) -> Value {
-        let name = info
-            .get("name")
-            .and_then(Value::as_str)
-            .filter(|name| !name.is_empty())
-            .map(str::to_string)
-            .unwrap_or_else(|| format!("App {appid_str}"));
-        let header_image = info
-            .get("header_image")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
-        let updated_date = info
-            .get("updated_date")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
-        json!({
-            "app_id": appid_str.parse::<i64>().unwrap_or(0),
-            "name": name,
-            "last_updated": updated_date,
-            "status": "",
-            "size": 0,
-            "image_url": header_image,
-            "drm": info.get("drm").cloned().unwrap_or(Value::Bool(false)),
-            "tags": url_list(info.get("tags").cloned().unwrap_or_else(|| json!([]))),
-            "nsfw": info.get("nsfw").is_some_and(truthy),
-            "dlc": info.get("dlc").cloned().unwrap_or_else(|| json!({})),
-            "source": "games_json",
-        })
-    }
-
     /// Tag search: exact tag matches first, then name substring matches;
     /// sorted case-insensitively by name and paginated.
     pub fn search_games_by_tag(&self, tag: &str, offset: usize, per_page: usize) -> Value {
@@ -962,43 +1294,37 @@ impl StoreMetadata {
             return json!({"games": [], "total": 0});
         }
         let tag_lower = tag.trim().to_lowercase();
-        let mut seen: Vec<String> = Vec::new();
-        let mut results: Vec<Value> = Vec::new();
-        for (appid_str, info) in &self.games {
-            if !is_game_entry(info) {
+        let mut seen: BTreeSet<String> = BTreeSet::new();
+        let mut matched: Vec<&GameRecord> = Vec::new();
+        for record in &self.games {
+            if !record.is_game {
                 continue;
             }
-            let matches_tag = info
-                .get("tags")
-                .and_then(Value::as_array)
-                .is_some_and(|tags| {
-                    tags.iter()
-                        .filter_map(Value::as_str)
-                        .any(|entry| entry.to_lowercase() == tag_lower)
-                });
-            if matches_tag && !seen.contains(appid_str) {
-                seen.push(appid_str.clone());
-                results.push(Self::format_tag_result(appid_str, info));
+            let matches_tag = record
+                .tags
+                .iter()
+                .any(|entry| entry.to_lowercase() == tag_lower);
+            if matches_tag && seen.insert(record.app_id.clone()) {
+                matched.push(record);
             }
         }
-        for (appid_str, info) in &self.games {
-            if seen.contains(appid_str) || !is_game_entry(info) {
+        for record in &self.games {
+            if !record.is_game || seen.contains(&record.app_id) {
                 continue;
             }
-            let name = info.get("name").and_then(Value::as_str).unwrap_or("");
-            if name.to_lowercase().contains(&tag_lower) {
-                seen.push(appid_str.clone());
-                results.push(Self::format_tag_result(appid_str, info));
+            if record.name.to_lowercase().contains(&tag_lower) {
+                seen.insert(record.app_id.clone());
+                matched.push(record);
             }
         }
-        results.sort_by_key(|game| {
-            game.get("name")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_lowercase()
-        });
-        let total = results.len();
-        let page: Vec<Value> = results.into_iter().skip(offset).take(per_page).collect();
+        matched.sort_by_key(|record| record.name.to_lowercase());
+        let total = matched.len();
+        let page: Vec<Value> = matched
+            .into_iter()
+            .skip(offset)
+            .take(per_page)
+            .map(GameRecord::tag_value)
+            .collect();
         json!({
             "games": page,
             "total": total,
@@ -1012,17 +1338,13 @@ impl StoreMetadata {
         let Some(app_id) = game.get("app_id").and_then(Value::as_i64) else {
             return;
         };
-        let Some(info) = self.game_info(app_id) else {
+        let Some(record) = self.record(&app_id.to_string()) else {
             return;
         };
         let Some(object) = game.as_object_mut() else {
             return;
         };
-        let header_image = info
-            .get("header_image")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
+        let header_image = record.header_image.clone();
         let existing_image = object
             .get("image_url")
             .and_then(Value::as_str)
@@ -1038,24 +1360,12 @@ impl StoreMetadata {
         } else {
             header_image
         };
-        object.insert(
-            "drm".to_string(),
-            info.get("drm").cloned().unwrap_or(Value::Bool(false)),
-        );
-        object.insert(
-            "tags".to_string(),
-            url_list(info.get("tags").cloned().unwrap_or_else(|| json!([]))),
-        );
-        object.insert(
-            "nsfw".to_string(),
-            Value::Bool(info.get("nsfw").is_some_and(truthy)),
-        );
+        object.insert("drm".to_string(), Value::Bool(record.drm));
+        object.insert("tags".to_string(), record.tags_value());
+        object.insert("nsfw".to_string(), Value::Bool(record.nsfw));
         object.insert("image_url".to_string(), Value::String(image_url));
         object.insert("header_image".to_string(), Value::String(header));
-        object.insert(
-            "dlc".to_string(),
-            info.get("dlc").cloned().unwrap_or_else(|| json!({})),
-        );
+        object.insert("dlc".to_string(), record.dlc_value());
     }
 
     /// Loads the Steam global top-sellers chart into an appid -> rank map,
@@ -1196,55 +1506,75 @@ impl StoreMetadata {
         } else {
             BTreeMap::new()
         };
-        let eligible: Vec<(i64, String, &Value)> = self.eligible_refs(block_nsfw);
+        let eligible: Vec<&GameRecord> = self
+            .games
+            .iter()
+            .filter(|record| {
+                record.is_game
+                    && !record.name.trim().is_empty()
+                    && !(block_nsfw && record.nsfw)
+                    && record.app_id.parse::<i64>().is_ok()
+            })
+            .collect();
         let total = eligible.len();
-        let selected: Vec<(i64, String, &Value)> = match sort_mode.as_str() {
+        let selected: Vec<&GameRecord> = match sort_mode.as_str() {
             "popular" if !popular.is_empty() => {
-                let mut filtered: Vec<(i64, String, &Value)> = eligible
+                let mut filtered: Vec<&GameRecord> = eligible
                     .into_iter()
-                    .filter(|(appid, _, _)| popular.contains_key(&appid.to_string()))
+                    .filter(|record| popular.contains_key(&record.app_id))
                     .collect();
-                filtered.sort_by_key(|(appid, _, _)| {
+                filtered.sort_by_key(|record| {
                     (
-                        popular
-                            .get(&appid.to_string())
-                            .copied()
-                            .unwrap_or(usize::MAX),
-                        *appid,
+                        popular.get(&record.app_id).copied().unwrap_or(usize::MAX),
+                        record.app_id_i64(),
                     )
                 });
                 filtered.truncate(window);
                 filtered
             }
-            "name_asc" => evenly_sorted(
-                eligible,
-                |a, b| {
-                    a.1.to_lowercase()
-                        .cmp(&b.1.to_lowercase())
-                        .then(a.0.cmp(&b.0))
-                },
-                true,
-                window,
-            ),
-            "name_desc" => evenly_sorted(
-                eligible,
-                |a, b| {
-                    a.1.to_lowercase()
-                        .cmp(&b.1.to_lowercase())
-                        .then(a.0.cmp(&b.0))
-                },
-                false,
-                window,
-            ),
-            "oldest" => evenly_sorted(eligible, |a, b| a.0.cmp(&b.0), true, window),
-            "newest" => evenly_sorted(eligible, |a, b| a.0.cmp(&b.0), false, window),
+            "name_asc" => {
+                let mut items = eligible;
+                items.sort_by(|left, right| {
+                    left.name
+                        .to_lowercase()
+                        .cmp(&right.name.to_lowercase())
+                        .then(left.app_id_i64().cmp(&right.app_id_i64()))
+                });
+                items.truncate(window);
+                items
+            }
+            "name_desc" => {
+                let mut items = eligible;
+                items.sort_by(|left, right| {
+                    right
+                        .name
+                        .to_lowercase()
+                        .cmp(&left.name.to_lowercase())
+                        .then(right.app_id_i64().cmp(&left.app_id_i64()))
+                });
+                items.truncate(window);
+                items
+            }
+            "oldest" => {
+                let mut items = eligible;
+                items.sort_by_key(|record| record.app_id_i64());
+                items.truncate(window);
+                items
+            }
+            "newest" => {
+                let mut items = eligible;
+                items.sort_by_key(|record| std::cmp::Reverse(record.app_id_i64()));
+                items.truncate(window);
+                items
+            }
             _ => {
                 let mut items = eligible;
-                items.sort_by(|a, b| {
-                    updated_ts(b.2)
-                        .partial_cmp(&updated_ts(a.2))
+                items.sort_by(|left, right| {
+                    right
+                        .updated_ts
+                        .partial_cmp(&left.updated_ts)
                         .unwrap_or(std::cmp::Ordering::Equal)
-                        .then(b.0.cmp(&a.0))
+                        .then(right.app_id_i64().cmp(&left.app_id_i64()))
                 });
                 items.truncate(window);
                 items
@@ -1254,27 +1584,7 @@ impl StoreMetadata {
             .into_iter()
             .skip(offset)
             .take(per_page)
-            .map(|(appid, name, info)| {
-                let ts = updated_ts(info);
-                let last_updated = if ts > 0.0 {
-                    format_iso_utc(ts as i64)
-                } else {
-                    String::new()
-                };
-                json!({
-                    "app_id": appid,
-                    "name": name,
-                    "last_updated": last_updated,
-                    "status": "",
-                    "size": 0,
-                    "image_url": info.get("header_image").and_then(Value::as_str).unwrap_or(""),
-                    "drm": info.get("drm").cloned().unwrap_or(Value::Bool(false)),
-                    "tags": url_list(info.get("tags").cloned().unwrap_or_else(|| json!([]))),
-                    "nsfw": info.get("nsfw").is_some_and(truthy),
-                    "dlc": info.get("dlc").cloned().unwrap_or_else(|| json!({})),
-                    "source": "games_json",
-                })
-            })
+            .map(GameRecord::browse_value)
             .collect();
         json!({
             "games": page,
@@ -1282,43 +1592,4 @@ impl StoreMetadata {
             "fallback": true,
         })
     }
-
-    fn eligible_refs(&self, block_nsfw: bool) -> Vec<(i64, String, &Value)> {
-        let mut eligible = Vec::new();
-        for (appid_str, info) in &self.games {
-            if !info.is_object() || !is_game_entry(info) {
-                continue;
-            }
-            if block_nsfw && info.get("nsfw").is_some_and(truthy) {
-                continue;
-            }
-            let name = info
-                .get("name")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .trim()
-                .to_string();
-            if name.is_empty() {
-                continue;
-            }
-            if let Ok(appid) = appid_str.parse::<i64>() {
-                eligible.push((appid, name, info));
-            }
-        }
-        eligible
-    }
-}
-
-fn evenly_sorted(
-    mut items: Vec<(i64, String, &Value)>,
-    compare: impl Fn(&(i64, String, &Value), &(i64, String, &Value)) -> std::cmp::Ordering,
-    ascending: bool,
-    window: usize,
-) -> Vec<(i64, String, &Value)> {
-    items.sort_by(compare);
-    if !ascending {
-        items.reverse();
-    }
-    items.truncate(window);
-    items
 }

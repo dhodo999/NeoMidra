@@ -32,14 +32,14 @@ Linux packages need the usual WebKitGTK runtime dependencies; the `.deb` declare
 - **Home** — pick an installed Steam game or a game folder outside Steam, run LumaCore/Online Setup, quick actions and a live activity log.
 - **Store** — browse/search the local catalog or Hubcap, refresh metadata, inspect platforms/target OS, choose depots/files, add games through Steam or download natively, and see crack availability with direct Older Version prefill.
 - **Library** — scan Steam libraries and managed Lua entries, show official names/covers/disk usage, launch/install through Steam, create Start Menu shortcuts, Fix ACF, check updates, open folders, remove metadata or delete files.
-- **Add Game** — local `.lua`/ZIP/archive import, MidraEveryDay/Hubcap/Ryuu/DepotBox providers, optional content download or queueing, recent files and bulk folder/archive import.
+- **Add Game** — local `.lua`/ZIP/archive import, MidraEveryDay/Hubcap/Ryuu/DepotBox providers (Ryuu works with API/reseller keys or a saved Discord login), optional content download or queueing, recent files and bulk folder/archive import.
 - **Older Version** — pin a Steam build ID, manage manifest overrides (including saved SteamDB HTML import), download manifests/content, and unlock updates.
 - **Fix Game** — emulator modes (Regular, ColdClient Simple/Advanced GSE Fork, ColdLoader DLL), Goldberg setup, SteamStub/Steamless removal, SteamAutoCrack, DRM/DLC checks, Online-Fix search/open, Crack Fix catalogue and restore/undo.
 - **Downloads** — Active Downloads, Download Queue and Download History with pause/resume/cancel/retry/requeue/clear controls and persistent history.
 - **Cloud Saves** — Steam userdata, Ludusavi and emulator/custom save scanning with grouped locations, local/rclone/Google Drive backup, restore safety copies, progress events and auto-backup watcher.
 - **Tools** — CreamAPI/SmokeAPI/Uplay DLC unlockers, Linux setup/hash-fix/update-block/permissions/flat-file repair/Gaming Mode/Deck SafeMode, AppList management, LetUpdate overrides, VDF key extraction, provider cache actions, Steam client downgrade and utilities.
 - **Linux Guide** — SLSsteam overview, prerequisites, SteamOS/Deck notes, Gaming Mode setup and troubleshooting links.
-- **Settings** — themes/custom background, global GBE avatar, dedicated encrypted provider key fields, legacy data import, settings export/import, auto-backup, locale translations, updates/about and replayable tutorial.
+- **Settings** — themes/custom background, global GBE avatar, dedicated encrypted provider key fields (including Ryuu free-account Discord login), legacy data import, settings export/import, auto-backup, locale translations, updates/about and replayable tutorial.
 - **Shell integration** — single-instance loopback forwarding, `midra://` protocol registration, launch arguments/deep links, system tray (Show/Recent Games/Quit), close-to-tray and desktop notifications.
 
 On Windows, LumaCore handles ownership injection. On Linux, SteaMidra uses SLSsteam plus SLScheevo instead.

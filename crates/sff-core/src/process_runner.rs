@@ -106,6 +106,20 @@ impl ProcessRequest {
     }
 }
 
+/// Suppresses the console window when spawning a child on Windows.
+#[cfg(windows)]
+pub fn hide_console_window(command: &mut Command) -> &mut Command {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    command.creation_flags(CREATE_NO_WINDOW)
+}
+
+/// No-op outside Windows.
+#[cfg(not(windows))]
+pub fn hide_console_window(command: &mut Command) -> &mut Command {
+    command
+}
+
 /// Captured output of a finished child process.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProcessOutput {
@@ -175,6 +189,7 @@ pub fn run_process(request: &ProcessRequest) -> io::Result<ProcessOutput> {
     for name in &request.env_remove {
         command.env_remove(name);
     }
+    hide_console_window(&mut command);
     let mut child = command.spawn()?;
     let stdout_pipe = child.stdout.take();
     let stderr_pipe = child.stderr.take();

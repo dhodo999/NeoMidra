@@ -85,6 +85,12 @@ pub static SETTINGS: &[SettingDef] = &[
         kind: SettingKind::Str,
     },
     SettingDef {
+        key: "ryuu_session",
+        label: "Ryuu Session Cookie",
+        secret: true,
+        kind: SettingKind::Str,
+    },
+    SettingDef {
         key: "ryuu_key_dead",
         label: "Ryuu Key Rejected",
         secret: false,

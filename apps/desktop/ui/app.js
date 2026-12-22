@@ -68,6 +68,9 @@ const settingsReplayTutorial = document.getElementById("settings-replay-tutorial
 const gbeIdentityPanel = document.getElementById("gbe-identity-panel");
 const providerKeysPanel = document.getElementById("provider-keys-panel");
 const providerKeysStatus = document.getElementById("provider-keys-status");
+const providerRyuuSessionStatus = document.getElementById("provider-ryuu-session-status");
+const providerRyuuDiscordLogin = document.getElementById("provider-ryuu-discord-login");
+const providerRyuuDiscordLogout = document.getElementById("provider-ryuu-discord-logout");
 const settingsAvatarPath = document.getElementById("settings-avatar-path");
 const settingsAvatarApply = document.getElementById("settings-avatar-apply");
 const settingsAvatarStatus = document.getElementById("settings-avatar-status");
@@ -746,7 +749,15 @@ function appendHomeSkeletons(count = 2) {
   }
 }
 
+function resetLibraryCoverObserver() {
+  if (libraryCoverObserver) {
+    libraryCoverObserver.disconnect();
+    libraryCoverObserver = null;
+  }
+}
+
 function render() {
+  resetLibraryCoverObserver();
   grid.replaceChildren();
   if (!libraryReady && libraryStatus === "loading" && !games.length) {
     grid.setAttribute("aria-busy", "true");
@@ -859,24 +870,60 @@ function render() {
     body.appendChild(actions);
     card.appendChild(body);
     grid.appendChild(card);
+    observeLibraryCover(image);
   }
 }
 
-async function loadCovers() {
-  if (!invoke) return;
-  for (const game of games) {
-    if (!game.app_id) continue;
-    const image = grid.querySelector(`img[data-app-id="${game.app_id}"]`);
-    if (!image) continue;
-    try {
-      const dataUrl = await invoke("get_cover", {
-        appId: String(game.app_id),
-        download: true,
-      });
-      if (dataUrl) image.src = dataUrl;
-    } catch (err) {
-      console.debug("cover failed", game.app_id, err);
+let libraryCoverObserver = null;
+
+async function loadLibraryCover(image) {
+  if (!invoke || !image) return;
+  const appId = image.dataset.appId;
+  if (!appId || image.dataset.coverLoading === "1" || image.dataset.coverLoaded === "1") {
+    return;
+  }
+  image.dataset.coverLoading = "1";
+  try {
+    const dataUrl = await invoke("get_cover", {
+      appId,
+      download: true,
+    });
+    if (dataUrl && image.isConnected) {
+      image.src = dataUrl;
+      image.dataset.coverLoaded = "1";
     }
+  } catch (err) {
+    console.debug("cover failed", appId, err);
+  } finally {
+    delete image.dataset.coverLoading;
+  }
+}
+
+function observeLibraryCover(image) {
+  if (!image || !image.dataset.appId) return;
+  if (!("IntersectionObserver" in window)) {
+    loadLibraryCover(image);
+    return;
+  }
+  if (!libraryCoverObserver) {
+    libraryCoverObserver = new IntersectionObserver(
+      (entries, observer) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          observer.unobserve(entry.target);
+          loadLibraryCover(entry.target);
+        }
+      },
+      { rootMargin: "200px" }
+    );
+  }
+  libraryCoverObserver.observe(image);
+}
+
+function loadCovers() {
+  if (!invoke) return;
+  for (const image of grid.querySelectorAll("img[data-app-id]")) {
+    observeLibraryCover(image);
   }
 }
 
@@ -2437,6 +2484,56 @@ async function handleSettingsKeyTest(premium) {
   }
 }
 
+async function refreshRyuuSessionStatus() {
+  if (!invoke) return;
+  try {
+    const status = await invoke("ryuu_session_status");
+    if (providerRyuuSessionStatus) {
+      providerRyuuSessionStatus.textContent = status.logged_in
+        ? "Logged in (session saved)."
+        : "Not logged in.";
+    }
+    if (providerRyuuDiscordLogout) {
+      providerRyuuDiscordLogout.disabled = !status.logged_in;
+    }
+  } catch (err) {
+    if (providerRyuuSessionStatus) {
+      providerRyuuSessionStatus.textContent = `Status failed: ${err}`;
+    }
+  }
+}
+
+async function handleRyuuDiscordLogin() {
+  if (!invoke) return;
+  if (providerRyuuDiscordLogin) providerRyuuDiscordLogin.disabled = true;
+  if (providerKeysStatus) {
+    providerKeysStatus.textContent = "Complete the Discord login in the opened window...";
+  }
+  try {
+    await invoke("ryuu_discord_login");
+  } catch (err) {
+    if (providerKeysStatus) providerKeysStatus.textContent = `Ryuu login failed: ${err}`;
+    showToast(`Ryuu login failed: ${err}`);
+  } finally {
+    if (providerRyuuDiscordLogin) providerRyuuDiscordLogin.disabled = false;
+  }
+}
+
+async function handleRyuuDiscordLogout() {
+  if (!invoke) return;
+  if (providerRyuuDiscordLogout) providerRyuuDiscordLogout.disabled = true;
+  try {
+    await invoke("ryuu_discord_logout");
+    if (providerKeysStatus) providerKeysStatus.textContent = "Ryuu Discord session cleared.";
+    showToast("Ryuu Discord session cleared");
+    await refreshRyuuSessionStatus();
+  } catch (err) {
+    if (providerKeysStatus) providerKeysStatus.textContent = `Ryuu logout failed: ${err}`;
+    showToast(`Ryuu logout failed: ${err}`);
+    await refreshRyuuSessionStatus();
+  }
+}
+
 function syncAutoBackupFields() {
   const provider = autobackupProvider.value;
   autobackupDest.disabled = provider !== "local";
@@ -2790,6 +2887,7 @@ async function loadSettings() {
     renderSettings();
     await loadAutoBackupSettings();
     fillProviderKeyInputs();
+    await refreshRyuuSessionStatus();
     await loadGlobalAvatar();
     if (!legacyImportChecked) {
       legacyImportChecked = true;
@@ -2816,6 +2914,7 @@ function renderSettings() {
     "morrenus_key",
     "ryuu_key",
     "ryuu_api_key",
+    "ryuu_session",
     "depotbox_key",
     "steam_web_api_key",
     "manifesthub_api_key",
@@ -2969,6 +3068,16 @@ function updateSourceFields() {
   addLocalField.hidden = kind !== "local";
   addKeyField.hidden = kind === "local" || kind === "freelua";
   addPremiumField.hidden = kind !== "ryuu";
+  if (addKey) {
+    addKey.placeholder =
+      kind === "ryuu"
+        ? "Ryuu key (optional with saved key or Discord login)"
+        : kind === "hubcap"
+          ? "Hubcap API key"
+          : kind === "depotbox"
+            ? "DepotBox API key"
+            : "Key";
+  }
 }
 
 function setAddTaskState(stage, options = {}) {
@@ -3034,10 +3143,6 @@ async function handleAddSubmit(event) {
     source = { kind: "freelua" };
   } else if (kind === "ryuu") {
     const key = addKey.value.trim();
-    if (!key) {
-      showToast("Enter the Ryuu key");
-      return;
-    }
     source = {
       kind: "ryuu",
       key,
@@ -4184,6 +4289,7 @@ function attachStoreCover(container, game) {
           console.debug("store cover lookup failed", game.app_id, err);
         }
       }
+      if (storeCoverCache.size > 1000) storeCoverCache.clear();
       storeCoverCache.set(cacheKey, resolved);
     }
     if (resolved) {
@@ -6835,6 +6941,13 @@ async function initShellEvents() {
     await window.__TAURI__.event.listen("launch-request", (event) => {
       handleLaunchRequest(event.payload);
     });
+    await window.__TAURI__.event.listen("ryuu-login", (event) => {
+      const payload = event.payload || {};
+      const message = payload.message || "Ryuu login finished.";
+      if (providerKeysStatus) providerKeysStatus.textContent = message;
+      showToast(message);
+      refreshRyuuSessionStatus();
+    });
   }
 }
 
@@ -7273,6 +7386,12 @@ async function init() {
   const providerRyuuApiTest = document.getElementById("provider-ryuu-api-test");
   if (providerRyuuApiTest) {
     providerRyuuApiTest.addEventListener("click", () => runProviderKeyTest(true));
+  }
+  if (providerRyuuDiscordLogin) {
+    providerRyuuDiscordLogin.addEventListener("click", handleRyuuDiscordLogin);
+  }
+  if (providerRyuuDiscordLogout) {
+    providerRyuuDiscordLogout.addEventListener("click", handleRyuuDiscordLogout);
   }
   if (settingsReplayTutorial) settingsReplayTutorial.addEventListener("click", startTutorial);
   if (tutorialSkip) tutorialSkip.addEventListener("click", finishTutorial);

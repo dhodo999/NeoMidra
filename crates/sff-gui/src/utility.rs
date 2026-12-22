@@ -112,6 +112,13 @@ pub struct ActionOutcome {
     pub message: String,
 }
 
+/// Saved Ryuu Discord session state.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RyuuSessionStatus {
+    /// True when a non-empty session cookie is saved.
+    pub logged_in: bool,
+}
+
 /// Result of probing a saved provider API key.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ApiKeyTestResult {
@@ -400,7 +407,8 @@ impl UtilityService {
         self.merge_lua_migration_known(names)
     }
 
-    /// Requests a non-public Steam branch from Ryuu using the saved premium key.
+    /// Requests a non-public Steam branch from Ryuu using the saved premium
+    /// key, falling back to a saved Discord web session.
     pub fn request_ryuu_branch(
         &self,
         http: &dyn HttpClient,
@@ -415,13 +423,59 @@ impl UtilityService {
         if branch.is_empty() || branch == "public" {
             return Err("Select a non-public branch first.".to_string());
         }
-        let key = self
-            .settings_store()
+        let settings = self.settings_store();
+        let key = settings
             .get_hidden("ryuu_api_key")
             .ok()
             .flatten()
             .unwrap_or_default();
+        if !key.trim().is_empty() {
+            return sff_core::endpoints::ryuu_request_branch(http, app_id, branch, &key);
+        }
+        let session = settings
+            .get_hidden("ryuu_session")
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        if !session.trim().is_empty() {
+            return sff_core::endpoints::ryuu_request_branch_with_session(
+                http, app_id, branch, &session,
+            );
+        }
         sff_core::endpoints::ryuu_request_branch(http, app_id, branch, &key)
+    }
+
+    /// Reads whether a Ryuu Discord session cookie is saved.
+    pub fn ryuu_session_status(&self) -> RyuuSessionStatus {
+        let cookie = self
+            .settings_store()
+            .get_hidden("ryuu_session")
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        RyuuSessionStatus {
+            logged_in: !cookie.trim().is_empty(),
+        }
+    }
+
+    /// Saves a Ryuu Discord session cookie captured from the login window.
+    pub fn save_ryuu_session(&self, cookie: &str) -> Result<RyuuSessionStatus, String> {
+        let cookie = cookie.trim();
+        if cookie.is_empty() {
+            return Err("Ryuu login did not return a session cookie.".to_string());
+        }
+        crate::SettingsService::new(&self.data_dir)
+            .set_value("ryuu_session", cookie)
+            .map_err(|err| format!("failed to save Ryuu session: {err}"))?;
+        Ok(self.ryuu_session_status())
+    }
+
+    /// Removes the saved Ryuu Discord session cookie.
+    pub fn clear_ryuu_session(&self) -> Result<RyuuSessionStatus, String> {
+        self.settings_store()
+            .clear("ryuu_session")
+            .map_err(|err| format!("failed to clear Ryuu session: {err}"))?;
+        Ok(self.ryuu_session_status())
     }
 
     /// Reads the provider cache state and local provider file availability.

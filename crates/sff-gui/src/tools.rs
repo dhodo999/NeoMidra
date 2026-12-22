@@ -606,8 +606,10 @@ fn ensure_dotnet_9(
     let user_dotnet = user_dotnet_path(false, None, home);
     let system_dotnet = PathBuf::from("/usr/bin/dotnet");
     let probe_dotnet = |path: &Path| -> bool {
-        std::process::Command::new(path)
-            .arg("--list-runtimes")
+        let mut command = std::process::Command::new(path);
+        command.arg("--list-runtimes");
+        sff_core::process_runner::hide_console_window(&mut command);
+        command
             .output()
             .ok()
             .is_some_and(|output| probe_has_dotnet9(&String::from_utf8_lossy(&output.stdout)))

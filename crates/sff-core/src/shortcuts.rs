@@ -169,10 +169,10 @@ pub fn create_start_menu_entry(
             .map(|exe| format!("{},0", exe.display()))
             .unwrap_or_default();
         let script = windows_shortcut_script(&lnk, app_id, &name, &icon);
-        use std::os::windows::process::CommandExt;
-        let output = std::process::Command::new("powershell")
-            .args(["-NoProfile", "-Command", &script])
-            .creation_flags(0x0800_0000)
+        let mut command = std::process::Command::new("powershell");
+        command.args(["-NoProfile", "-Command", &script]);
+        crate::process_runner::hide_console_window(&mut command);
+        let output = command
             .output()
             .map_err(|err| format!("PowerShell failed: {err}"))?;
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();

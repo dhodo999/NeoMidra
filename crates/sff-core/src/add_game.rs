@@ -34,6 +34,7 @@ use crate::download_plan::{DownloadDepotPlan, DownloadPlan, plan_path};
 use crate::downloader::{DownloadItem, ManifestDownloader};
 use crate::endpoints::{
     FetchOutcome, FreeluaContext, LuaFetchContext, get_depotbox, get_freelua, get_hubcap, get_ryuu,
+    get_ryuu_session,
 };
 use crate::http::HttpClient;
 use crate::http_utils::resolve_game_name;
@@ -62,6 +63,15 @@ pub enum AddGameLuaSource {
         key: String,
         /// Use the premium endpoint order.
         premium: bool,
+        /// Optional branch name.
+        branch: Option<String>,
+        /// `zip` (default) or `lua`.
+        file_type: Option<String>,
+    },
+    /// Ryuu provider with a saved Discord web session cookie.
+    RyuuSession {
+        /// Flask session cookie value from the Ryuu Discord login.
+        cookie: String,
         /// Optional branch name.
         branch: Option<String>,
         /// `zip` (default) or `lua`.
@@ -242,7 +252,7 @@ fn source_label(source: &AddGameLuaSource) -> &'static str {
     match source {
         AddGameLuaSource::Local(_) => "local file",
         AddGameLuaSource::Freelua => "MidraEveryDay",
-        AddGameLuaSource::Ryuu { .. } => "ryuu",
+        AddGameLuaSource::Ryuu { .. } | AddGameLuaSource::RyuuSession { .. } => "ryuu",
         AddGameLuaSource::Hubcap { .. } => "hubcap",
         AddGameLuaSource::Depotbox { .. } => "depotbox",
     }
@@ -309,6 +319,18 @@ fn provider_lua_path(
             app_id,
             *premium,
             key,
+            branch.as_deref(),
+            file_type.as_deref(),
+            log,
+        ),
+        AddGameLuaSource::RyuuSession {
+            cookie,
+            branch,
+            file_type,
+        } => get_ryuu_session(
+            &ctx,
+            app_id,
+            cookie,
             branch.as_deref(),
             file_type.as_deref(),
             log,

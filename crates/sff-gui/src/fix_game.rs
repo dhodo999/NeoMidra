@@ -1234,14 +1234,26 @@ fn resolve_dotnet_path() -> Option<PathBuf> {
 /// Opens `url` in the platform default browser.
 pub fn open_in_browser(url: &str) -> Result<(), String> {
     #[cfg(windows)]
-    let result = std::process::Command::new("cmd")
-        .args(["/C", "start", "", url])
-        .spawn();
+    let mut command = {
+        let mut cmd = std::process::Command::new("cmd");
+        cmd.args(["/C", "start", "", url]);
+        cmd
+    };
     #[cfg(target_os = "macos")]
-    let result = std::process::Command::new("open").arg(url).spawn();
+    let mut command = {
+        let mut cmd = std::process::Command::new("open");
+        cmd.arg(url);
+        cmd
+    };
     #[cfg(all(unix, not(target_os = "macos")))]
-    let result = std::process::Command::new("xdg-open").arg(url).spawn();
-    result
+    let mut command = {
+        let mut cmd = std::process::Command::new("xdg-open");
+        cmd.arg(url);
+        cmd
+    };
+    sff_core::process_runner::hide_console_window(&mut command);
+    command
+        .spawn()
         .map(|_| ())
         .map_err(|err| format!("could not open browser: {err}"))
 }

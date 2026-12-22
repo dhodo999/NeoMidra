@@ -74,7 +74,8 @@ pub use tools::{DlcStatus, DlcUnlockerRequest, LinuxStatus, LinuxStatusOptions, 
 pub use utility::{
     ActionOutcome, ApiKeyTestResult, AppListResult, LetUpdatesApplyResult, LetUpdatesGame,
     LetUpdatesHelperResult, LetUpdatesList, LuaMigrationCheck, LuaMigrationResult,
-    ProviderCacheStatus, ProviderPreview, RestartHooks, UtilityService, VdfDepotKey,
+    ProviderCacheStatus, ProviderPreview, RestartHooks, RyuuSessionStatus, UtilityService,
+    VdfDepotKey,
 };
 
 use std::collections::{BTreeMap, BTreeSet};

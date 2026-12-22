@@ -198,9 +198,10 @@ fn filesystem_type(mount: &Path) -> Option<String> {
 /// Best-effort BitLocker lock check via `manage-bde -status <letter>:`.
 #[cfg(windows)]
 pub fn bitlocker_locked(letter: char) -> bool {
-    let output = std::process::Command::new("manage-bde")
-        .args(["-status", &format!("{}:", letter.to_ascii_uppercase())])
-        .output();
+    let mut command = std::process::Command::new("manage-bde");
+    command.args(["-status", &format!("{}:", letter.to_ascii_uppercase())]);
+    crate::process_runner::hide_console_window(&mut command);
+    let output = command.output();
     match output {
         Ok(out) => {
             let text = String::from_utf8_lossy(&out.stdout);

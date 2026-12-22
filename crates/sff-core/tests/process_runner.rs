@@ -28,7 +28,8 @@ use std::time::{Duration, Instant};
 use common::TempDir;
 use sff_core::ddmod_launcher::SpawnFailure;
 use sff_core::process_runner::{
-    ProcessRequest, run_command_capture, run_process, run_rclone, run_steamless,
+    ProcessRequest, hide_console_window, run_command_capture, run_process, run_rclone,
+    run_steamless,
 };
 use sff_core::steamless::{SteamlessCommand, SteamlessOutcome};
 
@@ -213,4 +214,16 @@ fn steamstub_adapter_runs_program_and_maps_errors() {
         dotnet_root: Some(dir.path().to_path_buf()),
     };
     assert!(sff_core::process_runner::run_steamstub(&missing).is_err());
+}
+
+#[test]
+fn hidden_console_helper_keeps_process_capture_working() {
+    let mut command = std::process::Command::new(current_exe());
+    command.args(helper_args());
+    command.env("SFF_PROCESS_HELPER", "info");
+    hide_console_window(&mut command);
+    let output = command.output().unwrap();
+    assert_eq!(output.status.code(), Some(3));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("out:"), "stdout: {stdout}");
 }

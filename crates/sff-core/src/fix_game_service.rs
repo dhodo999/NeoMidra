@@ -164,8 +164,10 @@ pub struct LaunchConfig {
 /// Kills top-level game executables; returns `true` if anything was killed.
 #[cfg(windows)]
 fn default_killer(name: &str) -> bool {
-    std::process::Command::new("taskkill")
-        .args(["/F", "/IM", name])
+    let mut command = std::process::Command::new("taskkill");
+    command.args(["/F", "/IM", name]);
+    crate::process_runner::hide_console_window(&mut command);
+    command
         .output()
         .map(|output| output.status.success())
         .unwrap_or(false)

@@ -24,11 +24,11 @@ use sff_core::settings_keys::{SETTINGS, SettingKind, find};
 
 #[test]
 fn registry_covers_every_predecessor_setting_with_unique_keys() {
-    assert_eq!(SETTINGS.len(), 78);
+    assert_eq!(SETTINGS.len(), 79);
     let mut keys: Vec<&str> = SETTINGS.iter().map(|def| def.key).collect();
     keys.sort_unstable();
     keys.dedup();
-    assert_eq!(keys.len(), 78);
+    assert_eq!(keys.len(), 79);
     assert!(SETTINGS.iter().all(|def| !def.key.is_empty()));
     assert!(SETTINGS.iter().all(|def| !def.label.is_empty()));
 }
@@ -66,6 +66,7 @@ fn secret_settings_match_the_predecessor_list() {
             "morrenus_key",
             "ryuu_api_key",
             "ryuu_key",
+            "ryuu_session",
             "steam_pass",
             "steam_web_api_key",
         ]

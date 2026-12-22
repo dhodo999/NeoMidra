@@ -230,6 +230,194 @@ pub fn ryuu_download_new(
     }
 }
 
+/// Requests a non-public branch from Ryuu with a saved Discord web session.
+pub fn ryuu_request_branch_with_session(
+    client: &dyn HttpClient,
+    app_id: &str,
+    branch: &str,
+    session_cookie: &str,
+) -> Result<String, String> {
+    let cookie = session_cookie.trim();
+    if cookie.is_empty() {
+        return Err("No Ryuu Discord session saved. Log in in Settings.".to_string());
+    }
+    let url = encode_url(
+        "https://generator.ryuu.lol/requestbranch",
+        &[("appid", app_id.trim()), ("branch", branch.trim())],
+    );
+    let request = HttpRequest::get(url)
+        .header("Cookie", format!("session={cookie}"))
+        .header("Referer", "https://generator.ryuu.lol/")
+        .header("Origin", "https://generator.ryuu.lol")
+        .header("Sec-Fetch-Site", "same-origin")
+        .timeout_ms(15_000);
+    let response = client.send(&request).map_err(|err| err.to_string())?;
+    if response.status == 200 {
+        let message = response
+            .json()
+            .and_then(|data| {
+                data.get("message")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            })
+            .unwrap_or_else(|| "OK".to_string());
+        return Ok(message);
+    }
+    let body = String::from_utf8_lossy(&response.body);
+    let snippet: String = body.chars().take(500).collect();
+    Err(format!("HTTP {}: {}", response.status, snippet))
+}
+
+fn ryuu_session_status(
+    client: &dyn HttpClient,
+    app_id: &str,
+    cookie: &str,
+    branch: &str,
+    file_type: &str,
+    depotcache: Option<&Path>,
+    staging: Option<&Path>,
+) -> Result<FetchOutcome<Vec<u8>>, u16> {
+    let query_file_type = if file_type == "lua" {
+        "lua"
+    } else {
+        "manifest"
+    };
+    let mut params: Vec<(&str, &str)> = Vec::new();
+    if !branch.is_empty() && branch != "public" {
+        params.push(("branch", branch));
+    }
+    params.push(("file_type", query_file_type));
+    let url = encode_url(
+        &format!("https://generator.ryuu.lol/api/download/{app_id}"),
+        &params,
+    );
+    let request = HttpRequest::get(url)
+        .header("Cookie", format!("session={cookie}"))
+        .header("Referer", "https://generator.ryuu.lol/")
+        .header("Origin", "https://generator.ryuu.lol")
+        .header("Sec-Fetch-Site", "same-origin")
+        .timeout_ms(120_000);
+    match client.send(&request) {
+        Ok(response) if response.status == 404 => Ok(FetchOutcome::NotFound),
+        Ok(response) if response.status == 200 => {
+            Ok(extract_lua(response, file_type, depotcache, staging))
+        }
+        Ok(response) => Err(response.status),
+        Err(_) => Err(0),
+    }
+}
+
+/// Ryuu download authenticated with a Discord web session cookie.
+pub fn ryuu_download_session(
+    client: &dyn HttpClient,
+    app_id: &str,
+    session_cookie: &str,
+    branch: Option<&str>,
+    file_type: &str,
+    depotcache: Option<&Path>,
+    staging: Option<&Path>,
+) -> FetchOutcome<Vec<u8>> {
+    let cookie = session_cookie.trim();
+    if cookie.is_empty() {
+        return FetchOutcome::Failed;
+    }
+    let branch = branch.unwrap_or("").trim();
+    let branch = if branch.is_empty() { "public" } else { branch };
+    let file_type = file_type.trim().to_lowercase();
+    let file_type = if file_type.is_empty() {
+        "zip".to_string()
+    } else {
+        file_type
+    };
+    let query_file_type = if file_type == "lua" {
+        "lua"
+    } else {
+        "manifest"
+    };
+    let mut params: Vec<(&str, &str)> = Vec::new();
+    if !branch.is_empty() && branch != "public" {
+        params.push(("branch", branch));
+    }
+    params.push(("file_type", query_file_type));
+    let url = encode_url(
+        &format!("https://generator.ryuu.lol/api/download/{app_id}"),
+        &params,
+    );
+    let request = HttpRequest::get(url)
+        .header("Cookie", format!("session={cookie}"))
+        .header("Referer", "https://generator.ryuu.lol/")
+        .header("Origin", "https://generator.ryuu.lol")
+        .header("Sec-Fetch-Site", "same-origin")
+        .timeout_ms(120_000);
+    match client.send(&request) {
+        Ok(response) if response.status == 404 => FetchOutcome::NotFound,
+        Ok(response) if response.status == 200 => {
+            extract_lua(response, &file_type, depotcache, staging)
+        }
+        _ => FetchOutcome::Failed,
+    }
+}
+
+/// High-level Ryuu fetch authenticated with a saved Discord web session.
+pub fn get_ryuu_session(
+    ctx: &LuaFetchContext<'_>,
+    app_id: &str,
+    session_cookie: &str,
+    branch: Option<&str>,
+    file_type: Option<&str>,
+    log: &dyn Fn(&str),
+) -> FetchOutcome<PathBuf> {
+    let app_id = app_id.trim();
+    if !is_valid_app_id(app_id) {
+        log(&format!("Invalid App ID: '{app_id}'"));
+        return FetchOutcome::Failed;
+    }
+    let branch = branch.unwrap_or("").trim();
+    let branch = if branch.is_empty() { "public" } else { branch };
+    let file_type = file_type.unwrap_or("").trim().to_lowercase();
+    let file_type = if file_type.is_empty() {
+        "zip".to_string()
+    } else {
+        file_type
+    };
+    let cookie = session_cookie.trim();
+    if cookie.is_empty() {
+        log("Ryuu: no Discord session saved. Log in with Discord in Settings.");
+        return FetchOutcome::Failed;
+    }
+    match ryuu_session_status(
+        ctx.client,
+        app_id,
+        cookie,
+        branch,
+        &file_type,
+        ctx.depotcache,
+        ctx.staging,
+    ) {
+        Ok(FetchOutcome::Found(bytes)) => save_provider_lua(ctx, app_id, &bytes, log, Some("Ryuu")),
+        Ok(FetchOutcome::NotFound) => {
+            log(&format!(
+                "Ryuu: App {app_id} is not available from this source (branch: {branch})."
+            ));
+            FetchOutcome::NotFound
+        }
+        Ok(FetchOutcome::Failed) => {
+            log("ryuu: Discord session download failed");
+            FetchOutcome::Failed
+        }
+        Err(status @ (401 | 403)) => {
+            log(&format!(
+                "Ryuu: Discord session rejected (HTTP {status}). Log in with Discord again in Settings."
+            ));
+            FetchOutcome::Failed
+        }
+        Err(_) => {
+            log("ryuu: Discord session download failed");
+            FetchOutcome::Failed
+        }
+    }
+}
+
 /// SteamCMD appinfo row for one app, `None` unless the response says
 /// `status == "success"`.
 pub fn steamcmd_appinfo(client: &dyn HttpClient, app_id: &str) -> Option<Value> {

@@ -281,20 +281,12 @@ impl QueueService {
                     .ok_or_else(|| "Hubcap API key is not set".to_string())?;
                 AddGameSource::Hubcap { key }
             }
-            "ryuu" => {
-                let key = settings
-                    .get_value("ryuu_key")
-                    .ok()
-                    .map(|value| value.trim().to_string())
-                    .filter(|value| !value.is_empty())
-                    .ok_or_else(|| "Ryuu key is not set".to_string())?;
-                AddGameSource::Ryuu {
-                    key,
-                    premium: false,
-                    branch: None,
-                    file_type: None,
-                }
-            }
+            "ryuu" => AddGameSource::Ryuu {
+                key: String::new(),
+                premium: false,
+                branch: None,
+                file_type: None,
+            },
             "depotbox" => {
                 let key = settings
                     .get_value("depotbox_key")

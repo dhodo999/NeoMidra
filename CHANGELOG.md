@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Ryuu free-account Discord login: Settings -> Provider Keys can open a Ryuu Discord login window, capture the encrypted web session cookie, show login status and log out. Add Game, Store downloads, queue plan preparation and branch requests now use the saved Reseller/Premium key or fall back to the Discord session.
+
+### Changed
+
+- Store metadata now loads `games.json` and app/DLC name maps as compact streamed records instead of full JSON trees with duplicate token indexes, sharply reducing memory use when browsing or refreshing the catalog; library covers load lazily as cards scroll into view.
+
+### Fixed
+
+- Background helper processes (DDMod, rclone, Steamless/SteamStub, PowerShell shortcut/dotnet helpers, `taskkill`, command-launched browser/folder openers and rclone config) are now spawned with `CREATE_NO_WINDOW` on Windows so download/add/fix actions no longer flash console windows.
+
 ## 6.11.1
 
 ### Changed

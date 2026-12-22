@@ -113,6 +113,102 @@ impl DepotContentDownloader for FakeDownloader {
     }
 }
 
+struct RyuuSessionHttp {
+    requests: Mutex<Vec<HttpRequest>>,
+}
+
+impl HttpClient for RyuuSessionHttp {
+    fn send(&self, request: &HttpRequest) -> Result<HttpResponse, HttpError> {
+        self.requests.lock().unwrap().push(request.clone());
+        if request
+            .url
+            .starts_with("https://generator.ryuu.lol/api/download/730")
+        {
+            assert!(
+                request
+                    .headers
+                    .iter()
+                    .any(|(k, v)| k == "Cookie" && v == "session=SESSION123")
+            );
+            assert!(!request.headers.iter().any(|(k, _)| k == "X-Auth-Key"));
+            return Ok(HttpResponse {
+                status: 200,
+                body: format!(
+                    "addappid(730)
+addappid(731, 0, \"{KEY}\")
+"
+                )
+                .into_bytes(),
+                headers: Vec::new(),
+            });
+        }
+        Err(HttpError::Request(format!("unexpected {}", request.url)))
+    }
+}
+
+fn ryuu_request(source: AddGameSource) -> AddGameRequest {
+    AddGameRequest {
+        app_id: "730".to_string(),
+        game_name: Some("Ryuu Session Game".to_string()),
+        source,
+        library_path: None,
+        build_id: Some("42".to_string()),
+        manifest_overrides: BTreeMap::new(),
+        pin_manifests: true,
+        write_acf: true,
+        use_hubcap: false,
+        hubcap_key: None,
+        manifesthub_key: None,
+        download_content: false,
+        use_cm: true,
+        output_root: None,
+    }
+}
+
+#[test]
+fn add_game_service_uses_saved_ryuu_discord_session_when_key_is_empty() {
+    let tmp = TempDir::new("ryuu-session");
+    let steam = tmp.path().join("steam");
+    let data = tmp.path().join("data");
+    seed_steam(&steam);
+    let settings = sff_gui::SettingsService::new(&data);
+    settings.set_value("ryuu_session", "SESSION123").unwrap();
+    let service = AddGameService::new(&steam, &data);
+    let http = RyuuSessionHttp {
+        requests: Mutex::new(Vec::new()),
+    };
+    let logs = RefCell::new(Vec::new());
+    let log = |line: &str| logs.borrow_mut().push(line.to_string());
+    let request = ryuu_request(AddGameSource::Ryuu {
+        key: String::new(),
+        premium: false,
+        branch: None,
+        file_type: Some("lua".to_string()),
+    });
+    let result = service.add_game_with(&request, &http, &log).unwrap();
+    assert!(result.lua_installed);
+    assert_eq!(
+        data.join("saved_lua").join("730.lua"),
+        PathBuf::from(&result.lua_path)
+    );
+    let requests = http.requests.lock().unwrap();
+    assert_eq!(requests.len(), 1, "requests: {requests:?}");
+    assert!(requests[0].url.contains("file_type=lua"));
+    assert!(
+        logs.borrow()
+            .iter()
+            .any(|line| line.contains("Downloaded Lua for 730"))
+    );
+
+    let no_auth_data = tmp.path().join("no-auth-data");
+    let no_auth = AddGameService::new(&steam, &no_auth_data);
+    let err = no_auth.add_game_with(&request, &NoHttp, &log).unwrap_err();
+    assert!(
+        err.contains("Ryuu key or Discord login is not configured in Settings"),
+        "err: {err}"
+    );
+}
+
 #[test]
 fn add_game_service_adds_local_lua_and_writes_plan() {
     let tmp = TempDir::new("metadata");

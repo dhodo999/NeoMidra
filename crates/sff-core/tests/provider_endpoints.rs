@@ -30,8 +30,9 @@ use std::path::Path;
 use common::{FakeHttp, TempDir, zip_bytes};
 use serde_json::json;
 use sff_core::endpoints::{
-    FetchOutcome, LuaFetchContext, get_depotbox, get_hubcap, get_ryuu, parse_app_branches,
-    ryuu_request_branch,
+    FetchOutcome, LuaFetchContext, get_depotbox, get_hubcap, get_ryuu, get_ryuu_session,
+    parse_app_branches, ryuu_download_session, ryuu_request_branch,
+    ryuu_request_branch_with_session,
 };
 
 fn lua_zip() -> Vec<u8> {
@@ -210,6 +211,178 @@ fn get_ryuu_orders_endpoints_and_maps_not_found() {
         FetchOutcome::Failed
     );
     assert_eq!(http_empty.request_count(), 0);
+}
+
+#[test]
+fn ryuu_session_downloads_with_cookie_and_extracts_manifests() {
+    let tmp = TempDir::new("pe-ryuu-session");
+    let dest = tmp.path().join("lua");
+    let depotcache = tmp.path().join("depotcache");
+    let staging = tmp.path().join("staging");
+    let http = manifest_seed_routes(FakeHttp::new().route_prefix(
+        "https://generator.ryuu.lol/api/download/730",
+        200,
+        lua_zip(),
+    ));
+    let ctx = context(&http, &dest, Some(&depotcache), Some(&staging));
+    let logs: RefCell<Vec<String>> = RefCell::new(Vec::new());
+    let log = |line: &str| logs.borrow_mut().push(line.to_string());
+    let outcome = get_ryuu_session(
+        &ctx,
+        "730",
+        "SESSION-COOKIE",
+        Some("beta"),
+        Some("zip"),
+        &log,
+    );
+    let FetchOutcome::Found(path) = outcome else {
+        panic!("expected Found, got {outcome:?}");
+    };
+    assert_eq!(path, dest.join("730.lua"));
+    assert!(fs::read_to_string(&path).unwrap().contains("addappid(730)"));
+    assert_eq!(
+        fs::read(depotcache.join("100_500.manifest")).unwrap(),
+        b"manifest-bytes"
+    );
+    assert_eq!(
+        fs::read(staging.join("100_500.manifest")).unwrap(),
+        b"manifest-bytes"
+    );
+    let request = &http.requests()[0];
+    assert!(
+        request
+            .url
+            .starts_with("https://generator.ryuu.lol/api/download/730?")
+    );
+    assert!(request.url.contains("branch=beta"));
+    assert!(request.url.contains("file_type=manifest"));
+    assert!(
+        request
+            .headers
+            .iter()
+            .any(|(k, v)| k == "Cookie" && v == "session=SESSION-COOKIE")
+    );
+    assert!(
+        request
+            .headers
+            .iter()
+            .any(|(k, v)| k == "Referer" && v == "https://generator.ryuu.lol/")
+    );
+    assert!(
+        logs.borrow()
+            .iter()
+            .any(|line| line == "[OK] Ryuu: Downloaded Lua for 730")
+    );
+}
+
+#[test]
+fn ryuu_session_lua_requires_cookie_and_maps_not_found() {
+    let tmp = TempDir::new("pe-ryuu-session2");
+    let dest = tmp.path().join("lua");
+    let logs: RefCell<Vec<String>> = RefCell::new(Vec::new());
+    let log = |line: &str| logs.borrow_mut().push(line.to_string());
+
+    let http_lua = FakeHttp::new().route_prefix(
+        "https://generator.ryuu.lol/api/download/730",
+        200,
+        b"-- raw lua
+addappid(730)
+"
+        .to_vec(),
+    );
+    let _ctx = context(&http_lua, &dest, None, None);
+    assert_eq!(
+        ryuu_download_session(
+            &http_lua,
+            "730",
+            "COOKIE",
+            Some("public"),
+            "lua",
+            None,
+            None
+        ),
+        FetchOutcome::Found(
+            b"-- raw lua
+addappid(730)
+"
+            .to_vec()
+        )
+    );
+    let request = &http_lua.requests()[0];
+    assert!(request.url.contains("file_type=lua"));
+    assert!(!request.url.contains("branch="));
+    assert!(
+        request
+            .headers
+            .iter()
+            .any(|(k, v)| k == "Cookie" && v == "session=COOKIE")
+    );
+
+    let http_nf =
+        FakeHttp::new().route_prefix("https://generator.ryuu.lol/api/download/730", 404, "");
+    let ctx_nf = context(&http_nf, &dest, None, None);
+    assert_eq!(
+        get_ryuu_session(&ctx_nf, "730", "COOKIE", None, None, &log),
+        FetchOutcome::NotFound
+    );
+    assert!(logs
+        .borrow()
+        .iter()
+        .any(|line| line == "Ryuu: App 730 is not available from this source (branch: public)."));
+
+    let http_empty = FakeHttp::new();
+    let ctx_empty = context(&http_empty, &dest, None, None);
+    assert_eq!(
+        get_ryuu_session(&ctx_empty, "730", "  ", None, None, &log),
+        FetchOutcome::Failed
+    );
+    assert_eq!(
+        get_ryuu_session(&ctx_empty, "abc", "COOKIE", None, None, &log),
+        FetchOutcome::Failed
+    );
+    assert_eq!(http_empty.request_count(), 0);
+
+    let http_forbidden = manifest_seed_routes(FakeHttp::new().route_prefix(
+        "https://generator.ryuu.lol/api/download/730",
+        403,
+        "",
+    ));
+    let ctx_forbidden = context(&http_forbidden, &dest, None, None);
+    assert_eq!(
+        get_ryuu_session(&ctx_forbidden, "730", "COOKIE", None, None, &log),
+        FetchOutcome::Failed
+    );
+    assert!(
+        logs.borrow()
+            .iter()
+            .any(|line| line.contains("Discord session"))
+    );
+}
+
+#[test]
+fn ryuu_session_can_request_branch() {
+    let http = FakeHttp::new().route_with_headers(
+        "https://generator.ryuu.lol/requestbranch?appid=730&branch=beta",
+        200,
+        &[("X-Test", "1")],
+        b"{\"message\":\"Requested\"}".to_vec(),
+    );
+    assert_eq!(
+        ryuu_request_branch_with_session(&http, "730", "beta", "COOKIE"),
+        Ok("Requested".to_string())
+    );
+    let request = &http.requests()[0];
+    assert!(
+        request
+            .headers
+            .iter()
+            .any(|(k, v)| k == "Cookie" && v == "session=COOKIE")
+    );
+    assert!(!request.headers.iter().any(|(k, _)| k == "X-Auth-Key"));
+    assert_eq!(
+        ryuu_request_branch_with_session(&FakeHttp::new(), "730", "beta", " "),
+        Err("No Ryuu Discord session saved. Log in in Settings.".to_string())
+    );
 }
 
 #[test]

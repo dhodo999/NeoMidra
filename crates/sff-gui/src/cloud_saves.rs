@@ -755,10 +755,10 @@ impl CloudSavesService {
         let exe_text = exe.display().to_string();
         #[cfg(windows)]
         {
-            std::process::Command::new("cmd")
-                .args(["/c", "start", "", &exe_text, "config"])
-                .spawn()
-                .map_err(|err| err.to_string())?;
+            let mut command = std::process::Command::new("cmd");
+            command.args(["/c", "start", "", &exe_text, "config"]);
+            sff_core::process_runner::hide_console_window(&mut command);
+            command.spawn().map_err(|err| err.to_string())?;
             Ok(())
         }
         #[cfg(not(windows))]
