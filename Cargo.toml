@@ -4,7 +4,7 @@ members = ["crates/*"]
 exclude = ["apps/desktop"]
 
 [workspace.package]
-version = "6.12.1"
+version = "6.12.2"
 edition = "2024"
 rust-version = "1.100"
 license = "GPL-3.0-or-later"

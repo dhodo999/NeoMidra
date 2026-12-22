@@ -905,19 +905,24 @@ function observeLibraryCover(image) {
     loadLibraryCover(image);
     return;
   }
+  // The img stays display:none until its data URL loads, so observe the visible cover box instead.
+  const target = image.parentElement || image;
   if (!libraryCoverObserver) {
     libraryCoverObserver = new IntersectionObserver(
       (entries, observer) => {
         for (const entry of entries) {
           if (!entry.isIntersecting) continue;
           observer.unobserve(entry.target);
-          loadLibraryCover(entry.target);
+          const img = entry.target.matches?.("img[data-app-id]")
+            ? entry.target
+            : entry.target.querySelector("img[data-app-id]");
+          if (img) loadLibraryCover(img);
         }
       },
       { rootMargin: "200px" }
     );
   }
-  libraryCoverObserver.observe(image);
+  libraryCoverObserver.observe(target);
 }
 
 function loadCovers() {
