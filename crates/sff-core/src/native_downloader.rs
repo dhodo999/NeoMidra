@@ -653,6 +653,11 @@ pub fn download_depot_with(
 
     let downloaded_chunks = downloaded_chunks.load(Ordering::SeqCst);
     let downloaded_bytes = downloaded_bytes.load(Ordering::SeqCst);
+    if let Some(progress) = request.on_progress {
+        let current = cached_bytes.saturating_add(downloaded_bytes);
+        let total = total_size.max(current);
+        progress(current, total);
+    }
     if cancelled.load(Ordering::SeqCst) || failed.load(Ordering::SeqCst) {
         let failed_sha = failed_sha
             .into_inner()

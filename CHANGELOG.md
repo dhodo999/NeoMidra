@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Native depot downloads always emit the final byte/chunk progress update after all workers finish, avoiding out-of-order progress callbacks.
+
 ## 6.12.1
 
 ### Fixed
