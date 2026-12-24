@@ -473,6 +473,63 @@ fn store_download_library_mode_registers_without_content_download() {
 }
 
 #[test]
+fn store_download_library_mode_uses_selected_steam_library_destination() {
+    let tmp = TempDir::new("library-destination");
+    let (steam, data, lua) = seed_download_fixture(&tmp);
+    let destination = tmp.path().join("H").join("SteamLibrary");
+    write(&destination.join("steamapps").join(".keep"), b"");
+    let service = StoreDownloadService::new(&steam, &data);
+    let request = StoreDownloadRequest {
+        app_id: "730".to_string(),
+        game_name: Some("Test Game".to_string()),
+        source: AddGameSource::Local {
+            path: lua.display().to_string(),
+        },
+        mode: "library".to_string(),
+        destination: Some(destination.display().to_string()),
+        target_os: String::new(),
+        custom_depots: Vec::new(),
+        file_filters: BTreeMap::new(),
+        use_cm: false,
+        manifest_folder: None,
+    };
+    let downloader = FakeDownloader {
+        depots: Mutex::new(Vec::new()),
+    };
+    let outcome = service
+        .store_download_with_downloader(
+            &request,
+            &FakeHttp::new(),
+            &downloader,
+            &|| false,
+            &|_| {},
+            &|_| {},
+        )
+        .unwrap();
+    assert!(outcome.dest_is_library);
+    assert!(outcome.download.is_none());
+    let acf = outcome.added.acf_path.clone().unwrap();
+    assert!(
+        Path::new(&acf).starts_with(&destination),
+        "acf {acf} should be under {}",
+        destination.display()
+    );
+    assert!(
+        destination
+            .join("steamapps")
+            .join("appmanifest_730.acf")
+            .is_file()
+    );
+    assert!(!steam.join("steamapps").join("appmanifest_730.acf").exists());
+    let libraries = sff_core::library::steam_libs(&steam).unwrap();
+    assert!(
+        libraries
+            .iter()
+            .any(|library| { library.canonicalize().ok() == destination.canonicalize().ok() })
+    );
+}
+
+#[test]
 fn queue_enqueue_many_dedupes_and_prepares_missing_plan() {
     let tmp = TempDir::new("queue");
     let steam = tmp.path().join("steam");

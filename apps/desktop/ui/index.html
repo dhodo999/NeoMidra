@@ -38,7 +38,7 @@
         <div class="brand-bar">
           <div class="brand-mark"><img src="icon.png" alt="SteaMidra icon"></div>
           <span class="brand-name">SteaMidra</span>
-          <span id="version" class="brand-version">v6.12.2</span>
+          <span id="version" class="brand-version">v6.12.3</span>
         </div>
         <nav class="nav" aria-label="Main navigation">
           <button id="tab-home" class="nav-item active" type="button"><svg class="icon" aria-hidden="true"><use href="#i-home"/></svg><span class="nav-label">Home</span></button>
@@ -94,7 +94,7 @@
           <div class="stat-grid">
             <div class="stat-card"><span class="stat-label">Games</span><span id="home-stat-games" class="stat-value">—</span><span id="home-stat-games-detail" class="stat-detail">Loading...</span></div>
             <div class="stat-card"><span class="stat-label">Queue</span><span id="home-stat-queue" class="stat-value">—</span><span id="home-stat-queue-detail" class="stat-detail">Checking...</span></div>
-            <div class="stat-card"><span class="stat-label">Shell</span><span id="home-stat-version" class="stat-value">v6.12.2</span><span class="stat-detail">Rust desktop</span></div>
+            <div class="stat-card"><span class="stat-label">Shell</span><span id="home-stat-version" class="stat-value">v6.12.3</span><span class="stat-detail">Rust desktop</span></div>
             <div class="stat-card"><span class="stat-label">Steam</span><span id="home-stat-steam" class="stat-value">Detecting</span><span id="home-stat-steam-detail" class="stat-detail">Library root</span></div>
           </div>
           <div id="lumacore-warning-banner" class="setup-banner lumacore-warning" hidden>
@@ -1208,8 +1208,9 @@
               <option value="custom">Custom depots...</option>
             </select>
           </label>
-          <label>Native destination (optional)
-            <input id="store-download-destination" type="text" placeholder="Defaults to Steam library" autocomplete="off">
+          <label>Destination / Steam library (optional)
+            <input id="store-download-destination" type="text" placeholder="Default: main Steam library (e.g. C:\Program Files (x86)\Steam)" autocomplete="off">
+            <span class="advanced-help">Pick your game drive's Steam library folder (e.g. H:\SteamLibrary) to add the game there or download content to that drive.</span>
           </label>
           <label class="check-line"><input id="store-download-use-cm" type="checkbox" checked> Use Steam CM credentials</label>
         </div>

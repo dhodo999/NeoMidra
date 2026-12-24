@@ -1111,37 +1111,47 @@ impl AddGameService {
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(PathBuf::from);
+        let destination = requested_destination.unwrap_or_else(|| self.steam_path.clone());
+        let destination_is_steam_root = same_path(&self.steam_path, &destination);
+        let destination_is_library = destination_is_steam_root
+            || libraries
+                .iter()
+                .any(|library| same_path(library, &destination))
+            || destination.join("steamapps").is_dir();
         let (dest_is_library, library_path, output_root, write_acf, destination) = if !native {
-            (true, None, None, true, None)
-        } else {
-            let destination = requested_destination.unwrap_or_else(|| self.steam_path.clone());
-            let dest_is_library = same_path(&self.steam_path, &destination)
-                || libraries
-                    .iter()
-                    .any(|library| same_path(library, &destination));
-            if dest_is_library {
-                let library_path = if same_path(&self.steam_path, &destination) {
-                    None
-                } else {
-                    Some(destination.clone())
-                };
-                let output_root = destination.join("steamapps").join("common");
-                (
-                    true,
-                    library_path,
-                    Some(output_root),
-                    true,
-                    Some(destination.display().to_string()),
-                )
+            if destination_is_steam_root {
+                (true, None, None, true, None)
             } else {
                 (
-                    false,
-                    None,
+                    true,
                     Some(destination.clone()),
-                    false,
+                    Some(destination.join("steamapps").join("common")),
+                    true,
                     Some(destination.display().to_string()),
                 )
             }
+        } else if destination_is_library {
+            let library_path = if destination_is_steam_root {
+                None
+            } else {
+                Some(destination.clone())
+            };
+            let output_root = destination.join("steamapps").join("common");
+            (
+                true,
+                library_path,
+                Some(output_root),
+                true,
+                Some(destination.display().to_string()),
+            )
+        } else {
+            (
+                false,
+                None,
+                Some(destination.clone()),
+                false,
+                Some(destination.display().to_string()),
+            )
         };
         let settings = crate::SettingsService::new(&self.data_dir);
         let configured_key = |key: &str| {
@@ -1185,12 +1195,17 @@ impl AddGameService {
         };
         let added = self.add_game_with(&added_request, http, log)?;
         if !native {
+            let message = match &destination {
+                Some(path) => format!(
+                    "Added to your Steam library at {path} — install the game through Steam."
+                ),
+                None => "Added to your Steam library — install the game through Steam.".to_string(),
+            };
             return Ok(StoreDownloadOutcome {
-                message: "Added to your Steam library — install the game through Steam."
-                    .to_string(),
+                message,
                 added,
                 download: None,
-                destination: None,
+                destination,
                 dest_is_library: true,
                 plan_depots: Vec::new(),
             });

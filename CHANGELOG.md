@@ -1,5 +1,11 @@
 # Changelog
 
+## 6.12.3
+
+### Changed
+
+- Store downloads and Add to Library now honor the Destination / Steam library field. Picking another Steam library folder (for example `H:\SteamLibrary`) registers the game there, writes its ACF in that library and downloads content to that drive instead of always using the main Steam library.
+
 ## 6.12.2
 
 ### Fixed
